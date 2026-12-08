@@ -1,0 +1,30 @@
+// 类字段、多参数方法、方法链、字段直接读取
+class Point {
+    var x: int;
+    var y: int;
+
+    fn init(a: int, b: int) {
+        this.x = a;
+        this.y = b;
+    }
+
+    fn sum() -> int {
+        return this.x + this.y;
+    }
+
+    fn move(dx: int, dy: int) {
+        this.x = this.x + dx;
+        this.y = this.y + dy;
+    }
+}
+
+fn main() {
+    var p: Point = new Point();
+    p.init(2, 3);
+    print(p.sum());  // 5
+
+    p.move(10, 20);
+    print(p.sum());  // 35
+    print(p.x);      // 12
+    print(p.y);      // 23
+}

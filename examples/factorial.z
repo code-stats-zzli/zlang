@@ -1,0 +1,33 @@
+// 规格文档中的端到端示例：函数递归 + 类 + 对象 + 字段 + 实例方法
+class Counter {
+    var count: int;
+
+    fn init() {
+        this.count = 0;
+    }
+
+    fn inc() -> int {
+        this.count = this.count + 1;
+        return this.count;
+    }
+}
+
+fn factorial(n: int) -> int {
+    if (n <= 1) {
+        return 1;
+    }
+    return n * factorial(n - 1);
+}
+
+fn main() {
+    var a: int = 3;
+    var b: int = 4;
+    var c: int = a + b * 2;
+    print(c);              // 11
+    print(factorial(5));   // 120
+
+    var counter: Counter = new Counter();
+    counter.init();
+    print(counter.inc());  // 1
+    print(counter.inc());  // 2
+}

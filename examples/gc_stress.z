@@ -1,0 +1,25 @@
+// GC 压力示例：循环分配大量对象，验证标记-清除后存活对象仍可访问
+class Box {
+    var value: int;
+
+    fn init(v: int) {
+        this.value = v;
+    }
+}
+
+fn makeMany(n: int) -> int {
+    var i: int = 0;
+    var last: Box = new Box();
+    last.init(0);
+    while (i < n) {
+        var b: Box = new Box();
+        b.init(i);
+        last = b;
+        i = i + 1;
+    }
+    return last.value;
+}
+
+fn main() {
+    print(makeMany(300));  // 299
+}

@@ -1,0 +1,19 @@
+// 比较、逻辑运算与短路求值
+fn main() {
+    var a: int = 3;
+    var b: int = 5;
+
+    print(a < b);          // true
+    print(a <= b);         // true
+    print(a > b);          // false
+    print(a >= b);         // false
+    print(a == b);         // false
+    print(a != b);         // true
+    print(!true);          // false
+    print(!false);         // true
+
+    print(a < b && b > 0); // true
+    print(a > b || b > 0); // true
+    print(false && a < b); // false（短路：不评估右侧）
+    print(true || a > b);  // true （短路）
+}

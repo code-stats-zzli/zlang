@@ -1,0 +1,15 @@
+// 算术运算与优先级：a + b * 2 形式
+fn main() {
+    var a: int = 7;
+    var b: int = 3;
+
+    print(a + b);   // 10
+    print(a - b);   // 4
+    print(a * b);   // 21
+    print(a / b);   // 2
+    print(a % b);   // 1
+    print(-a);      // -7
+
+    var big: int = 1000;   // ldc 常量池路径
+    print(big);            // 1000
+}
