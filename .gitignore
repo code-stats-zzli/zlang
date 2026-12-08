@@ -2,4 +2,6 @@ build/
 target/
 *.class
 *.zbc
-.idea/
+.idea/*
+!.idea/runConfigurations/
+!.idea/runConfigurations/*.xml

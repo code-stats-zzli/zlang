@@ -1,0 +1,10 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="Z5 启动器（源码直跑示例）" type="Application" factoryName="Application">
+    <option name="MAIN_CLASS_NAME" value="zengine.ZLauncher" />
+    <module name="zengine" />
+    <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$" />
+    <method v="2">
+      <option name="Make" enabled="true" />
+    </method>
+  </configuration>
+</component>

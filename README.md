@@ -63,6 +63,41 @@ java -jar zvm/target/zvm.jar -v factorial.zbc
 
 ---
 
+## 在 IntelliJ IDEA 中运行
+
+项目已内置 5 个运行配置（`Settings` 不用改，打开项目后出现在顶部运行下拉框）。**直接选对应配置点运行即可**：
+
+| 配置 | Main class | 作用 |
+|---|---|---|
+| `Z5 启动器（源码直跑示例）` | `zengine.ZLauncher` | **推荐**：无参数直接加载源码运行示例，零配置 |
+| `Z1 编译 factorial (zc.Main)` | `zc.Main` | 把 `examples/factorial.z` 编译为 `out.zbc` |
+| `Z2 运行字节码 (zvm.Main)` | `zvm.Main` | 运行上一步生成的 `out.zbc` |
+| `Z3 源码直跑 factorial (zengine.Main)` | `zengine.Main` | 不生成字节码，直接解释执行源码 |
+| `Z4 动态渲染热重载演示 (DynamicRenderDemo)` | `DynamicRenderDemo` | 按目录加载 + 热重载演示 |
+
+**启动类 `zengine.ZLauncher`** 是专为 IDE 设计的一键入口（`zengine/src/main/java/zengine/ZLauncher.java`）：
+
+- **无参数直接运行**：加载一段内置 Z 源码 + `examples/factorial.z`，输出 `11 / 120 / 1 / 2` 及运行时统计。
+- **自动定位项目根**：从当前目录向上找 `pom.xml` + `examples/`，所以无论 IDEA 工作目录设为项目根还是子模块，都能找到示例。
+- **Program arguments 可切模式**（在运行配置里填，或命令行传）：
+  - （空）—— 内置源码 + factorial.z
+  - `factorial.z` —— 运行 examples 下指定示例
+  - `--all` —— 依次运行全部 7 个示例
+  - `--dir demos/dynamic-render` —— 按目录加载并运行 main
+  - `--demo` —— 动态渲染演示（DOM 片段 + `invoke("render", 4)`）
+  - `--help` —— 帮助
+
+> **报错 `找不到或无法加载主类 IDEA` / `ClassNotFoundException: IDEA` 的原因**：某个运行配置的「Main class」被填成了字面量 `IDEA`（不是 Java 类）。删掉那个配置，改用上面内置的 Z1–Z5 之一即可。Main class 必须是实际存在的类全限定名，如 `zengine.ZLauncher` / `zc.Main` / `zvm.Main`。
+
+其他 IDEA 注意事项：
+
+1. **打开方式**：`File → Open` 选择项目根目录 `zlang/`，IDEA 会自动识别为 Maven 多模块工程（父 POM + 4 个子模块）。首次打开会触发 Maven 导入，等待完成。
+2. **JDK**：`Project SDK` 选 JDK 11+（本机 `jdk-19` 即可）。项目 `maven.compiler.release=11`，用更高版本 JDK 编译也没问题。
+3. **Z4 找不到 `DynamicRenderDemo`**：该类位于 `demos/`（默认包），已通过 `zengine/pom.xml` 的 build-helper 挂到测试源码根。若报找不到，先执行一次 `./mvnw test-compile`（或右键根 `pom.xml` → `Maven → Reload Project`），让 IDEA 刷新源码根后再运行。
+4. **工作目录**：4 个配置的 working directory 都是 `$PROJECT_DIR$`，所以示例路径写法与命令行一致。
+
+---
+
 ## 目录结构
 
 ```
