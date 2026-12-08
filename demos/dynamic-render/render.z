@@ -1,0 +1,4 @@
+// 渲染函数：宿主可以热重载这个文件，立即改变输出。
+fn render(model: int) -> int {
+    return model * 2 + 1;
+}

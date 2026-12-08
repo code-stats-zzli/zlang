@@ -35,6 +35,14 @@ public final class ClassFile {
             this.fields = fields;
             this.methods = methods;
         }
+
+        /**
+         * 从非字节码来源（例如 zengine 的源码 AST）构造类元数据。
+         * 方法体可为空，运行时按执行模式分别取字节码或 AST。
+         */
+        public static ClassInfo of(String name, List<FieldInfo> fields, List<MethodInfo> methods) {
+            return new ClassInfo(name, fields, methods);
+        }
     }
 
     public static ClassFile read(String path) throws IOException {

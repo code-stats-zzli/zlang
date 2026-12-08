@@ -1,10 +1,13 @@
 # Z 语言：独立设计的极简面向对象语言
 
-Z 是一门独立设计的静态类型语言，**用 Java 实现编译器（`zc`）与运行时（`zvm`）**。Z 有自己的关键字、文法、类型系统和二进制字节码格式，与 Java 语法没有继承关系。
+Z 是一门独立设计的静态类型语言，**用 Java 实现编译器（`zc`）与运行时（`zvm`）**，并提供源码运行引擎（`zengine`）。Z 有自己的关键字、文法、类型系统和二进制字节码格式，与 Java 语法没有继承关系。
 
 ```
-Z 源码 (.z) --zc(Java)--> Z 字节码 (.zbc) --zvm(Java)--> 执行
+编译模式：Z 源码 (.z) --zc--> Z 字节码 (.zbc) --zvm--> 执行
+源码模式：Z 源码 (.z) 或目录 --zengine(解析+类型检查+AST 解释)--> 执行
 ```
+
+两条路径共享同一份前端语义与同一套堆/对象模型：类型检查、slot 分配、方法归属一次完成，后续可走字节码或 AST 解释。源码模式面向 zbox 浏览器侧脚本宿主、热重载与动态渲染。
 
 核心能力：表达式（算术/比较/逻辑/字段/调用/`new`）、函数（参数/递归/调用栈）、语句控制流（`if/else`、`while`、`return`）、类（字段/方法/`this`/对象引用），以及运行时内存管理与标记-清除 GC。
 
@@ -23,7 +26,13 @@ cd zlang
 # 2. 一键编译并运行示例
 ./run.sh examples/factorial.z
 
-# 3. 只跑测试 / 只打包
+# 3. 源码直跑（无需生成 .zbc）
+java -jar zengine/target/zengine.jar examples/factorial.z
+
+# 4. 按目录加载并调用单个函数（动态渲染常用）
+java -jar zengine/target/zengine.jar demos/dynamic-render --call render 4
+
+# 5. 只跑测试 / 只打包
 ./mvnw test
 ./mvnw package
 ```
@@ -49,6 +58,7 @@ java -jar zvm/target/zvm.jar factorial.zbc
 java -jar zvm/target/zvm.jar -v factorial.zbc
 ```
 
+> `zengine.jar` 是包含 zc/zvm 的 fat jar，可直接 `java -jar`。
 > 兼容保留：旧的 `./build.sh` / `./tests/run-tests.sh` 仍可用，生成 `build/zc.jar` 与 `build/zvm.jar`；`run.sh` 会优先使用 Maven 产物。
 
 ---
@@ -61,15 +71,17 @@ zlang/
   mvnw / mvnw.cmd  Maven Wrapper（无需安装 Maven）
   .mvn/wrapper/    Wrapper 配置与 jar
   zc/              Maven 模块：编译器（词法 → 语法 → 语义 → 代码生成）
-  zvm/             Maven 模块：运行时（类加载 → 内存模型 → 执行引擎 → GC）
-  zlang-tests/     Maven 模块：JUnit 5 golden 测试（子进程端到端）
+  zvm/             Maven 模块：字节码运行时（类加载 → 内存模型 → 执行引擎 → GC）
+  zengine/         Maven 模块：源码直跑引擎（AST 解释器 + 目录加载 + 热重载 API）
+  zlang-tests/     Maven 模块：golden、双模式一致性与 CI 端到端测试
   spec/            语言规格与 .zbc 字节码格式
   examples/        可运行示例（7 个）
+  demos/           按目录组织的动态渲染演示（Z 源码 + Java 宿主）
   tests/           golden 期望输出（Maven 测试读取）
   DESIGN.md        详细设计文档（架构、内存模型、类加载/函数调用过程、迭代路线）
 ```
 
-Maven reactor 顺序：`zlang-parent → zc → zvm → zlang-tests`。产物为 `zc/target/zc.jar`、`zvm/target/zvm.jar`。
+Maven reactor 顺序：`zlang-parent → zc → zvm → zengine → zlang-tests`。产物为 `zc/target/zc.jar`、`zvm/target/zvm.jar`、`zengine/target/zengine.jar`（fat jar）。
 
 ---
 
@@ -85,16 +97,38 @@ Maven reactor 顺序：`zlang-parent → zc → zvm → zlang-tests`。产物为
 | `examples/class_field.z` | 多参数方法、方法链、字段读写 |
 | `examples/gc_stress.z` | 大量对象分配与 GC 验证 |
 
+### 按目录加载与动态渲染演示
+
+`demos/dynamic-render/` 把一个程序拆到三个文件：`model.z`（类）、`render.z`（渲染函数）、`main.z`（入口）。引擎按目录合并、统一做类型检查，再执行：
+
+```bash
+bash ./demos/run-demo.sh
+```
+
+演示输出：
+
+```
+--- 初次加载 ---
+LoadResult{mode='source', files=3, classes=1, functions=2, reload=0}
+<div class="z-value">11</div>
+--- 热重载后 ---
+LoadResult{mode='source', files=3, classes=1, functions=2, reload=1}
+<div class="z-value">17</div>
+```
+
+Java 宿主 `demos/DynamicRenderDemo.java` 演示了 zbox 浏览器侧的典型用法：接管 `print` 输出为 DOM 片段、按目录加载、修改 `render.z` 后热重载、调用 `invoke("render", ...)`。Z 侧保持静态类型，渲染逻辑更新不需要重新编译整个程序。
+
 ---
 
 ## 测试结构
 
-`./mvnw test` 共 12 个用例：
+`./mvnw test` 共 **28 个用例，全部通过**：
 
 - **zc 模块（4 个）**：`LexerTest` 验证 token 序列、字面量值与行列号；`ParserTest` 验证 `a + b * 3` 优先级链、`&&`/`||` 优先级、`new` 表达式的 AST 形状。
-- **zlang-tests 模块（8 个）**：`GoldenTest` 用 `@TestFactory` 动态发现 `examples/*.z`，通过子进程真实调用 `zc.Main` → `zvm.Main`，将输出与 `tests/golden/*.expected` 比对；另含 1 个类型错误负向用例（应编译失败）。
+- **zengine 模块（9 个）**：7 个示例的源码直跑输出与 golden 一致；按目录加载 + `invoke` + 热重载；`gc_stress` 触发共享堆 GC。
+- **zlang-tests 模块（15 个）**：`GoldenTest` 用子进程真实调用 `zc.Main` → `zvm.Main`（8 个，含 1 个类型错误负向用例）；`DualModeParityTest` 对同一源码分别走编译执行与源码直跑并逐字节比对（7 个）。
 
-端到端测试走真实进程和 `.zbc` 文件，覆盖模块间契约、退出码与跨平台换行差异。
+端到端测试走真实进程和 `.zbc` 文件，覆盖模块间契约、退出码与跨平台换行差异；双模式一致性测试保证两条执行路径不漂移。
 
 ---
 
@@ -147,6 +181,7 @@ fn main() {
 
 ## 当前状态
 
-- Maven 多模块构建通过，12 个测试全绿（4 个 zc 前端单元测试 + 8 个 golden/负向端到端测试）。
+- Maven 多模块构建通过，28 个测试全绿（4 个前端 + 9 个引擎 + 15 个端到端/双模式一致性）。
+- 同时支持编译执行与源码直跑，两条路径共享类型系统与内存模型；目录加载、热重载、动态渲染演示可用。
 - 支持规格中 v1 的全部核心功能，含标记-清除 GC 与执行轨迹。
 - v1 不实现：继承、接口、多态、构造器、异常、数组、字符串、泛型、包、多线程、反射、JIT。详细迭代计划见 `DESIGN.md` 第 9 节。

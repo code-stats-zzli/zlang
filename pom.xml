@@ -14,6 +14,7 @@
     <modules>
         <module>zc</module>
         <module>zvm</module>
+        <module>zengine</module>
         <module>zlang-tests</module>
     </modules>
 

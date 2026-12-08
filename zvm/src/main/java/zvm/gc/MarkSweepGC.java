@@ -6,21 +6,43 @@ import zvm.runtime.ZClass;
 import zvm.runtime.ZObject;
 import zvm.runtime.ZStack;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 /**
  * 标记-清除 GC。
- * 根集：所有帧的 locals / 操作数栈，以及所有类的静态字段。
+ *
+ * <p>根集通过 {@link RootProvider} 抽象，字节码 VM 使用栈帧根集，
+ * 源码解释器（zengine）可注册自己的帧根集，从而共享同一套堆与对象模型。</p>
  */
 public final class MarkSweepGC {
+    /** 根集提供者：把所有可达根引用交给 sink。 */
+    @FunctionalInterface
+    public interface RootProvider {
+        void collect(Consumer<Object> sink);
+    }
+
     private final Heap heap;
-    private final ZStack stack;
+    private final RootProvider roots;
     private final Map<String, ZClass> classes;
 
+    /** 字节码 VM 构造器：根为所有帧的 locals / 操作数栈 + 静态字段。 */
     public MarkSweepGC(Heap heap, ZStack stack, Map<String, ZClass> classes) {
+        this(heap, classes, sink -> {
+            for (Frame frame : stack.frames()) {
+                for (Object value : frame.locals) sink.accept(value);
+                for (int i = 0; i < frame.sp; i++) sink.accept(frame.stack[i]);
+            }
+        });
+    }
+
+    /** 通用构造器：由调用方定义根集（源码解释器、宿主扩展等）。 */
+    public MarkSweepGC(Heap heap, Map<String, ZClass> classes, RootProvider roots) {
         this.heap = heap;
-        this.stack = stack;
         this.classes = classes;
+        this.roots = roots;
     }
 
     public void collect() {
@@ -28,10 +50,9 @@ public final class MarkSweepGC {
             if (obj != null) obj.marked = false;
         }
 
-        for (Frame frame : stack.frames()) {
-            for (Object value : frame.locals) mark(value);
-            for (int i = 0; i < frame.sp; i++) mark(frame.stack[i]);
-        }
+        List<Object> pending = new ArrayList<>();
+        roots.collect(pending::add);
+        for (Object root : pending) mark(root);
         for (ZClass cls : classes.values()) {
             for (Object value : cls.staticFields) mark(value);
         }

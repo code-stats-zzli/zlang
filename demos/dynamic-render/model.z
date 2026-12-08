@@ -1,0 +1,13 @@
+// 领域模型：类定义单独一个文件，由引擎按目录合并。
+class Counter {
+    var value: int;
+
+    fn init(v: int) {
+        this.value = v;
+    }
+
+    fn next() -> int {
+        this.value = this.value + 1;
+        return this.value;
+    }
+}
