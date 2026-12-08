@@ -35,10 +35,12 @@ zlang/
     natives/ZNative.java   # print 内建（包名用 natives，因 native 是 Java 关键字）
   examples/                # 7 个可运行示例
   tests/golden/            # golden 期望输出
-  build.sh / run.sh / tests/run-tests.sh
+  zlang-tests/src/test/... # JUnit 5 golden 测试（端到端子进程）
+  pom.xml / zc/pom.xml / zvm/pom.xml / zlang-tests/pom.xml
+  mvnw / mvnw.cmd / .mvn/wrapper/
 ```
 
-构建不依赖 Maven/Gradle，仅用 JDK 的 `javac` 与 `jar`。`build.sh` 会在 PATH 缺少 `jar` 时主动探测可用的 JDK 工具（某些环境 `JAVA_HOME` 指向的 JDK 不完整）。
+**构建采用 Maven 多模块（推荐）**：父 POM 统一 Java 11 与 JUnit 5 版本，`zc` / `zvm` 各自打包为带 `Main-Class` 的可执行 jar，`zlang-tests` 在 `test` 阶段启动子进程完成端到端比对。项目自带 Maven Wrapper，首次运行 `./mvnw` 自动下载 Maven 3.9.11，无需全局安装。旧的 `build.sh` / `tests/run-tests.sh` 作为无 Maven 环境的兼容路径保留。
 
 ---
 
@@ -221,7 +223,7 @@ print_int                // 返回值压回调用者栈后被打印
 
 ```bash
 cd zlang
-./build.sh
+./mvnw clean verify
 ./run.sh examples/factorial.z
 ```
 
@@ -242,7 +244,7 @@ cd zlang
 观察详细过程：
 
 ```bash
-java -jar build/zvm.jar -v build/out.zbc 2>&1 | head -40
+java -jar zvm/target/zvm.jar -v build/out.zbc 2>&1 | head -40
 ```
 
 ---
@@ -257,7 +259,7 @@ java -jar build/zvm.jar -v build/out.zbc 2>&1 | head -40
 | 代码生成 | 全部 43 个操作码、常量池去重、跳转回填、短路、栈深统计、兜底返回 |
 | 运行时 | .zbc 加载、方法区、栈帧、调用约定、对象堆、零初始化、引用语义 |
 | GC | 标记-清除、根集扫描、free list 复用、trace 统计 |
-| 工具 | `build.sh`、`run.sh`、golden 测试、`-v` 执行轨迹 |
+| 工具 | Maven 多模块 + Wrapper、`run.sh`、JUnit 5 golden 测试、`-v` 执行轨迹 |
 
 **v1 明确不支持**：继承、接口、多态、构造器、异常、数组、字符串、泛型、包、多线程、反射、JIT。
 
@@ -265,14 +267,14 @@ java -jar build/zvm.jar -v build/out.zbc 2>&1 | head -40
 
 ## 8. 测试验证
 
-`tests/run-tests.sh` 自动编译 `examples/*.z` 并与 `tests/golden/*.expected` 比对。当前结果：
+`./mvnw test` 运行全部测试（兼容脚本 `tests/run-tests.sh` 也可单独跑 golden 用例）：
 
-```
-PASS arith / class_field / factorial / gc_stress / hello / logic / loop
-结果: 7 通过, 0 失败
-```
+- `zc` 模块：LexerTest（词法与位置）、ParserTest（优先级与 AST 形状）— 4 个用例。
+- `zlang-tests` 模块：GoldenTest 通过 `@TestFactory` 动态发现 `examples/*.z`，用 `ProcessBuilder` 依次启动 `zc.Main`、`zvm.Main`，把真实输出与 `tests/golden/*.expected` 归一化换行后比对；另含 1 个类型错误负向用例 — 8 个用例。
 
-覆盖算术与优先级、比较与短路、while 循环、递归、类字段、方法参数、对象分配、GC 压力。
+当前结果：`Tests run: 12, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`。
+
+覆盖算术与优先级、比较与短路、while 循环、递归、类字段、方法参数、对象分配、GC 压力、语义错误拦截。
 
 ---
 

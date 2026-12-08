@@ -1,13 +1,22 @@
 #!/usr/bin/env bash
-# Golden tests：examples/*.z 的输出与 tests/golden/<name>.expected 比对
+# Golden tests（兼容脚本）：examples/*.z 的输出与 tests/golden/<name>.expected 比对
+# 推荐的测试入口是 Maven：./mvnw test
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD="$ROOT/build"
 GOLDEN="$ROOT/tests/golden"
 
-[ -f "$BUILD/zc.jar" ]  || { echo "请先运行 ./build.sh"; exit 1; }
-[ -f "$BUILD/zvm.jar" ] || { echo "请先运行 ./build.sh"; exit 1; }
+if [ -f "$ROOT/zc/target/zc.jar" ] && [ -f "$ROOT/zvm/target/zvm.jar" ]; then
+  ZC_JAR="$ROOT/zc/target/zc.jar"
+  ZVM_JAR="$ROOT/zvm/target/zvm.jar"
+elif [ -f "$BUILD/zc.jar" ] && [ -f "$BUILD/zvm.jar" ]; then
+  ZC_JAR="$BUILD/zc.jar"
+  ZVM_JAR="$BUILD/zvm.jar"
+else
+  echo "请先运行 ./mvnw package（或 ./build.sh）" >&2
+  exit 1
+fi
 
 mkdir -p "$BUILD/test-out"
 pass=0
@@ -24,14 +33,14 @@ for src in "$ROOT"/examples/*.z; do
     continue
   fi
 
-  if ! java -jar "$BUILD/zc.jar" "$src" -o "$zbc" > "$BUILD/test-out/$name.compile.log" 2>&1; then
+  if ! java -jar "$ZC_JAR" "$src" -o "$zbc" > "$BUILD/test-out/$name.compile.log" 2>&1; then
     echo "FAIL $name: 编译失败"
     cat "$BUILD/test-out/$name.compile.log"
     fail=$((fail + 1))
     continue
   fi
 
-  if ! java -jar "$BUILD/zvm.jar" "$zbc" > "$actual" 2> "$BUILD/test-out/$name.runtime.log"; then
+  if ! java -jar "$ZVM_JAR" "$zbc" > "$actual" 2> "$BUILD/test-out/$name.runtime.log"; then
     echo "FAIL $name: 运行失败"
     cat "$BUILD/test-out/$name.runtime.log"
     fail=$((fail + 1))
