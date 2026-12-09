@@ -2,7 +2,7 @@
 
 ## 1. 定位与总体契约
 
-Z 是一门**独立设计**的静态类型、极简面向对象语言。Java 只是实现语言：编译器 `zc`、字节码运行时 `zvm`、源码引擎 `zengine` 都用 Java 编写，但 Z 有自己独立的关键字、文法、类型系统与二进制格式，与 Java 语法无继承关系。
+Z 是一门**独立设计**的静态类型、极简面向对象语言。Java 只是实现语言：编译器、字节码运行时与源码引擎都用 Java 编写，但 Z 有自己独立的关键字、文法、类型系统与二进制格式，与 Java 语法无继承关系。
 
 ```
 编译模式：Z 源码 (.z) --zc--> Z 字节码 (.zbc) --zvm--> 执行
@@ -10,57 +10,72 @@ Z 是一门**独立设计**的静态类型、极简面向对象语言。Java 只
                      \------ 共享 zvm Heap / ZObject / GC ------/
 ```
 
-**`zc` 与 `zvm` 的契约仍然只有 `.zbc`**：两者互不依赖源码，各自持有一份操作码常量表，通过 `spec/zbc-format.md` 对齐。`zengine` 是上层桥接模块，依赖 `zc` 前端与 `zvm` 运行时，把两条路径统一在同一套静态语义与内存模型上。这样既保留编译产物的可分发性，又具备脚本引擎的即时加载/热重载能力。
+**编译目录与运行目录的契约仍然只有 `.zbc`**：`z.compiler.format` 与 `z.runtime.classfile` 各自持有一份操作码常量表，通过 `spec/zbc-format.md` 对齐，代码层互不 import 对方格式。`z.engine` 是上层整合层，依赖前端与运行时，把两条路径统一在同一套静态语义与内存模型上。这样既保留编译产物的可分发性，又具备脚本引擎的即时加载/热重载能力。
 
 ---
 
 ## 2. 项目结构与构建
 
+**单一 Maven 项目**，采用标准 Java 目录布局（`src/main/java` + `src/test/java`），按功能分包。一个 POM、一个产物 `target/z.jar`；不再拆成多个 Maven 模块。
+
 ```
-zlang/
-  spec/
-    Z-Language.md          # 语言规格（词法/文法/语义）
-    zbc-format.md          # 字节码格式与指令集契约
-  zc/src/main/java/zc/
-    Main.java              # 入口：zc input.z -o output.zbc
-    lexer/                 # Token / TokenType / Lexer
-    ast/                   # Expr / Stmt / Decl 体系 + 访问者接口
-    parser/Parser.java     # 递归下降
-    sema/                  # Type / SymbolTable / TypeChecker
-    codegen/               # ConstantPool / CodeEmitter / Label / CodeGenerator / ClassFileWriter
-    classfile/             # Opcode / FieldInfo / MethodInfo / ClassInfo
-  zvm/src/main/java/zvm/
-    Main.java              # 入口：zvm [-v] program.zbc
-    classfile/             # ClassFile / ConstantPool / MethodInfo / FieldInfo / Opcode（解析侧）
-    runtime/               # ZClass / ZObject / Frame / ZStack / Heap / VM
-    gc/MarkSweepGC.java    # 标记-清除（RootProvider 可插拔）
-    natives/ZNative.java   # print 内建（包名用 natives，因 native 是 Java 关键字）
-  zengine/src/main/java/zengine/
-    Main.java              # 入口：zengine <source.z|目录> [--call fn ...]
-    ZEngine.java           # 引擎 API：loadFile/loadDirectory/invoke/reload
-    api/LoadResult.java    # 加载摘要
-    interp/AstInterpreter.java # AST 访问者解释器（ExprVisitor + StmtVisitor）
-    interp/InterpFrame.java    # 源码模式栈帧（与字节码共享 slot 编号）
-    rt/SourceRuntime.java      # 源码模式运行时：AST 类元数据 + 共享 Heap
-    rt/AstClass.java           # AST 方法表 + ZClass 字段布局桥
-  examples/                # 7 个可运行示例
-  demos/dynamic-render/    # 按目录拆分 model.z / render.z / main.z
-  demos/DynamicRenderDemo.java # Java 宿主：DOM 输出 + 热重载
-  tests/golden/            # golden 期望输出
-  zlang-tests/src/test/... # golden、双模式一致性、CI 端到端测试
-  pom.xml / zc/pom.xml / zvm/pom.xml / zengine/pom.xml / zlang-tests/pom.xml
-  mvnw / mvnw.cmd / .mvn/wrapper/
+z/
+  pom.xml                        # 唯一 POM：Java 11 + JUnit 5 + shade fat jar
+  mvnw / mvnw.cmd / .mvn/        # Maven Wrapper（首次运行自动下载 Maven 3.9.11）
+  src/main/java/z/
+    Launcher.java                # 统一启动器：java -jar z.jar（源码直跑示例）
+    lang/                        # 【语言开发目录】词法 / AST / 语法 / 语义
+      lexer/                     #   Token / TokenType / Lexer
+      ast/                       #   Expr / Stmt / Decl 体系 + 访问者接口
+      parser/Parser.java         #   递归下降
+      sema/                      #   Type / SymbolTable / TypeChecker
+    compiler/                    # 【编译目录】AST -> .zbc
+      Main.java                  #   编译入口：z.compiler.Main input.z -o out.zbc
+      ZCompileException.java     #   编译期异常
+      codegen/                   #   ConstantPool / CodeEmitter / Label / CodeGenerator / ClassFileWriter
+      format/                    #   Opcode / FieldInfo / MethodInfo / ClassInfo（写出侧）
+    runtime/                     # 【运行目录】.zbc -> 执行
+      Main.java                  #   运行入口：z.runtime.Main [-v] program.zbc
+      classfile/                 #   ClassFile / ConstantPool / MethodInfo / FieldInfo / Opcode（解析侧）
+      vm/                        #   ZClass / ZObject / Frame / ZStack / Heap / VM
+      gc/MarkSweepGC.java        #   标记-清除（RootProvider 可插拔）
+      natives/ZNative.java       #   print 内建（包名用 natives，因 native 是 Java 关键字）
+    engine/                      # 【引擎整合目录】源码直跑 + 宿主 API
+      Main.java                  #   源码直跑入口：z.engine.Main <source.z|目录> [--call ...]
+      ZEngine.java               #   引擎 API：loadFile/loadDirectory/invoke/reload
+      api/LoadResult.java        #   加载摘要
+      interp/                    #   AstInterpreter / InterpFrame / ReturnSignal
+      rt/                        #   SourceRuntime / AstClass
+  src/test/java/z/
+    lang/lexer/ / lang/parser/   # 前端单元测试
+    engine/ZEngineTest.java      # 源码直跑 / 目录 / 热重载 / GC
+    test/                        # GoldenTest / DualModeParityTest（端到端）
+    demo/DynamicRenderDemo.java  # 动态渲染宿主演示
+  examples/                      # 7 个可运行示例
+  demos/dynamic-render/          # 按目录拆分 model.z / render.z / main.z
+  tests/golden/                  # golden 期望输出
+  spec/                          # 语言规格与 .zbc 字节码格式契约
+  README.md / DESIGN.md
 ```
 
-**构建采用 Maven 多模块（推荐）**：父 POM 统一 Java 11 与 JUnit 5 版本；`zc` / `zvm` 各自打包为带 `Main-Class` 的可执行 jar；`zengine` 用 shade 打成 fat jar（`java -jar` 直接源码直跑）；`zlang-tests` 在 `test` 阶段启动子进程完成端到端比对。项目自带 Maven Wrapper，首次运行 `./mvnw` 自动下载 Maven 3.9.11，无需全局安装。旧的 `build.sh` / `tests/run-tests.sh` 作为无 Maven 环境的兼容路径保留。
+**构建**：父级只有一个 `pom.xml`，`./mvnw clean verify` 一次完成编译、测试与打包。`maven-jar-plugin` + `maven-shade-plugin` 生成带 `Main-Class: z.Launcher` 的 fat jar，所以：
+
+- `java -jar target/z.jar` —— 启动器，直接加载源码示例（零参数）
+- `java -cp target/z.jar z.compiler.Main ...` —— 编译入口
+- `java -cp target/z.jar z.runtime.Main ...` —— 字节码运行入口
+- `java -cp target/z.jar z.engine.Main ...` —— 源码直跑入口
+
+四个入口共用同一份 class 与同一套依赖，通过主类区分，无需多模块或多 jar。
+
+**为什么合并**：v1 把编译、运行、前端拆成多个 Maven 模块，虽然边界清晰，但带来三层 pom、reactor 顺序、跨模块 classpath 与 IDE 配置的额外成本；对一门单实现语言而言收益有限。合并后仍以 **package 分区** 保持同样的功能边界（`lang` / `compiler` / `runtime` / `engine`），目录即文档，新人可从 `src/main/java/z` 一眼看清四大功能块。需要拆回多模块时，按包边界切分即可，成本很低。
 
 ### 2.1 双执行模式与运行引擎设计
 
 **共同前端**：两条路径都必须经过 `Lexer → Parser → TypeChecker`。语义分析把 `Expr.type`、`VarRef.kind/slot`、`Call.kind/ownerClass`、`FieldDecl.index`、`FnDecl.maxLocals` 等决策写回 AST，`CodeGenerator` 与 `AstInterpreter` 都只读这些结果，不再各自做名字解析。这是保证两种模式语义一致的关键。
 
-**编译路径**：`zc` 生成 `.zbc` → `zvm.ClassFile.read` → 构建 `ZClass` 方法表 → `VM.execute` 按 `MethodInfo.code` 逐条解释。适合发布、独立部署和不需要源码的场景。
+**编译路径**：`z.compiler.Main` 生成 `.zbc` → `ClassFile.read` → 构建 `ZClass` 方法表 → `VM.execute` 按 `MethodInfo.code` 逐条解释。适合发布、独立部署和不需要源码的场景。
 
-**源码路径**：`ZEngine.loadFile/loadDirectory` → 解析并合并为单个 `Program` → `TypeChecker.check()` → `SourceRuntime` 从 AST 构造 `ZClass` 字段布局和方法表 → `AstInterpreter` 以 `ExprVisitor`/`StmtVisitor` 遍历执行。适合 zbox 浏览器侧脚本宿主、动态渲染和热重载。
+**源码路径**：`z.Launcher` / `ZEngine.loadFile/loadDirectory` → 解析并合并为单个 `Program` → `TypeChecker.check()` → `SourceRuntime` 从 AST 构造 `ZClass` 字段布局和方法表 → `AstInterpreter` 以 `ExprVisitor`/`StmtVisitor` 遍历执行。适合 zbox 浏览器侧脚本宿主、动态渲染和热重载。
 
 **按目录加载规则**：递归收集 `*.z`，按路径字典序排序后依次解析；把各文件的 `classes` / `functions` 合并后做一次整体类型检查。跨文件引用（如 `main.z` 使用 `model.z` 的类、`render.z` 的函数）因此可直接解析；重复定义、缺少 `main` 等仍由 `TypeChecker` 统一报错。
 
@@ -262,53 +277,61 @@ print_int                // 返回值压回调用者栈后被打印
 
 ---
 
-## 6. 端到端示例
+## 6. 端到端示例与执行整合
+
+三种执行方式共用同一份源码与同一个 jar，输出逐字节一致：
 
 ```bash
-cd zlang
-./mvnw clean verify
-./run.sh examples/factorial.z
+cd z
+./mvnw clean verify                 # 构建 + 28 个测试
+
+# 方式一：统一启动器（IDEA 右键 Run 即等价于 java -jar）
+java -jar target/z.jar
+
+# 方式二：编译执行（分离编译与运行，可发布 .zbc）
+java -cp target/z.jar z.compiler.Main examples/factorial.z -o out.zbc
+java -cp target/z.jar z.runtime.Main out.zbc
+
+# 方式三：源码直跑（无需生成字节码）
+java -cp target/z.jar z.engine.Main examples/factorial.z
+
+# 动态渲染：按目录加载 + 热重载
+bash ./demos/run-demo.sh
 ```
 
-输出（真实运行结果）：
+`factorial.z` 输出（三种方式一致）：
 
 ```
---- 编译 examples/factorial.z ---
-编译成功: build/out.zbc (类 1, 函数 2, 常量 14)
---- 运行 build/out.zbc ---
 11
 120
 1
 2
 ```
 
-`factorial.z` 同时覆盖：字段声明与 `this` 赋值、实例方法调用、顶层递归函数、算术优先级（`a + b * 2`）、`new` 对象分配与引用语义。
+它同时覆盖：字段声明与 `this` 赋值、实例方法调用、顶层递归函数、算术优先级（`a + b * 2`）、`new` 对象分配与引用语义。
 
-观察详细过程：
+**执行整合要点**：`src/main/java/z` 下四大功能包流水线式协作——`lang` 提供前端与语义决策；`compiler` 把决策固化为 `.zbc`；`runtime` 解释 `.zbc` 并管理堆/GC；`engine` 跳过字节码直接用 AST 解释，但复用 `runtime` 的 `Heap`/`ZObject`/`ZClass`。`Launcher` 位于根包，把最常用的源码直跑路径做成零参数入口。IDEA 运行配置 `Z1`–`Z5` 分别映射这些主类。
 
-```bash
-java -jar zvm/target/zvm.jar -v build/out.zbc 2>&1 | head -40
-```
-
-同一份源码直接运行（不生成 `.zbc`）：
+详细指令轨迹：
 
 ```bash
-java -jar zengine/target/zengine.jar examples/factorial.z
-# 11 / 120 / 1 / 2（与编译模式完全一致）
+java -cp target/z.jar z.runtime.Main -v out.zbc 2>&1 | head -40
 ```
 
-按目录加载 + 动态渲染演示：
+## 7. 语言特点与当前能力
 
-```bash
-bash ./demos/run-demo.sh
-# 初次加载 11 → 修改 render.z 并热重载 → 17
-```
+### 7.1 语言特点
 
-`demos/dynamic-render/` 的 `model.z` / `render.z` / `main.z` 分别承担类定义、渲染逻辑和入口；Java 宿主把 `print` 输出改写成 DOM 片段，通过 `loadDirectory` 再次调用完成热重载。
+- **独立语言，不继承 Java 语法**：自有关键字（`fn` / `var` / `class` / `this` / `new` / `print` 等）、自有 EBNF 与 `.zbc` 二进制格式；返回类型用 `->`，语句必须显式 `;`。
+- **静态类型**：只有 `int`、`bool`、类引用三种值类型（`void` 仅作返回类型）；`bool` 运行时用 `0/1` 复用整数指令；类型错误在编译/加载期拦截，不拖到运行期。
+- **表达式驱动**：算术、比较、逻辑、字段访问、方法调用、`new` 都是表达式；`&&`/`||` 短路求值；优先级由文法层级保证。
+- **函数与调用栈**：`fn` 定义、参数、返回值、递归；槽式局部变量；`call`/`callvirt` 两种调用约定。
+- **语句与控制流**：`var` 声明、赋值、`if/else`、`while`、`return`、块与嵌套。
+- **极简面向对象**：`class` = 字段 + 方法；`this`；`new C()` 零初始化后由显式 `init` 赋值；对象为引用语义；无继承/接口/构造器/多态。
+- **双执行模式**：同一份源码可编译为 `.zbc` 由 VM 执行，也可由引擎直接 AST 解释；两者共享静态语义与内存模型。
+- **面向嵌入**：引擎 API 支持按目录加载、宿主接管 `print`、函数调用 `invoke`、整程序热重载——可作为 zbox 浏览器侧的脚本运行内核。
 
----
-
-## 7. 当前功能清单
+### 7.2 能力清单
 
 | 层次 | 已实现 |
 |---|---|
@@ -319,25 +342,21 @@ bash ./demos/run-demo.sh
 | 运行时（字节码） | .zbc 加载、方法区、栈帧、调用约定、对象堆、零初始化、引用语义 |
 | 运行时（源码） | AST 解释器、按目录合并、`invoke` API、热重载、共享堆与 GC |
 | GC | 标记-清除、可插拔根集、free list 复用、trace 统计 |
-| 工具 | Maven 多模块 + Wrapper、`run.sh`、fat jar 源码直跑、JUnit 5 golden/双模式测试、`-v` 执行轨迹 |
+| 工具 | 单模块 Maven + Wrapper、统一 fat jar、`Launcher` 启动器、IDEA 运行配置 Z1–Z5、JUnit 5 golden/双模式测试、`-v` 执行轨迹 |
 
 **v1 明确不支持**：继承、接口、多态、构造器、异常、数组、字符串、泛型、包、多线程、反射、JIT。
 
----
-
 ## 8. 测试验证
 
-`./mvnw test` 运行全部测试（兼容脚本 `tests/run-tests.sh` 也可单独跑 golden 用例）：
+`./mvnw verify` 一次运行全部测试（兼容脚本 `tests/run-tests.sh` 也可单独跑 golden 用例）：
 
-- `zc` 模块：LexerTest（词法与位置）、ParserTest（优先级与 AST 形状）— 4 个用例。
-- `zengine` 模块：ZEngineTest 用 `@TestFactory` 让 7 个示例的源码直跑输出与 golden 对齐；另测目录加载、`invoke`、热重载与共享堆 GC — 9 个用例。
-- `zlang-tests` 模块：GoldenTest 通过 `@TestFactory` 动态发现 `examples/*.z`，用 `ProcessBuilder` 依次启动 `zc.Main`、`zvm.Main` 并与 golden 比对（含 1 个类型错误负向用例）；DualModeParityTest 对同一源码分别走编译执行与源码直跑并直接比对输出 — 15 个用例。
+- `z.lang` 包：LexerTest（词法与位置）、ParserTest（优先级与 AST 形状）— 4 个用例。
+- `z.engine` 包：ZEngineTest 用 `@TestFactory` 让 7 个示例的源码直跑输出与 golden 对齐；另测目录加载、`invoke`、热重载与共享堆 GC — 9 个用例。
+- `z.test` 包：GoldenTest 通过 `@TestFactory` 动态发现 `examples/*.z`，用 `ProcessBuilder` 依次启动 `z.compiler.Main`、`z.runtime.Main` 并与 golden 比对（含 1 个类型错误负向用例）；DualModeParityTest 对同一源码分别走编译执行与源码直跑并直接比对输出 — 15 个用例。
 
 当前结果：合计 **28 个用例全绿**（4 + 9 + 15），`FAILURES: 0, ERRORS: 0`，`BUILD SUCCESS`。
 
 覆盖算术与优先级、比较与短路、while 循环、递归、类字段、方法参数、对象分配、GC 压力、语义错误拦截、双模式一致性、目录加载与热重载。
-
----
 
 ## 9. 后续迭代路线
 

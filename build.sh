@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Z 语言构建脚本：无需 Maven/Gradle，仅依赖 JDK（javac / jar）
+# Z 语言构建脚本（兼容路径）：无需 Maven，仅用 JDK 直接编译单模块源码到 build/classes。
+# 推荐入口仍是 ./mvnw clean verify（含测试与 fat jar）。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
@@ -34,19 +35,10 @@ find_jar() {
 
 JAR="$(find_jar)" || { echo "找不到 JDK 的 jar 工具"; exit 1; }
 
-rm -rf "$BUILD"
-mkdir -p "$BUILD/zc-classes" "$BUILD/zvm-classes"
+echo "[1/2] 编译全部源码..."
+javac -encoding UTF-8 -d "$BUILD/classes" $(find src/main/java -name "*.java")
 
-echo "[1/4] 编译 zc 编译器..."
-javac -encoding UTF-8 -d "$BUILD/zc-classes" $(find zc/src/main/java -name "*.java")
+echo "[2/2] 打包 zlang.jar..."
+"$JAR" cfe "$BUILD/zlang.jar" zlang.Launcher -C "$BUILD/classes" .
 
-echo "[2/4] 编译 zvm 运行时..."
-javac -encoding UTF-8 -d "$BUILD/zvm-classes" $(find zvm/src/main/java -name "*.java")
-
-echo "[3/4] 打包 zc.jar / zvm.jar..."
-"$JAR" cfe "$BUILD/zc.jar"  zc.Main  -C "$BUILD/zc-classes"  .
-"$JAR" cfe "$BUILD/zvm.jar" zvm.Main -C "$BUILD/zvm-classes" .
-
-echo "[4/4] 完成"
-echo "  $BUILD/zc.jar"
-echo "  $BUILD/zvm.jar"
+echo "完成: $BUILD/zlang.jar"
