@@ -56,6 +56,9 @@ public final class Launcher {
             case "--sql":
                 runSql(args);
                 break;
+            case "--zdb":
+                runZdb(args);
+                break;
             case "--help":
                 printHelp();
                 break;
@@ -174,6 +177,13 @@ public final class Launcher {
         }
     }
 
+    /** 转发到已移植的 zdb 内嵌内存数据库启动类。 */
+    private static void runZdb(String[] args) {
+        String[] zdbArgs = new String[args.length - 1];
+        System.arraycopy(args, 1, zdbArgs, 0, zdbArgs.length);
+        z.db.ZdbEngineMain.main(zdbArgs);
+    }
+
     private static void printStats(ZEngine engine) {
         System.out.println("[运行时] GC=" + engine.gcCount()
                 + ", 存活对象=" + engine.liveCount()
@@ -196,6 +206,7 @@ public final class Launcher {
         System.out.println("  --dir <相对目录>             按目录加载并运行 main");
         System.out.println("  --demo                       动态渲染热重载演示");
         System.out.println("  --sql [--dir D] [--file F]   Z2 SQL 数据平面控制台");
+        System.out.println("  --zdb [--file F|--sql S]     zdb 内嵌内存数据库");
     }
 
     private static void requireArg(String[] args, int index, String usage) {
