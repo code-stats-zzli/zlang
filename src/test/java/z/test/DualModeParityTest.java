@@ -42,10 +42,10 @@ class DualModeParityTest {
         Path tmp = Files.createTempDirectory("zlang-parity-");
         try {
             Path zbc = tmp.resolve("program.zbc");
-            RunResult compile = run(javaBin(), "-cp", classpath(), "zlang.compiler.Main",
+            RunResult compile = run(javaBin(), "-cp", classpath(), "z.compiler.Main",
                     source.toAbsolutePath().toString(), "-o", zbc.toString());
             assertEquals(0, compile.code, "zc 编译失败:\n" + compile.output);
-            RunResult compiled = run(javaBin(), "-cp", classpath(), "zlang.runtime.Main", zbc.toString());
+            RunResult compiled = run(javaBin(), "-cp", classpath(), "z.runtime.Main", zbc.toString());
             assertEquals(0, compiled.code, "zvm 运行失败:\n" + compiled.output);
 
             List<String> sourceLines = new ArrayList<>();
@@ -61,7 +61,15 @@ class DualModeParityTest {
     }
 
     private static RunResult run(String... command) throws Exception {
-        Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
+        java.util.List<String> args = new java.util.ArrayList<>();
+        args.add(command[0]);
+        args.add("-Xmx128m");
+        args.add("-Xshare:off");
+        args.add("-XX:MaxMetaspaceSize=128m");
+        for (int i = 1; i < command.length; i++) {
+            args.add(command[i]);
+        }
+        Process process = new ProcessBuilder(args).redirectErrorStream(true).start();
         String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         return new RunResult(process.waitFor(), output);
     }

@@ -1,0 +1,69 @@
+package z.engine;
+
+import z.lang.Parser;
+import z.lang.Sema;
+import z.lang.ast.Ast;
+import z.runtime.Interpreter;
+import z.runtime.ObjectHeap;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+
+/**
+ * 引擎内核：基于 Z2 单一语言内核，提供源码加载、类型检查、执行与宿主调用。
+ *
+ * <p>这是 z.engine.ZEngine 的底层实现。语言前端、语义分析与解释器全部来自 Z2 内核，
+ * 引擎层只负责多源合并、装配与热重载的版本替换策略。</p>
+ */
+final class EngineKernel {
+    private final Consumer<String> output;
+    private Ast.Program program;
+    private Interpreter interpreter;
+    private ObjectHeap heap;
+
+    EngineKernel(Consumer<String> output) {
+        this.output = output;
+    }
+
+    /** 原子安装：先解析+校验+构建新解释器，全部成功才替换旧版本。 */
+    void install(List<String> sources) {
+        List<Ast.ClassDecl> classes = new ArrayList<>();
+        List<Ast.MethodDecl> functions = new ArrayList<>();
+        for (String text : sources) {
+            Ast.Program parsed = Parser.parse(text);
+            classes.addAll(parsed.classes);
+            functions.addAll(parsed.functions);
+        }
+        Ast.Program merged = new Ast.Program(classes, functions);
+        Sema.check(merged);
+
+        ObjectHeap nextHeap = new ObjectHeap();
+        Interpreter next = new Interpreter(merged, output, nextHeap);
+        // 全部成功后才原子替换
+        program = merged;
+        heap = nextHeap;
+        interpreter = next;
+    }
+
+    Object runMain() {
+        requireLoaded();
+        return interpreter.runMain(new ArrayList<>());
+    }
+
+    Object invoke(String name, Object... args) {
+        requireLoaded();
+        List<Object> argv = new ArrayList<>();
+        for (Object a : args) argv.add(a);
+        return interpreter.callFunction(name, argv);
+    }
+
+    Ast.Program program() { return program; }
+    int gcCount() { return heap == null ? 0 : heap.gcCount(); }
+    int liveCount() { return heap == null ? 0 : heap.liveCount(); }
+    int maxCallDepth() { return 0; }
+
+    private void requireLoaded() {
+        if (interpreter == null) throw new IllegalStateException("尚未加载源码，请先调用 load* 方法");
+    }
+}

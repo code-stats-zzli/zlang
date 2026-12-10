@@ -5,10 +5,12 @@ Z 是一门独立设计的**静态类型**语言，**用 Java 实现**：编译�
 ```
 编译模式：Z 源码 (.z) --z.compiler.Main--> Z 字节码 (.zbc) --z.runtime.Main--> 执行
 源码模式：Z 源码 (.z) 或目录 --z.engine.Main / Launcher(解析+类型检查+AST 解释)--> 执行
-                              \-------- 共享同一套 Heap / ZObject / GC --------/
+                              \-------- 共享同一套内核、对象堆 / GC --------/
 ```
 
-两条路径共享同一份前端语义与内存模型：类型检查、slot 分配、方法归属一次完成，后续可走字节码或 AST 解释。源码模式面向 zbox 浏览器侧脚本宿主、热重载与动态渲染。
+**单一内核**：编译执行与源码直跑共享同一套语言内核（`z.lang` 前端 + `z.runtime` 解释器 + `z.vm` 字节码虚拟机）。类型检查一次完成，后续可走字节码或 AST 解释。源码模式面向 zbox 浏览器侧脚本宿主、热重载与动态渲染。
+
+> **一种内核，两种语法**：内核原生支持类 Java 语法 + 八大数据类型（`byte/short/int/long/float/double/char/boolean`），同时兼容早期 `fn/var/->` 语法——两者解析到同一套 AST，由同一个类型检查器与解释器处理。在此之上外挂可持久化的 **SQL 实时数据平面**（`z.sql.Main`），可在运行中像数据库一样创建类、改类、增删查改对象，重启后从 `.zrun` 恢复。旧语法的实现已归档到 `z.legacy`，仅供历史单测参考，不参与任何执行路径。
 
 ---
 
@@ -35,7 +37,18 @@ java -cp target/z.jar z.engine.Main examples/factorial.z
 # 5. 按目录加载并调用单个函数（动态渲染常用）
 java -cp target/z.jar z.engine.Main demos/dynamic-render --call render 4
 
-# 6. 只跑测试 / 只打包
+# 6. 类 Java 语法 + 八类型（与上面同一内核）：源码直跑 / 编译 / 字节码运行
+java -cp target/z.jar z.SourceMain examples/v2/main.z
+java -cp target/z.jar z.compiler.Main examples/v2/main.z -o out.zbc2
+java -cp target/z.jar z.vm.Main out.zbc2
+
+# 7. SQL 实时数据平面：批处理 / 交互 / 单条命令
+java -cp target/z.jar z.sql.Main --dir .zrun --file examples/sql/demo.sql
+java -cp target/z.jar z.sql.Main --dir .zrun            # 交互 REPL
+java -cp target/z.jar z.sql.Main --dir .zrun "SHOW CLASSES;"
+java -jar target/z.jar --sql --dir .zrun                # 通过统一启动器转发
+
+# 8. 只跑测试 / 只打包
 ./mvnw test
 ./mvnw package
 ```
@@ -117,21 +130,32 @@ z/
   pom.xml                   唯一 POM（单模块：Java 11 + JUnit 5 + shade fat jar）
   mvnw / mvnw.cmd           Maven Wrapper
   src/main/java/z/
-    Launcher.java           统一启动器（java -jar 入口）
-    lang/                   语言开发目录：lexer / ast / parser / sema
-    compiler/               编译目录：Main / codegen / format（.zbc 写出）
-    runtime/                运行目录：Main / classfile / vm / gc / natives
-    engine/                 引擎整合目录：ZEngine / interp / rt / api / Main
+    Launcher.java           统一启动器（java -jar 入口，含 --sql 转发）
+    SourceMain.java         类 Java 语法源码直跑入口
+    lang/                   语言内核前端：Token/Lexer/ZType/Ast/Parser/Sema（八类型 + 双语法）
+    compiler/               编译：Main / Compiler / Bytecode（.zbc 写出）
+    runtime/                运行：Main / Interpreter / ObjectHeap(GC) / Values / ZObject
+    vm/                     字节码虚拟机：Vm / Main
+    engine/                 引擎整合：ZEngine / EngineKernel / api / Main（热重载 + 宿主调用）
+    sql/                    SQL 解析层 + z.sql.Main 控制台入口：SqlLexer / SqlParser / SqlAst
+    store/                  SQL 存储层：ClassDef / Catalog / ObjectStore / CommandLog / Snapshot / RuntimeDirectory / Json
+    console/                SQL 编排层：SqlEngine / Repl / SqlResult / SchemaSource
+    legacy/                 归档的 v1 前端（仅历史单测参考，不参与执行路径）
   src/test/java/z/
-    lang/ ... / engine/ ... / test/ ... / demo/ ...
-  examples/                 7 个可运行示例
+    lang/ ... / engine/ ... / test/ ... / demo/ ...（Z2+SQL 测试已提升到顶层）
+    legacy/                 v1 前端历史单测
+  examples/
+    *.z                     7 个 v1 可运行示例
+    v2/main.z               Z2 Java 风格示例（八类型 + 类 + 方法 + 控制流）
+    sql/demo.sql            Z2 SQL 实时修改演示脚本
   demos/dynamic-render/     按目录组织的动态渲染演示（Z 源码 + Java 宿主）
   tests/golden/             golden 期望输出
-  spec/                     语言规格与 .zbc 字节码格式契约
-  README.md / DESIGN.md
+  spec/                     语言规格、.zbc 格式、Z2+SQL 完整设计
+  docs/                     ARCHITECTURE.md / AI-USAGE.md
+  README.md / DESIGN.md / AGENTS.md
 ```
 
-四大功能包即功能分区：`lang`（语言开发）、`compiler`（编译）、`runtime`（运行）、`engine`（引擎整合），目录即文档。
+功能包即功能分区：`lang/compiler/runtime/vm` 是唯一语言内核，`engine` 是宿主引擎层，`sql/store/console` 是数据平面，`legacy` 是只读归档。目录即文档。依赖单向：SQL 层调用语言层（`Parser/Sema/Interpreter`）校验方法源码，语言层不依赖 SQL；`legacy` 不被任何生产代码依赖。
 
 ---
 
@@ -170,13 +194,14 @@ Java 宿主 `z.demo.DynamicRenderDemo`（`src/test/java/z/demo/`）演示 zbox �
 
 ## 测试结构
 
-`./mvnw test` 共 **28 个用例，全部通过**：
+`./mvnw test` 共 **49 个用例，全部通过**：
 
-- `z.lang`（4）：`LexerTest` 验证 token 与行列号；`ParserTest` 验证优先级链与 AST 形状。
-- `z.engine`（9）：7 个示例源码直跑与 golden 一致；目录加载 + `invoke` + 热重载；`gc_stress` 共享堆 GC。
+- `z.engine`（9）：`ZEngineTest` 验证 7 个示例源码直跑与 golden 一致、目录加载 + `invoke` + 热重载、`gc_stress` 共享堆 GC。
 - `z.test`（15）：`GoldenTest` 子进程调用 `z.compiler.Main` → `z.runtime.Main`（8）；`DualModeParityTest` 同一源码编译执行与源码直跑逐字节比对（7）。
+- 顶层 `z.*`（21）：`Z2LanguageTest`（3）验证 Java 风格程序在 AST 解释器与字节码 VM 上输出一致；`SqlEngineTest`（10）覆盖类/对象 CRUD、`CALL`、事务、失败命令不写 WAL、只读命令不入日志、重启恢复、字段宽化；`V1CompatibilityTest`（7）验证**单一内核跑通全部 v1 示例**且双模式一致；`Z2GcTest`（1）验证标记-清除 GC。
+- `z.legacy`（4）：归档的 v1 前端 `LexerTest` / `ParserTest`，验证历史词法位置与 AST 形状，不参与执行链路。
 
-端到端测试走真实进程和 `.zbc` 文件，覆盖模块间契约、退出码与跨平台换行差异；双模式一致性测试防止两条路径漂移。
+端到端测试走真实进程和 `.zbc` 文件，覆盖模块间契约、退出码与跨平台换行差异；双模式一致性测试防止两条路径漂移；SQL 测试用 JUnit `@TempDir` 隔离每个 `.zrun` 目录。
 
 ---
 
@@ -221,15 +246,24 @@ fn main() {
 
 ## 文档
 
-- `spec/Z-Language.md` — 完整语言规格（词法、EBNF、语义规则）
+### 当前实现（v1）
+- `spec/Z-Language.md` — v1 语言规格（词法、EBNF、语义规则）
 - `spec/zbc-format.md` — 二进制格式与 43 条指令契约
-- `DESIGN.md` — 详细设计：单模块架构、四大功能包、语言特点与能力、内存模型、类加载/函数调用过程、GC、执行整合、迭代路线
+- `DESIGN.md` — 当前单模块架构、四大功能包、内存模型、GC 与迭代路线
+
+### Z2 重构与 AI 协作
+- `spec/Z2-Java-SQL-Design.md` — **Z2 完整设计**：Java 风格语法、八大数据类型、SQL 实时修改、持久化运行目录
+- `docs/ARCHITECTURE.md` — **目标架构**：按目录实现、最小职责、依赖矩阵、扩展点、分阶段重构计划
+- `docs/AI-USAGE.md` — **AI 使用说明**：AI 维护项目的任务路由/任务卡模板，以及 AI 生成 Z2 源码与 SQL 的规则
+- `AGENTS.md` — AI 入口规则与不可违反的边界
 
 ---
 
 ## 当前状态
 
-- 单 Maven 项目构建通过，28 个测试全绿（4 前端 + 9 引擎 + 15 端到端/双模式一致性）。
-- 一个 `target/z.jar` 提供四个入口，统一启动器零参数可直接运行源码示例。
-- 同时支持编译执行与源码直跑，共享类型系统与内存模型；目录加载、热重载、动态渲染演示可用。
-- 详细语言特点、能力清单与迭代路线见上文及 `DESIGN.md`。
+- 单 Maven 项目构建通过，**49 个测试全绿**（9 引擎 + 15 端到端/双模式 + 21 顶层内核/SQL + 4 legacy 历史单测，详见测试结构）。
+- **单一内核**：v1 与类 Java 两种语法解析到同一套 AST，共享 `z.lang/compiler/runtime/vm`；四个原入口保持兼容（`z.compiler.Main`/`z.runtime.Main`/`z.engine.Main`/`Launcher`），新增 `z.SourceMain`（源码直跑）、`z.vm.Main`（字节码运行）、`z.sql.Main`（SQL 入口，亦可 `java -jar --sql` 转发）。原 `z.z2.*` 包已删除，v1 旧前端归档到 `z.legacy` 仅供历史单测。
+- 双执行模式（编译执行 vs 源码直跑）经 GoldenTest、DualModeParityTest、V1CompatibilityTest 三重逐字节一致性验证。
+- Z2 支持八大数据类型、Java 风格类/字段/构造器/方法/访问控制、`for/while/do/break/continue`、三元、复合赋值、强转、位运算；SQL 平面支持类与对象 CRUD、方法调用、事务、checked 类型转换、WAL 与快照恢复。
+- **v2.0 明确不实现**：继承、接口、多态、数组、异常、字符串核心类型、JOIN/子查询/聚合。以设计文档 `spec/Z2-Java-SQL-Design.md` 第 1.3、12 节为准。
+- 详细语言特点、能力清单与迭代路线见上文及 `DESIGN.md`；Z2 取舍见 `spec/Z2-Java-SQL-Design.md`。

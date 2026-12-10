@@ -28,14 +28,14 @@ for src in "$ROOT"/examples/*.z; do
     continue
   fi
 
-  if ! java -cp "$JAR" zlang.compiler.Main "$src" -o "$zbc" > "$BUILD/test-out/$name.compile.log" 2>&1; then
+  if ! java -cp "$JAR" z.compiler.Main "$src" -o "$zbc" > "$BUILD/test-out/$name.compile.log" 2>&1; then
     echo "FAIL $name: 编译失败"
     cat "$BUILD/test-out/$name.compile.log"
     fail=$((fail + 1))
     continue
   fi
 
-  if ! java -cp "$JAR" zlang.runtime.Main "$zbc" > "$actual" 2> "$BUILD/test-out/$name.runtime.log"; then
+  if ! java -cp "$JAR" z.runtime.Main "$zbc" > "$actual" 2> "$BUILD/test-out/$name.runtime.log"; then
     echo "FAIL $name: 运行失败"
     cat "$BUILD/test-out/$name.runtime.log"
     fail=$((fail + 1))

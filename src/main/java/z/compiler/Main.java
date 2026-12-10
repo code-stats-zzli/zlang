@@ -1,20 +1,20 @@
 package z.compiler;
 
-import z.lang.ast.Program;
-import z.compiler.codegen.ClassFileWriter;
-import z.compiler.codegen.CodeGenerator;
-import z.compiler.codegen.ZbcProgram;
-import z.lang.lexer.Lexer;
-import z.lang.parser.Parser;
-import z.lang.sema.TypeChecker;
+import z.compiler.Bytecode;
+import z.compiler.Compiler;
+import z.lang.Parser;
+import z.lang.Sema;
+import z.lang.ast.Ast;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
-import java.util.List;
-import z.lang.lexer.Token;
 
-/** zc 入口：zc input.z -o output.zbc */
+/**
+ * zc 入口：zc input.z -o output.zbc
+ *
+ * <p>语言前端与代码生成统一委托给 Z2 内核（兼容 v1 的 fn/var 语法与 Java 风格语法）。</p>
+ */
 public final class Main {
     public static void main(String[] args) {
         if (args.length < 1) {
@@ -31,24 +31,17 @@ public final class Main {
 
         try {
             String source = new String(Files.readAllBytes(Paths.get(input)), StandardCharsets.UTF_8);
-            List<Token> tokens = new Lexer(source).tokenize();
-            Program ast = new Parser(tokens).parseProgram();
-
-            TypeChecker sema = new TypeChecker(ast);
-            sema.check();
-
-            ZbcProgram zbc = new CodeGenerator(sema).generate();
-            ClassFileWriter.write(zbc, output);
+            Ast.Program program = Parser.parse(source);
+            Sema.check(program);
+            Bytecode.ProgramCode code = Compiler.compile(program);
+            byte[] bytes = Bytecode.write(code);
+            Files.write(Paths.get(output), bytes);
 
             System.out.println("编译成功: " + output
-                    + " (类 " + zbc.classes.size() + ", 函数 " + zbc.functions.size()
-                    + ", 常量 " + (zbc.cp.count() - 1) + ")");
-        } catch (ZCompileException e) {
-            System.err.println("编译错误: " + e.getMessage());
-            System.exit(1);
+                    + " (类 " + code.classes.size() + ", 函数 " + code.functions.size()
+                    + ", 字节 " + bytes.length + ")");
         } catch (Exception e) {
-            System.err.println("编译失败: " + e);
-            e.printStackTrace();
+            System.err.println("编译错误: " + e.getMessage());
             System.exit(1);
         }
     }

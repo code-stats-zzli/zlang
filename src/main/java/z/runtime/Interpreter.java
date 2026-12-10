@@ -1,0 +1,434 @@
+package z.runtime;
+
+import z.lang.TokenType;
+import z.lang.ZType;
+import z.lang.ast.Ast;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+
+public final class Interpreter {
+    private final Ast.Program program;
+    private final Map<String, Ast.ClassDecl> classes = new HashMap<>();
+    private final Map<String, Ast.MethodDecl> functions = new HashMap<>();
+    private final Consumer<String> out;
+    private final ObjectHeap heap;
+    /** 活动调用帧的局部环境，作为 GC 根集。 */
+    private final Deque<Env> activeEnvs = new ArrayDeque<>();
+    /** GC 根集视图：遍历所有活动帧链中的对象引用。 */
+    private final Iterable<Object> rootSource = () -> new Iterator<Object>() {
+        private final Iterator<Env> envs = activeEnvs.iterator();
+        private Iterator<Object> current = Collections.emptyIterator();
+        private Env walked = null;
+
+        @Override public boolean hasNext() {
+            while (!current.hasNext()) {
+                if (walked == null) {
+                    if (!envs.hasNext()) return false;
+                    walked = envs.next();
+                }
+                current = walked.allValues().iterator();
+                walked = null;
+            }
+            return true;
+        }
+        @Override public Object next() { return current.next(); }
+    };
+
+    public Interpreter(Ast.Program program, Consumer<String> out) {
+        this(program, out, null);
+    }
+
+    /** 注入对象堆，使解释器分配的对象纳入 GC 管理。 */
+    public Interpreter(Ast.Program program, Consumer<String> out, ObjectHeap heap) {
+        this.program = program;
+        this.out = out;
+        this.heap = heap;
+        if (heap != null) heap.setRootSource(rootSource);
+        for (Ast.ClassDecl c : program.classes) classes.put(c.name, c);
+        for (Ast.MethodDecl f : program.functions) functions.put(f.name, f);
+    }
+
+    public ObjectHeap heap() { return heap; }
+
+    public Object runMain(List<Object> args) {
+        Ast.MethodDecl main = functions.get("main");
+        if (main == null) throw new IllegalStateException("找不到顶层 main 函数");
+        return call(main, null, args);
+    }
+
+    public Object call(Ast.MethodDecl method, ZObject self, List<Object> args) {
+        Env env = new Env(null);
+        env.define("$this", self);
+        env.define("$class", self == null ? null : self.className);
+        for (int i = 0; i < method.params.size(); i++) {
+            Ast.Param p = method.params.get(i);
+            Object value = i < args.size() ? args.get(i) : p.type.zeroValue();
+            env.define(p.name, Values.convert(value, p.type));
+        }
+        activeEnvs.push(env);
+        try {
+            exec(method.body, env);
+        } catch (ReturnSignal r) {
+            return r.value;
+        } finally {
+            activeEnvs.pop();
+        }
+        if (!method.returnType.isVoid()) return method.returnType.zeroValue();
+        return null;
+    }
+
+    public Object callFunction(String name, List<Object> args) {
+        Ast.MethodDecl method = functions.get(name);
+        if (method == null) throw new IllegalStateException("未定义函数: " + name);
+        return call(method, null, args);
+    }
+
+    public Object callMethod(ZObject object, String name, List<Object> args) {
+        Ast.ClassDecl cls = classes.get(object.className);
+        if (cls == null) throw new IllegalStateException("未定义类: " + object.className);
+        for (Ast.MethodDecl m : cls.methods) {
+            if (m.name.equals(name)) return call(m, object, args);
+        }
+        throw new IllegalStateException(cls.name + " 没有方法 " + name);
+    }
+
+    public ZObject newObject(String className, List<Object> args) {
+        Ast.ClassDecl cls = classes.get(className);
+        if (cls == null) throw new IllegalStateException("未定义类: " + className);
+        ZObject object = heap != null ? heap.alloc(className) : new ZObject(className);
+        Env env = new Env(null);
+        env.define("$this", object);
+        env.define("$class", className);
+        activeEnvs.push(env);
+        try {
+        for (Ast.FieldDecl field : cls.fields) {
+            Object value = field.initializer == null
+                    ? field.type.zeroValue()
+                    : Values.convert(eval(field.initializer, env), field.type);
+            object.fields.put(field.name, value);
+        }
+        if (cls.constructor != null) {
+            Ast.ConstructorDecl ctor = cls.constructor;
+            try {
+                for (int i = 0; i < ctor.params.size(); i++) {
+                    env.define(ctor.params.get(i).name,
+                            Values.convert(i < args.size() ? args.get(i) : ctor.params.get(i).type.zeroValue(),
+                                    ctor.params.get(i).type));
+                }
+                exec(ctor.body, env);
+            } catch (ReturnSignal ignored) {
+                // 构造器中的 return 不返回值，直接结束初始化
+            }
+        } else if (!args.isEmpty()) {
+            throw new IllegalStateException(cls.name + " 没有构造器，不能传参");
+        }
+        } finally {
+            activeEnvs.pop();
+        }
+        return object;
+    }
+
+    public Ast.ClassDecl classDecl(String name) {
+        return classes.get(name);
+    }
+
+    private void exec(Ast.Stmt stmt, Env env) {
+        if (stmt instanceof Ast.Block) {
+            Env blockEnv = new Env(env);
+            for (Ast.Stmt s : ((Ast.Block) stmt).statements) exec(s, blockEnv);
+            return;
+        }
+        if (stmt instanceof Ast.VarDecl) {
+            Ast.VarDecl v = (Ast.VarDecl) stmt;
+            Object value = v.initializer == null ? v.type.zeroValue() : Values.convert(eval(v.initializer, env), v.type);
+            env.define(v.name, value);
+            return;
+        }
+        if (stmt instanceof Ast.ExprStmt) {
+            eval(((Ast.ExprStmt) stmt).expr, env);
+            return;
+        }
+        if (stmt instanceof Ast.If) {
+            Ast.If s = (Ast.If) stmt;
+            if (truthy(eval(s.condition, env))) exec(s.thenBranch, env);
+            else if (s.elseBranch != null) exec(s.elseBranch, env);
+            return;
+        }
+        if (stmt instanceof Ast.While) {
+            Ast.While s = (Ast.While) stmt;
+            while (truthy(eval(s.condition, env))) {
+                try {
+                    exec(s.body, env);
+                } catch (BreakSignal b) {
+                    break;
+                } catch (ContinueSignal c) {
+                    // 继续下一轮
+                }
+            }
+            return;
+        }
+        if (stmt instanceof Ast.For) {
+            Ast.For s = (Ast.For) stmt;
+            Env loopEnv = new Env(env);
+            if (s.init != null) exec(s.init, loopEnv);
+            while (s.condition == null || truthy(eval(s.condition, loopEnv))) {
+                try {
+                    exec(s.body, loopEnv);
+                } catch (BreakSignal b) {
+                    break;
+                } catch (ContinueSignal c) {
+                    // continue 仍执行 update
+                }
+                if (s.update != null) eval(s.update, loopEnv);
+            }
+            return;
+        }
+        if (stmt instanceof Ast.DoWhile) {
+            Ast.DoWhile s = (Ast.DoWhile) stmt;
+            do {
+                try {
+                    exec(s.body, env);
+                } catch (BreakSignal b) {
+                    break;
+                } catch (ContinueSignal ignored) {
+                    // 继续到条件判断
+                }
+            } while (truthy(eval(s.condition, env)));
+            return;
+        }
+        if (stmt instanceof Ast.Break) throw new BreakSignal();
+        if (stmt instanceof Ast.Continue) throw new ContinueSignal();
+        if (stmt instanceof Ast.Return) {
+            Ast.Return r = (Ast.Return) stmt;
+            throw new ReturnSignal(r.value == null ? null : eval(r.value, env));
+        }
+        throw new IllegalStateException("未知语句: " + stmt);
+    }
+
+    private Object eval(Ast.Expr expr, Env env) {
+        if (expr instanceof Ast.Literal) return ((Ast.Literal) expr).value;
+        if (expr instanceof Ast.Var) return readVar((Ast.Var) expr, env);
+        if (expr instanceof Ast.This) {
+            Object self = env.get("$this");
+            if (self == null) throw new IllegalStateException("this 只能在实例方法中使用");
+            return self;
+        }
+        if (expr instanceof Ast.Binary) {
+            Ast.Binary b = (Ast.Binary) expr;
+            if (b.op.type == TokenType.AND_AND) {
+                if (!truthy(eval(b.left, env))) return false;
+                return truthy(eval(b.right, env));
+            }
+            if (b.op.type == TokenType.OR_OR) {
+                if (truthy(eval(b.left, env))) return true;
+                return truthy(eval(b.right, env));
+            }
+            return Values.binary(b.op.type, eval(b.left, env), eval(b.right, env));
+        }
+        if (expr instanceof Ast.Unary) {
+            Ast.Unary u = (Ast.Unary) expr;
+            if (u.op.type == TokenType.INCREMENT || u.op.type == TokenType.DECREMENT) {
+                Object old = readTarget(u.operand, env);
+                Object next = Values.binary(u.op.type == TokenType.INCREMENT ? TokenType.PLUS : TokenType.MINUS, old, 1);
+                writeTarget(u.operand, next, env);
+                return next;
+            }
+            return Values.unary(u.op.type, eval(u.operand, env));
+        }
+        if (expr instanceof Ast.Postfix) {
+            Ast.Postfix p = (Ast.Postfix) expr;
+            Object old = readTarget(p.target, env);
+            Object next = Values.binary(p.op.type == TokenType.INCREMENT ? TokenType.PLUS : TokenType.MINUS, old, 1);
+            writeTarget(p.target, next, env);
+            return old;
+        }
+        if (expr instanceof Ast.Assign) {
+            Ast.Assign a = (Ast.Assign) expr;
+            Object value = eval(a.value, env);
+            if (a.op.type != TokenType.ASSIGN) {
+                Object current = readTarget(a.target, env);
+                TokenType binaryOp = compoundBase(a.op.type);
+                value = Values.binary(binaryOp, current, value);
+            }
+            writeTarget(a.target, value, env);
+            return value;
+        }
+        if (expr instanceof Ast.FieldAccess) {
+            Ast.FieldAccess f = (Ast.FieldAccess) expr;
+            ZObject object = asObject(eval(f.object, env));
+            if (!object.fields.containsKey(f.name)) {
+                throw new IllegalStateException(object.className + " 没有字段 " + f.name);
+            }
+            return object.fields.get(f.name);
+        }
+        if (expr instanceof Ast.Call) return evalCall((Ast.Call) expr, env);
+        if (expr instanceof Ast.New) {
+            Ast.New n = (Ast.New) expr;
+            List<Object> args = new ArrayList<>();
+            for (Ast.Expr a : n.args) args.add(eval(a, env));
+            return newObject(n.className, args);
+        }
+        if (expr instanceof Ast.Cast) {
+            Ast.Cast c = (Ast.Cast) expr;
+            return Values.convert(eval(c.value, env), c.type);
+        }
+        if (expr instanceof Ast.Ternary) {
+            Ast.Ternary t = (Ast.Ternary) expr;
+            return truthy(eval(t.condition, env)) ? eval(t.thenExpr, env) : eval(t.elseExpr, env);
+        }
+        throw new IllegalStateException("未知表达式: " + expr);
+    }
+
+    private Object evalCall(Ast.Call call, Env env) {
+        List<Object> args = new ArrayList<>();
+        for (Ast.Expr a : call.args) args.add(eval(a, env));
+
+        if (call.callee instanceof Ast.Var) {
+            String name = ((Ast.Var) call.callee).name;
+            if (name.equals("print")) {
+                if (args.size() != 1) throw new IllegalStateException("print 需要 1 个参数");
+                out.accept(Values.print(args.get(0)));
+                return null;
+            }
+            if (env.contains(name)) throw new IllegalStateException("变量 " + name + " 不可调用");
+            if (functions.containsKey(name)) return callFunction(name, args);
+
+            Object self = env.get("$this");
+            if (self != null) {
+                Ast.ClassDecl cls = classes.get(((ZObject) self).className);
+                if (cls != null) {
+                    for (Ast.MethodDecl m : cls.methods) {
+                        if (m.name.equals(name)) return call(m, (ZObject) self, args);
+                    }
+                }
+            }
+            String className = (String) env.get("$class");
+            Ast.ClassDecl current = className == null ? null : classes.get(className);
+            if (current != null) {
+                for (Ast.MethodDecl m : current.methods) {
+                    if (m.name.equals(name) && m.isStatic) return call(m, null, args);
+                }
+            }
+            throw new IllegalStateException("未定义函数或方法: " + name);
+        }
+
+        if (call.callee instanceof Ast.FieldAccess) {
+            Ast.FieldAccess f = (Ast.FieldAccess) call.callee;
+            ZObject object = asObject(eval(f.object, env));
+            Ast.ClassDecl cls = classes.get(object.className);
+            if (cls == null) throw new IllegalStateException("未定义类: " + object.className);
+            for (Ast.MethodDecl m : cls.methods) {
+                if (m.name.equals(f.name)) return call(m, object, args);
+            }
+            throw new IllegalStateException(cls.name + " 没有方法 " + f.name);
+        }
+
+        throw new IllegalStateException("不支持的调用目标: " + call.callee);
+    }
+
+    private Object readTarget(Ast.Expr target, Env env) {
+        if (target instanceof Ast.Var) return readVar((Ast.Var) target, env);
+        if (target instanceof Ast.FieldAccess) return eval(target, env);
+        throw new IllegalStateException("非法赋值目标: " + target);
+    }
+
+    private void writeTarget(Ast.Expr target, Object value, Env env) {
+        if (target instanceof Ast.Var) {
+            env.set(((Ast.Var) target).name, value);
+            return;
+        }
+        if (target instanceof Ast.FieldAccess) {
+            Ast.FieldAccess f = (Ast.FieldAccess) target;
+            ZObject object = asObject(eval(f.object, env));
+            if (!object.fields.containsKey(f.name)) throw new IllegalStateException("没有字段 " + f.name);
+            object.fields.put(f.name, value);
+            return;
+        }
+        throw new IllegalStateException("非法赋值目标: " + target);
+    }
+
+    private Object readVar(Ast.Var var, Env env) {
+        if (!env.contains(var.name)) throw new IllegalStateException("未定义变量: " + var.name);
+        return env.get(var.name);
+    }
+
+    private static ZObject asObject(Object value) {
+        if (value == null) throw new IllegalStateException("空引用访问字段或方法");
+        if (!(value instanceof ZObject)) throw new IllegalStateException("不是对象: " + value);
+        return (ZObject) value;
+    }
+
+    private static boolean truthy(Object value) {
+        if (!(value instanceof Boolean)) throw new IllegalStateException("条件必须是 boolean: " + value);
+        return (Boolean) value;
+    }
+
+    private static TokenType compoundBase(TokenType op) {
+        switch (op) {
+            case PLUS_ASSIGN: return TokenType.PLUS;
+            case MINUS_ASSIGN: return TokenType.MINUS;
+            case STAR_ASSIGN: return TokenType.STAR;
+            case SLASH_ASSIGN: return TokenType.SLASH;
+            case PERCENT_ASSIGN: return TokenType.PERCENT;
+            case AND_ASSIGN: return TokenType.BIT_AND;
+            case OR_ASSIGN: return TokenType.BIT_OR;
+            case XOR_ASSIGN: return TokenType.BIT_XOR;
+            case SHL_ASSIGN: return TokenType.SHL;
+            case SHR_ASSIGN: return TokenType.SHR;
+            case USHR_ASSIGN: return TokenType.USHR;
+            default: throw new IllegalArgumentException("不是复合赋值: " + op);
+        }
+    }
+
+    private static final class Env {
+        private final Map<String, Object> values = new HashMap<>();
+        private final Env parent;
+
+        Env(Env parent) { this.parent = parent; }
+
+        void define(String name, Object value) { values.put(name, value); }
+
+        /** 当前作用域及父链的所有值，供 GC 根集遍历。 */
+        List<Object> allValues() {
+            List<Object> all = new ArrayList<>(values.values());
+            if (parent != null) all.addAll(parent.allValues());
+            return all;
+        }
+
+        boolean contains(String name) {
+            return values.containsKey(name) || (parent != null && parent.contains(name));
+        }
+
+        Object get(String name) {
+            if (values.containsKey(name)) return values.get(name);
+            if (parent != null) return parent.get(name);
+            return null;
+        }
+
+        void set(String name, Object value) {
+            if (values.containsKey(name)) {
+                values.put(name, value);
+            } else if (parent != null) {
+                parent.set(name, value);
+            } else {
+                throw new IllegalStateException("未定义变量: " + name);
+            }
+        }
+    }
+
+    private static final class ReturnSignal extends RuntimeException {
+        final Object value;
+        ReturnSignal(Object value) { this.value = value; }
+    }
+
+    private static final class BreakSignal extends RuntimeException {}
+    private static final class ContinueSignal extends RuntimeException {}
+}

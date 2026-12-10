@@ -1,0 +1,52 @@
+public class Counter {
+    private int value;
+    private int step;
+
+    public Counter(int value, int step) {
+        this.value = value;
+        this.step = step;
+    }
+
+    public int inc() {
+        this.value = this.value + this.step;
+        return this.value;
+    }
+
+    public long asLong() {
+        long result = this.value;
+        return result;
+    }
+}
+
+public static int factorial(int n) {
+    if (n <= 1) {
+        return 1;
+    }
+    return n * factorial(n - 1);
+}
+
+public static void main() {
+    byte b = 1;
+    short s = 2;
+    int i = b + s;
+    long l = i + 3L;
+    float f = 1.5f;
+    double d = f + 2.0d;
+    char c = 'A';
+    boolean ok = true;
+
+    print(i);
+    print(l);
+    print(d);
+    print(c);
+    print(ok);
+
+    Counter counter = new Counter(10, 2);
+    print(counter.inc());
+    print(counter.inc());
+    print(factorial(5));
+
+    for (int k = 0; k < 3; k++) {
+        print(k);
+    }
+}

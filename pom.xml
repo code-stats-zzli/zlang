@@ -40,6 +40,7 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.5.2</version>
                 <configuration>
+                    <argLine>-Xmx512m -XX:MaxMetaspaceSize=256m -Xshare:off</argLine>
                     <systemPropertyVariables>
                         <examplesDir>${project.basedir}/examples</examplesDir>
                         <goldenDir>${project.basedir}/tests/golden</goldenDir>

@@ -1,0 +1,233 @@
+package z.lang.ast;
+
+import z.lang.Token;
+import z.lang.ZType;
+
+import java.util.List;
+
+public final class Ast {
+    private Ast() {}
+
+    public static final class Program {
+        public final List<ClassDecl> classes;
+        public final List<MethodDecl> functions;
+        public Program(List<ClassDecl> classes, List<MethodDecl> functions) {
+            this.classes = classes;
+            this.functions = functions;
+        }
+    }
+
+    public static final class ClassDecl {
+        public final String name;
+        public final List<FieldDecl> fields;
+        public final List<MethodDecl> methods;
+        public final ConstructorDecl constructor;
+        public ClassDecl(String name, List<FieldDecl> fields, List<MethodDecl> methods, ConstructorDecl constructor) {
+            this.name = name;
+            this.fields = fields;
+            this.methods = methods;
+            this.constructor = constructor;
+        }
+    }
+
+    public static final class FieldDecl {
+        public final String name;
+        public final ZType type;
+        public final Expr initializer;
+        public final boolean isPrivate;
+        public FieldDecl(String name, ZType type, Expr initializer, boolean isPrivate) {
+            this.name = name;
+            this.type = type;
+            this.initializer = initializer;
+            this.isPrivate = isPrivate;
+        }
+    }
+
+    public static final class Param {
+        public final String name;
+        public final ZType type;
+        public Param(String name, ZType type) {
+            this.name = name;
+            this.type = type;
+        }
+    }
+
+    public static final class MethodDecl {
+        public final String name;
+        public final ZType returnType;
+        public final List<Param> params;
+        public final Block body;
+        public final boolean isStatic;
+        public final boolean isPrivate;
+        public final Token token;
+        public MethodDecl(String name, ZType returnType, List<Param> params, Block body,
+                          boolean isStatic, boolean isPrivate, Token token) {
+            this.name = name;
+            this.returnType = returnType;
+            this.params = params;
+            this.body = body;
+            this.isStatic = isStatic;
+            this.isPrivate = isPrivate;
+            this.token = token;
+        }
+    }
+
+    public static final class ConstructorDecl {
+        public final List<Param> params;
+        public final Block body;
+        public ConstructorDecl(List<Param> params, Block body) {
+            this.params = params;
+            this.body = body;
+        }
+    }
+
+    public abstract static class Stmt {
+        public final Token token;
+        protected Stmt(Token token) { this.token = token; }
+    }
+
+    public static final class Block extends Stmt {
+        public final List<Stmt> statements;
+        public Block(Token token, List<Stmt> statements) { super(token); this.statements = statements; }
+    }
+
+    public static final class VarDecl extends Stmt {
+        public final String name;
+        public final ZType type;
+        public final Expr initializer;
+        public VarDecl(Token token, String name, ZType type, Expr initializer) {
+            super(token); this.name = name; this.type = type; this.initializer = initializer;
+        }
+    }
+
+    public static final class ExprStmt extends Stmt {
+        public final Expr expr;
+        public ExprStmt(Token token, Expr expr) { super(token); this.expr = expr; }
+    }
+
+    public static final class If extends Stmt {
+        public final Expr condition;
+        public final Stmt thenBranch;
+        public final Stmt elseBranch;
+        public If(Token token, Expr condition, Stmt thenBranch, Stmt elseBranch) {
+            super(token); this.condition = condition; this.thenBranch = thenBranch; this.elseBranch = elseBranch;
+        }
+    }
+
+    public static final class While extends Stmt {
+        public final Expr condition;
+        public final Stmt body;
+        public While(Token token, Expr condition, Stmt body) { super(token); this.condition = condition; this.body = body; }
+    }
+
+    public static final class For extends Stmt {
+        public final Stmt init;
+        public final Expr condition;
+        public final Expr update;
+        public final Stmt body;
+        public For(Token token, Stmt init, Expr condition, Expr update, Stmt body) {
+            super(token); this.init = init; this.condition = condition; this.update = update; this.body = body;
+        }
+    }
+
+    public static final class DoWhile extends Stmt {
+        public final Stmt body;
+        public final Expr condition;
+        public DoWhile(Token token, Stmt body, Expr condition) { super(token); this.body = body; this.condition = condition; }
+    }
+
+    public static final class Break extends Stmt {
+        public Break(Token token) { super(token); }
+    }
+
+    public static final class Continue extends Stmt {
+        public Continue(Token token) { super(token); }
+    }
+
+    public static final class Return extends Stmt {
+        public final Expr value;
+        public Return(Token token, Expr value) { super(token); this.value = value; }
+    }
+
+    public abstract static class Expr {
+        public final Token token;
+        protected Expr(Token token) { this.token = token; }
+    }
+
+    public static final class Literal extends Expr {
+        public final Object value;
+        public final ZType type;
+        public Literal(Token token, Object value, ZType type) { super(token); this.value = value; this.type = type; }
+    }
+
+    public static final class Var extends Expr {
+        public final String name;
+        public Var(Token token, String name) { super(token); this.name = name; }
+    }
+
+    public static final class This extends Expr {
+        public This(Token token) { super(token); }
+    }
+
+    public static final class Binary extends Expr {
+        public final Expr left;
+        public final Token op;
+        public final Expr right;
+        public Binary(Expr left, Token op, Expr right) { super(op); this.left = left; this.op = op; this.right = right; }
+    }
+
+    public static final class Unary extends Expr {
+        public final Token op;
+        public final Expr operand;
+        public Unary(Token op, Expr operand) { super(op); this.op = op; this.operand = operand; }
+    }
+
+    public static final class Assign extends Expr {
+        public final Expr target;
+        public final Token op;
+        public final Expr value;
+        public Assign(Expr target, Token op, Expr value) { super(op); this.target = target; this.op = op; this.value = value; }
+    }
+
+    public static final class Call extends Expr {
+        public final Expr callee;
+        public final Token token;
+        public final List<Expr> args;
+        public Call(Expr callee, Token token, List<Expr> args) { super(token); this.callee = callee; this.token = token; this.args = args; }
+    }
+
+    public static final class FieldAccess extends Expr {
+        public final Expr object;
+        public final String name;
+        public final Token token;
+        public FieldAccess(Expr object, String name, Token token) { super(token); this.object = object; this.name = name; this.token = token; }
+    }
+
+    public static final class New extends Expr {
+        public final String className;
+        public final Token token;
+        public final List<Expr> args;
+        public New(Token token, String className, List<Expr> args) { super(token); this.className = className; this.token = token; this.args = args; }
+    }
+
+    public static final class Cast extends Expr {
+        public final ZType type;
+        public final Expr value;
+        public Cast(Token token, ZType type, Expr value) { super(token); this.type = type; this.value = value; }
+    }
+
+    public static final class Ternary extends Expr {
+        public final Expr condition;
+        public final Expr thenExpr;
+        public final Expr elseExpr;
+        public Ternary(Token token, Expr condition, Expr thenExpr, Expr elseExpr) {
+            super(token); this.condition = condition; this.thenExpr = thenExpr; this.elseExpr = elseExpr;
+        }
+    }
+
+    public static final class Postfix extends Expr {
+        public final Expr target;
+        public final Token op;
+        public Postfix(Expr target, Token op) { super(op); this.target = target; this.op = op; }
+    }
+}

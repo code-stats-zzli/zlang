@@ -1,0 +1,359 @@
+package z.lang;
+
+import z.lang.ast.Ast;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+public final class Sema {
+    private final Ast.Program program;
+    private final Map<String, Ast.ClassDecl> classes = new HashMap<>();
+    private final Map<String, Ast.MethodDecl> functions = new HashMap<>();
+
+    private Sema(Ast.Program program) {
+        this.program = program;
+    }
+
+    public static void check(Ast.Program program) {
+        new Sema(program).checkAll();
+    }
+
+    private void checkAll() {
+        for (Ast.ClassDecl c : program.classes) {
+            if (classes.put(c.name, c) != null) throw typeError(null, "类重复定义: " + c.name);
+        }
+        for (Ast.MethodDecl f : program.functions) {
+            if (functions.put(f.name, f) != null) throw typeError(f.token, "函数重复定义: " + f.name);
+        }
+        Ast.MethodDecl main = functions.get("main");
+        if (main == null) throw typeError(null, "缺少 main 入口");
+        if (!main.isStatic || !main.returnType.isVoid() || !main.params.isEmpty()) {
+            throw typeError(main.token, "main 必须是 public static void main()");
+        }
+
+        for (Ast.ClassDecl c : program.classes) checkClass(c);
+        for (Ast.MethodDecl f : program.functions) checkMethod(f, null, false);
+    }
+
+    private void checkClass(Ast.ClassDecl c) {
+        Set<String> fields = new HashSet<>();
+        for (Ast.FieldDecl f : c.fields) {
+            if (!fields.add(f.name)) throw typeError(null, c.name + " 字段重复: " + f.name);
+            if (f.initializer != null) {
+                ZType actual = typeOf(f.initializer, new TypeEnv(null), c, false);
+                requireAssignable(f.type, actual, null, "字段 " + f.name);
+            }
+        }
+        Set<String> methods = new HashSet<>();
+        for (Ast.MethodDecl m : c.methods) {
+            if (!methods.add(signature(m))) throw typeError(m.token, c.name + " 方法重复: " + signature(m));
+            checkMethod(m, c, m.isStatic);
+        }
+        if (c.constructor != null) {
+            TypeEnv env = new TypeEnv(null);
+            env.define("this", ZType.ref(c.name));
+            for (Ast.Param p : c.constructor.params) env.define(p.name, p.type);
+            exec(c.constructor.body, env, c, false, ZType.VOID);
+        }
+    }
+
+    private void checkMethod(Ast.MethodDecl m, Ast.ClassDecl owner, boolean isStatic) {
+        TypeEnv env = new TypeEnv(null);
+        if (!isStatic && owner != null) env.define("this", ZType.ref(owner.name));
+        for (Ast.Param p : m.params) env.define(p.name, p.type);
+        exec(m.body, env, owner, isStatic, m.returnType);
+    }
+
+    private void exec(Ast.Stmt stmt, TypeEnv env, Ast.ClassDecl owner, boolean isStatic, ZType returnType) {
+        if (stmt instanceof Ast.Block) {
+            TypeEnv block = new TypeEnv(env);
+            for (Ast.Stmt s : ((Ast.Block) stmt).statements) exec(s, block, owner, isStatic, returnType);
+            return;
+        }
+        if (stmt instanceof Ast.VarDecl) {
+            Ast.VarDecl v = (Ast.VarDecl) stmt;
+            if (v.initializer != null) {
+                ZType actual = typeOf(v.initializer, env, owner, isStatic);
+                if (!isAssignable(v.type, actual, v.initializer)) {
+                    throw typeError(v.token, "变量 " + v.name + " 类型不匹配: 期望 " + v.type + "，实际 " + actual);
+                }
+            }
+            env.define(v.name, v.type);
+            return;
+        }
+        if (stmt instanceof Ast.ExprStmt) {
+            typeOf(((Ast.ExprStmt) stmt).expr, env, owner, isStatic);
+            return;
+        }
+        if (stmt instanceof Ast.If) {
+            Ast.If s = (Ast.If) stmt;
+            requireBoolean(typeOf(s.condition, env, owner, isStatic), s.token);
+            exec(s.thenBranch, new TypeEnv(env), owner, isStatic, returnType);
+            if (s.elseBranch != null) exec(s.elseBranch, new TypeEnv(env), owner, isStatic, returnType);
+            return;
+        }
+        if (stmt instanceof Ast.While) {
+            Ast.While s = (Ast.While) stmt;
+            requireBoolean(typeOf(s.condition, env, owner, isStatic), s.token);
+            exec(s.body, new TypeEnv(env), owner, isStatic, returnType);
+            return;
+        }
+        if (stmt instanceof Ast.For) {
+            Ast.For s = (Ast.For) stmt;
+            TypeEnv loop = new TypeEnv(env);
+            if (s.init != null) exec(s.init, loop, owner, isStatic, returnType);
+            if (s.condition != null) requireBoolean(typeOf(s.condition, loop, owner, isStatic), s.token);
+            if (s.update != null) typeOf(s.update, loop, owner, isStatic);
+            exec(s.body, new TypeEnv(loop), owner, isStatic, returnType);
+            return;
+        }
+        if (stmt instanceof Ast.DoWhile) {
+            Ast.DoWhile s = (Ast.DoWhile) stmt;
+            exec(s.body, new TypeEnv(env), owner, isStatic, returnType);
+            requireBoolean(typeOf(s.condition, env, owner, isStatic), s.token);
+            return;
+        }
+        if (stmt instanceof Ast.Return) {
+            Ast.Return r = (Ast.Return) stmt;
+            if (returnType.isVoid()) {
+                if (r.value != null) throw typeError(r.token, "void 方法不能返回值");
+            } else {
+                if (r.value == null) throw typeError(r.token, "非 void 方法必须返回值");
+                ZType actual = typeOf(r.value, env, owner, isStatic);
+                requireAssignable(returnType, actual, r.token, "return");
+            }
+            return;
+        }
+        if (stmt instanceof Ast.Break || stmt instanceof Ast.Continue) return;
+        throw typeError(stmt.token, "未知语句");
+    }
+
+    private ZType typeOf(Ast.Expr expr, TypeEnv env, Ast.ClassDecl owner, boolean isStatic) {
+        if (expr instanceof Ast.Literal) return ((Ast.Literal) expr).type;
+        if (expr instanceof Ast.Var) {
+            String name = ((Ast.Var) expr).name;
+            if (name.equals("print")) return ZType.VOID;
+            ZType type = env.get(name);
+            if (type != null) return type;
+            if (functions.containsKey(name)) return ZType.VOID;
+            if (owner != null) {
+                for (Ast.MethodDecl m : owner.methods) {
+                    if (m.name.equals(name)) return m.returnType;
+                }
+            }
+            throw typeError(expr.token, "未定义符号: " + name);
+        }
+        if (expr instanceof Ast.This) {
+            if (isStatic || owner == null) throw typeError(expr.token, "static 上下文不能使用 this");
+            return ZType.ref(owner.name);
+        }
+        if (expr instanceof Ast.Binary) {
+            Ast.Binary b = (Ast.Binary) expr;
+            ZType left = typeOf(b.left, env, owner, isStatic);
+            ZType right = typeOf(b.right, env, owner, isStatic);
+            if (b.op.type == TokenType.AND_AND || b.op.type == TokenType.OR_OR) {
+                requireBoolean(left, b.op);
+                requireBoolean(right, b.op);
+                return ZType.BOOLEAN;
+            }
+            if (b.op.type == TokenType.EQ || b.op.type == TokenType.NE) {
+                if (!compatibleForEquality(left, right)) throw typeError(b.op, "不可比较的类型: " + left + " 与 " + right);
+                return ZType.BOOLEAN;
+            }
+            if (!left.isNumeric() || !right.isNumeric()) throw typeError(b.op, "算术运算要求数值类型");
+            if (b.op.type == TokenType.LT || b.op.type == TokenType.LE
+                    || b.op.type == TokenType.GT || b.op.type == TokenType.GE) return ZType.BOOLEAN;
+            return promote(left, right);
+        }
+        if (expr instanceof Ast.Unary) {
+            Ast.Unary u = (Ast.Unary) expr;
+            ZType t = typeOf(u.operand, env, owner, isStatic);
+            if (u.op.type == TokenType.BANG) {
+                requireBoolean(t, u.op);
+                return ZType.BOOLEAN;
+            }
+            if (u.op.type == TokenType.INCREMENT || u.op.type == TokenType.DECREMENT) return requireNumeric(t, u.op);
+            if (u.op.type == TokenType.BIT_NOT) return ZType.INT;
+            return promote(t, ZType.INT);
+        }
+        if (expr instanceof Ast.Postfix) {
+            return requireNumeric(typeOf(((Ast.Postfix) expr).target, env, owner, isStatic), ((Ast.Postfix) expr).op);
+        }
+        if (expr instanceof Ast.Assign) {
+            Ast.Assign a = (Ast.Assign) expr;
+            ZType targetType = typeOf(a.target, env, owner, isStatic);
+            ZType valueType = typeOf(a.value, env, owner, isStatic);
+            requireAssignable(targetType, valueType, a.op, "赋值");
+            return targetType;
+        }
+        if (expr instanceof Ast.FieldAccess) {
+            Ast.FieldAccess f = (Ast.FieldAccess) expr;
+            ZType objectType = typeOf(f.object, env, owner, isStatic);
+            Ast.ClassDecl cls = classes.get(objectType.className);
+            if (cls == null) throw typeError(f.token, "未知类型: " + objectType);
+            for (Ast.FieldDecl field : cls.fields) {
+                if (field.name.equals(f.name)) return field.type;
+            }
+            throw typeError(f.token, cls.name + " 没有字段 " + f.name);
+        }
+        if (expr instanceof Ast.New) {
+            Ast.New n = (Ast.New) expr;
+            Ast.ClassDecl cls = classes.get(n.className);
+            if (cls == null) throw typeError(n.token, "未知类: " + n.className);
+            if (cls.constructor == null && !n.args.isEmpty()) throw typeError(n.token, cls.name + " 没有构造器");
+            if (cls.constructor != null) checkArgs(n.token, cls.constructor.params, n.args, env, owner, isStatic);
+            return ZType.ref(n.className);
+        }
+        if (expr instanceof Ast.Cast) {
+            Ast.Cast c = (Ast.Cast) expr;
+            ZType source = typeOf(c.value, env, owner, isStatic);
+            if (!c.type.isNumeric() || !source.isNumeric()) {
+                if (!c.type.equals(source)) throw typeError(c.token, "非法强转: " + source + " -> " + c.type);
+            }
+            return c.type;
+        }
+        if (expr instanceof Ast.Ternary) {
+            Ast.Ternary t = (Ast.Ternary) expr;
+            requireBoolean(typeOf(t.condition, env, owner, isStatic), t.token);
+            ZType a = typeOf(t.thenExpr, env, owner, isStatic);
+            ZType b = typeOf(t.elseExpr, env, owner, isStatic);
+            return a.isNumeric() && b.isNumeric() ? promote(a, b) : a;
+        }
+        if (expr instanceof Ast.Call) return typeCall((Ast.Call) expr, env, owner, isStatic);
+        throw typeError(expr.token, "未知表达式");
+    }
+
+    private ZType typeCall(Ast.Call call, TypeEnv env, Ast.ClassDecl owner, boolean isStatic) {
+        List<ZType> argTypes = new ArrayList<>();
+        for (Ast.Expr a : call.args) argTypes.add(typeOf(a, env, owner, isStatic));
+
+        if (call.callee instanceof Ast.Var) {
+            String name = ((Ast.Var) call.callee).name;
+            if (name.equals("print")) {
+                if (argTypes.size() != 1 || (!argTypes.get(0).isNumeric()
+                        && !argTypes.get(0).equals(ZType.BOOLEAN) && !argTypes.get(0).equals(ZType.CHAR))) {
+                    throw typeError(call.token, "print 参数必须是八种基本类型之一");
+                }
+                return ZType.VOID;
+            }
+            Ast.MethodDecl fn = functions.get(name);
+            if (fn != null) {
+                checkArgTypes(call.token, fn.params, argTypes);
+                return fn.returnType;
+            }
+            if (owner != null) {
+                for (Ast.MethodDecl m : owner.methods) {
+                    if (m.name.equals(name) && (isStatic == m.isStatic || !isStatic)) {
+                        checkArgTypes(call.token, m.params, argTypes);
+                        return m.returnType;
+                    }
+                }
+            }
+            throw typeError(call.token, "未定义函数或方法: " + name);
+        }
+        if (call.callee instanceof Ast.FieldAccess) {
+            Ast.FieldAccess f = (Ast.FieldAccess) call.callee;
+            ZType objectType = typeOf(f.object, env, owner, isStatic);
+            Ast.ClassDecl cls = classes.get(objectType.className);
+            if (cls == null) throw typeError(f.token, "未知类型: " + objectType);
+            for (Ast.MethodDecl m : cls.methods) {
+                if (m.name.equals(f.name)) {
+                    checkArgTypes(call.token, m.params, argTypes);
+                    return m.returnType;
+                }
+            }
+            throw typeError(f.token, cls.name + " 没有方法 " + f.name);
+        }
+        throw typeError(call.token, "不可调用的表达式");
+    }
+
+    private void checkArgs(Token token, List<Ast.Param> params, List<Ast.Expr> args,
+                           TypeEnv env, Ast.ClassDecl owner, boolean isStatic) {
+        if (params.size() != args.size()) throw typeError(token, "参数数量不匹配");
+        for (int i = 0; i < params.size(); i++) {
+            ZType actual = typeOf(args.get(i), env, owner, isStatic);
+            requireAssignable(params.get(i).type, actual, token, "参数 " + params.get(i).name);
+        }
+    }
+
+    private void checkArgTypes(Token token, List<Ast.Param> params, List<ZType> args) {
+        if (params.size() != args.size()) throw typeError(token, "参数数量不匹配");
+        for (int i = 0; i < params.size(); i++) {
+            requireAssignable(params.get(i).type, args.get(i), token, "参数 " + params.get(i).name);
+        }
+    }
+
+    private static ZType promote(ZType a, ZType b) {
+        return a.rank() >= b.rank() ? a : b;
+    }
+
+    private static boolean compatibleForEquality(ZType a, ZType b) {
+        if (a.isNumeric() && b.isNumeric()) return true;
+        if (a.isReference() && b.isReference()) {
+            return a.className == null || b.className == null || a.className.equals(b.className);
+        }
+        return a.equals(b);
+    }
+
+    private static boolean isAssignable(ZType target, ZType source, Ast.Expr expr) {
+        if (target.equals(source)) return true;
+        if (target.isNumeric() && source.isNumeric() && target.rank() >= source.rank()) return true;
+        if (target.isReference() && source.kind == ZType.Kind.REF && target.className == null) return true;
+        if (expr instanceof Ast.Literal && source.equals(ZType.INT)) {
+            int v = (Integer) ((Ast.Literal) expr).value;
+            if (target.equals(ZType.BYTE)) return v >= Byte.MIN_VALUE && v <= Byte.MAX_VALUE;
+            if (target.equals(ZType.SHORT)) return v >= Short.MIN_VALUE && v <= Short.MAX_VALUE;
+            if (target.equals(ZType.CHAR)) return v >= Character.MIN_VALUE && v <= Character.MAX_VALUE;
+        }
+        return false;
+    }
+
+    private static void requireAssignable(ZType target, ZType source, Token token, String context) {
+        if (target.equals(source)) return;
+        if (target.isNumeric() && source.isNumeric() && target.rank() >= source.rank()) return;
+        if (target.isReference() && source.kind == ZType.Kind.REF && target.className == null) return;
+        if (target.isNumeric() && source.kind == ZType.Kind.REF && target.className == null && source.className == null) return;
+        throw typeError(token, context + " 类型不匹配: 期望 " + target + "，实际 " + source);
+    }
+
+    private static void requireBoolean(ZType type, Token token) {
+        if (!type.equals(ZType.BOOLEAN)) throw typeError(token, "需要 boolean，实际为 " + type);
+    }
+
+    private static ZType requireNumeric(ZType type, Token token) {
+        if (!type.isNumeric()) throw typeError(token, "需要数值类型，实际为 " + type);
+        return type;
+    }
+
+    private static String signature(Ast.MethodDecl m) {
+        StringBuilder sb = new StringBuilder(m.name).append('(');
+        for (int i = 0; i < m.params.size(); i++) {
+            if (i > 0) sb.append(',');
+            sb.append(m.params.get(i).type.descriptor());
+        }
+        return sb.append(')').append(m.returnType.descriptor()).toString();
+    }
+
+    private static IllegalArgumentException typeError(Token token, String message) {
+        String prefix = token == null ? "TYPE" : "TYPE " + token.line + ":" + token.column;
+        return new IllegalArgumentException(prefix + " " + message);
+    }
+
+    private static final class TypeEnv {
+        private final Map<String, ZType> types = new HashMap<>();
+        private final TypeEnv parent;
+
+        TypeEnv(TypeEnv parent) { this.parent = parent; }
+
+        void define(String name, ZType type) { types.put(name, type); }
+
+        ZType get(String name) {
+            if (types.containsKey(name)) return types.get(name);
+            return parent == null ? null : parent.get(name);
+        }
+    }
+}

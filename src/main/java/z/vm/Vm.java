@@ -1,0 +1,251 @@
+package z.vm;
+
+import z.compiler.Bytecode;
+import z.lang.TokenType;
+import z.lang.ZType;
+import z.runtime.Values;
+import z.runtime.ZObject;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+
+public final class Vm {
+    private final Bytecode.ProgramCode program;
+    private final Consumer<String> out;
+
+    public Vm(Bytecode.ProgramCode program, Consumer<String> out) {
+        this.program = program;
+        this.out = out;
+    }
+
+    public Object runMain(List<Object> args) {
+        Bytecode.MethodCode main = program.functions.get("main");
+        if (main == null) throw new IllegalStateException("字节码中没有 main 入口");
+        return invoke(main, args, null);
+    }
+
+    public Object callFunction(String name, List<Object> args) {
+        Bytecode.MethodCode method = program.functions.get(name);
+        if (method == null) throw new IllegalStateException("未定义函数: " + name);
+        return invoke(method, args, null);
+    }
+
+    public Object callMethod(ZObject object, String name, List<Object> args) {
+        Bytecode.ClassCode cls = program.classes.get(object.className);
+        if (cls == null) throw new IllegalStateException("未定义类: " + object.className);
+        Bytecode.MethodCode method = cls.methods.get(name);
+        if (method == null) throw new IllegalStateException(object.className + " 没有方法 " + name);
+        return invoke(method, args, object);
+    }
+
+    public ZObject newObject(String className, List<Object> args) {
+        Bytecode.ClassCode cls = program.classes.get(className);
+        if (cls == null) throw new IllegalStateException("未定义类: " + className);
+        ZObject object = new ZObject(className);
+        for (Bytecode.FieldCode field : cls.fields) object.fields.put(field.name, field.type.zeroValue());
+        if (cls.constructor != null) invoke(cls.constructor, args, object);
+        else if (!args.isEmpty()) throw new IllegalStateException(cls.name + " 没有构造器");
+        return object;
+    }
+
+    private Object invoke(Bytecode.MethodCode method, List<Object> args, ZObject self) {
+        Frame frame = new Frame(method, self);
+        frame.locals.put("$this", self);
+        frame.locals.put("$class", method.owner);
+        for (int i = 0; i < method.params.size(); i++) {
+            Object value = i < args.size() ? args.get(i) : method.paramTypes.get(i).zeroValue();
+            frame.locals.put(method.params.get(i), Values.convert(value, method.paramTypes.get(i)));
+        }
+        return execute(method, frame);
+    }
+
+    private Object execute(Bytecode.MethodCode method, Frame frame) {
+        List<Bytecode.Instr> code = method.code;
+        int pc = 0;
+        while (pc < code.size()) {
+            Bytecode.Instr ins = code.get(pc++);
+            switch (ins.op) {
+                case NOP:
+                    break;
+                case PUSH_CONST:
+                    frame.stack.add(ins.a);
+                    break;
+                case LOAD:
+                    String loadName = (String) ins.a;
+                    if (!frame.locals.containsKey(loadName)) throw new IllegalStateException("未定义局部变量: " + loadName);
+                    frame.stack.add(frame.locals.get(loadName));
+                    break;
+                case STORE:
+                    frame.locals.put((String) ins.a, pop(frame));
+                    break;
+                case LOAD_FIELD: {
+                    ZObject object = asObject(pop(frame));
+                    if (!object.fields.containsKey(ins.a)) throw new IllegalStateException("没有字段 " + ins.a);
+                    frame.stack.add(object.fields.get(ins.a));
+                    break;
+                }
+                case STORE_FIELD: {
+                    Object value = pop(frame);
+                    ZObject object = asObject(pop(frame));
+                    object.fields.put((String) ins.a, value);
+                    frame.stack.add(value);
+                    break;
+                }
+                case DUP:
+                    frame.stack.add(frame.stack.get(frame.stack.size() - 1));
+                    break;
+                case SWAP: {
+                    Object a = pop(frame);
+                    Object b = pop(frame);
+                    frame.stack.add(a);
+                    frame.stack.add(b);
+                    break;
+                }
+                case POP:
+                    pop(frame);
+                    break;
+                case ADD: case SUB: case MUL: case DIV: case REM:
+                case EQ: case NE: case LT: case LE: case GT: case GE:
+                case BIT_AND: case BIT_OR: case BIT_XOR: case SHL: case SHR: case USHR: {
+                    Object right = pop(frame);
+                    Object left = pop(frame);
+                    frame.stack.add(Values.binary(binaryToken(ins.op), left, right));
+                    break;
+                }
+                case NEG: case BANG: case BIT_NOT:
+                    frame.stack.add(Values.unary(unaryToken(ins.op), pop(frame)));
+                    break;
+                case CONVERT:
+                    frame.stack.add(Values.convert(pop(frame), (ZType) ins.a));
+                    break;
+                case JMP:
+                    pc = target(ins.a);
+                    break;
+                case JMP_IF_FALSE: {
+                    Object cond = pop(frame);
+                    if (!(cond instanceof Boolean)) throw new IllegalStateException("条件必须是 boolean");
+                    if (!(Boolean) cond) pc = target(ins.a);
+                    break;
+                }
+                case JMP_IF_TRUE: {
+                    Object cond = pop(frame);
+                    if (!(cond instanceof Boolean)) throw new IllegalStateException("条件必须是 boolean");
+                    if ((Boolean) cond) pc = target(ins.a);
+                    break;
+                }
+                case CALL: {
+                    int count = (Integer) ins.b;
+                    List<Object> args = popArgs(frame, count);
+                    String name = (String) ins.a;
+                    Bytecode.MethodCode target = program.functions.get(name);
+                    if (target != null) {
+                        frame.stack.add(invoke(target, args, null));
+                    } else {
+                        Bytecode.ClassCode cls = program.classes.get(frame.locals.get("$class"));
+                        Bytecode.MethodCode m = cls == null ? null : cls.methods.get(name);
+                        if (m == null) throw new IllegalStateException("未定义函数或方法: " + name);
+                        ZObject self = m.isStatic ? null : (ZObject) frame.locals.get("$this");
+                        frame.stack.add(invoke(m, args, self));
+                    }
+                    break;
+                }
+                case CALL_VIRTUAL: {
+                    int count = (Integer) ins.b;
+                    List<Object> args = popArgs(frame, count);
+                    ZObject object = asObject(pop(frame));
+                    Bytecode.ClassCode cls = program.classes.get(object.className);
+                    if (cls == null) throw new IllegalStateException("未定义类: " + object.className);
+                    Bytecode.MethodCode m = cls.methods.get((String) ins.a);
+                    if (m == null) throw new IllegalStateException(object.className + " 没有方法 " + ins.a);
+                    frame.stack.add(invoke(m, args, object));
+                    break;
+                }
+                case NEW: {
+                    int count = (Integer) ins.b;
+                    List<Object> args = popArgs(frame, count);
+                    frame.stack.add(newObject((String) ins.a, args));
+                    break;
+                }
+                case PRINT:
+                    out.accept(Values.print(pop(frame)));
+                    frame.stack.add(null);
+                    break;
+                case RETURN:
+                    return frame.stack.isEmpty() ? null : pop(frame);
+                case HALT:
+                    return null;
+                default:
+                    throw new IllegalStateException("未知指令: " + ins.op);
+            }
+        }
+        return null;
+    }
+
+    private static List<Object> popArgs(Frame frame, int count) {
+        List<Object> args = new ArrayList<>();
+        for (int i = 0; i < count; i++) args.add(0, pop(frame));
+        return args;
+    }
+
+    private static Object pop(Frame frame) {
+        if (frame.stack.isEmpty()) throw new IllegalStateException("栈空");
+        return frame.stack.remove(frame.stack.size() - 1);
+    }
+
+    private static int target(Object value) {
+        if (value instanceof Number) return ((Number) value).intValue();
+        throw new IllegalStateException("跳转目标未解析: " + value);
+    }
+
+    private static ZObject asObject(Object value) {
+        if (!(value instanceof ZObject)) throw new IllegalStateException("空引用或不是对象: " + value);
+        return (ZObject) value;
+    }
+
+    private static TokenType binaryToken(Bytecode.Op op) {
+        switch (op) {
+            case ADD: return TokenType.PLUS;
+            case SUB: return TokenType.MINUS;
+            case MUL: return TokenType.STAR;
+            case DIV: return TokenType.SLASH;
+            case REM: return TokenType.PERCENT;
+            case EQ: return TokenType.EQ;
+            case NE: return TokenType.NE;
+            case LT: return TokenType.LT;
+            case LE: return TokenType.LE;
+            case GT: return TokenType.GT;
+            case GE: return TokenType.GE;
+            case BIT_AND: return TokenType.BIT_AND;
+            case BIT_OR: return TokenType.BIT_OR;
+            case BIT_XOR: return TokenType.BIT_XOR;
+            case SHL: return TokenType.SHL;
+            case SHR: return TokenType.SHR;
+            case USHR: return TokenType.USHR;
+            default: throw new IllegalArgumentException("不是二元运算: " + op);
+        }
+    }
+
+    private static TokenType unaryToken(Bytecode.Op op) {
+        switch (op) {
+            case NEG: return TokenType.MINUS;
+            case BANG: return TokenType.BANG;
+            case BIT_NOT: return TokenType.BIT_NOT;
+            default: throw new IllegalArgumentException("不是一元运算: " + op);
+        }
+    }
+
+    private static final class Frame {
+        final Map<String, Object> locals = new HashMap<>();
+        final List<Object> stack = new ArrayList<>();
+        final Bytecode.MethodCode method;
+        final ZObject self;
+
+        Frame(Bytecode.MethodCode method, ZObject self) {
+            this.method = method;
+            this.self = self;
+        }
+    }
+}

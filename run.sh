@@ -20,6 +20,6 @@ fi
 
 mkdir -p "$(dirname "$OUT")"
 echo "--- 编译 $SRC ---"
-java -cp "$JAR" zlang.compiler.Main "$SRC" -o "$OUT"
+java -cp "$JAR" z.compiler.Main "$SRC" -o "$OUT"
 echo "--- 运行 $OUT ---"
-java -cp "$JAR" zlang.runtime.Main "$OUT"
+java -cp "$JAR" z.runtime.Main "$OUT"

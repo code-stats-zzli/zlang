@@ -1,0 +1,106 @@
+package z.compiler;
+
+import z.lang.ZType;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
+import java.io.Serializable;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+public final class Bytecode {
+    private Bytecode() {}
+
+    public enum Op implements Serializable {
+        PUSH_CONST, LOAD, STORE, LOAD_FIELD, STORE_FIELD,
+        ADD, SUB, MUL, DIV, REM, NEG, BIT_NOT, BANG,
+        EQ, NE, LT, LE, GT, GE,
+        BIT_AND, BIT_OR, BIT_XOR, SHL, SHR, USHR,
+        JMP, JMP_IF_FALSE, JMP_IF_TRUE,
+        CALL, CALL_VIRTUAL, NEW, CONVERT,
+        PRINT, POP, DUP, SWAP, NOP, RETURN, HALT
+    }
+
+    public static final class Instr implements Serializable {
+        public final Op op;
+        public Object a;
+        public Object b;
+
+        public Instr(Op op, Object a, Object b) {
+            this.op = op;
+            this.a = a;
+            this.b = b;
+        }
+
+        public static Instr of(Op op) { return new Instr(op, null, null); }
+        public static Instr of(Op op, Object a) { return new Instr(op, a, null); }
+        public static Instr of(Op op, Object a, Object b) { return new Instr(op, a, b); }
+    }
+
+    public static final class Label implements Serializable {
+        public int target = -1;
+    }
+
+    public static final class FieldCode implements Serializable {
+        public final String name;
+        public final ZType type;
+        public FieldCode(String name, ZType type) {
+            this.name = name;
+            this.type = type;
+        }
+    }
+
+    public static final class MethodCode implements Serializable {
+        public String owner;
+        public final String name;
+        public final List<String> params = new ArrayList<>();
+        public final List<ZType> paramTypes = new ArrayList<>();
+        public ZType returnType = ZType.VOID;
+        public boolean isStatic;
+        public final List<Instr> code = new ArrayList<>();
+
+        public MethodCode(String name) { this.name = name; }
+    }
+
+    public static final class ClassCode implements Serializable {
+        public final String name;
+        public final List<FieldCode> fields = new ArrayList<>();
+        public final Map<String, MethodCode> methods = new LinkedHashMap<>();
+        public MethodCode constructor;
+
+        public ClassCode(String name) { this.name = name; }
+    }
+
+    public static final class ProgramCode implements Serializable {
+        public final Map<String, ClassCode> classes = new LinkedHashMap<>();
+        public final Map<String, MethodCode> functions = new LinkedHashMap<>();
+    }
+
+    public static byte[] write(ProgramCode program) {
+        try {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            ObjectOutputStream out = new ObjectOutputStream(bytes);
+            out.writeUTF("ZBC2");
+            out.writeObject(program);
+            out.flush();
+            return bytes.toByteArray();
+        } catch (Exception e) {
+            throw new IllegalStateException("写 .zbc2 失败", e);
+        }
+    }
+
+    public static ProgramCode read(byte[] data) {
+        try {
+            ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(data));
+            String magic = in.readUTF();
+            if (!"ZBC2".equals(magic)) throw new IllegalStateException("不是 ZBC2 字节码");
+            return (ProgramCode) in.readObject();
+        } catch (Exception e) {
+            throw new IllegalStateException("读 .zbc2 失败", e);
+        }
+    }
+}

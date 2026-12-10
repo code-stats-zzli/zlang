@@ -1,9 +1,12 @@
 package z.runtime;
 
-import z.runtime.classfile.ClassFile;
-import z.runtime.vm.VM;
+import z.compiler.Bytecode;
 
-/** zvm 入口：zvm [-v] Main.zbc */
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.Collections;
+
+/** zvm 入口：zvm [-v] program.zbc；底层执行统一由 Z2 虚拟机承担。 */
 public final class Main {
     public static void main(String[] args) {
         String path = null;
@@ -21,13 +24,11 @@ public final class Main {
         }
 
         try {
-            ClassFile cf = ClassFile.read(path);
-            VM vm = new VM(cf);
-            vm.setTrace(trace);
-            vm.run();
+            Bytecode.ProgramCode code = Bytecode.read(Files.readAllBytes(Paths.get(path)));
+            z.vm.Vm vm = new z.vm.Vm(code, System.out::println);
+            vm.runMain(Collections.emptyList());
             if (trace) {
-                System.err.printf("[zvm] GC 次数=%d, 存活对象=%d, 最大调用栈=%d%n",
-                        vm.gcCount(), vm.liveCount(), vm.maxCallDepth());
+                System.err.println("[zvm] 字节码模式（Z2 内核）");
             }
         } catch (Exception e) {
             System.err.println("运行时错误: " + e.getMessage());

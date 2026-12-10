@@ -52,7 +52,7 @@ class GoldenTest {
         try {
             Path source = tmp.resolve("bad.z");
             Files.write(source, "fn main() { var x: int = true; }\n".getBytes(StandardCharsets.UTF_8));
-            RunResult result = run(javaBin(), "-cp", classpath(), "zlang.compiler.Main",
+            RunResult result = run(javaBin(), "-cp", classpath(), "z.compiler.Main",
                     source.toString(), "-o", tmp.resolve("bad.zbc").toString());
             assertNotEquals(0, result.code, "类型错误应当编译失败");
             // 错误信息含中文，跨平台子进程编码各异；这里只校验稳定的类型名片段。
@@ -72,12 +72,12 @@ class GoldenTest {
         try {
             Path zbc = tmp.resolve(name + ".zbc");
 
-            RunResult compile = run(javaBin(), "-cp", classpath(), "zlang.compiler.Main",
+            RunResult compile = run(javaBin(), "-cp", classpath(), "z.compiler.Main",
                     source.toAbsolutePath().toString(), "-o", zbc.toString());
             assertEquals(0, compile.code, "zc 编译失败:\n" + compile.output);
             assertTrue(Files.exists(zbc), "未生成 .zbc: " + zbc);
 
-            RunResult executed = run(javaBin(), "-cp", classpath(), "zlang.runtime.Main", zbc.toString());
+            RunResult executed = run(javaBin(), "-cp", classpath(), "z.runtime.Main", zbc.toString());
             assertEquals(0, executed.code, "zvm 运行失败:\n" + executed.output);
 
             String expected = normalize(new String(Files.readAllBytes(expectedFile), StandardCharsets.UTF_8));
@@ -89,7 +89,15 @@ class GoldenTest {
     }
 
     private static RunResult run(String... command) throws Exception {
-        Process process = new ProcessBuilder(command)
+        java.util.List<String> args = new java.util.ArrayList<>();
+        args.add(command[0]);
+        args.add("-Xmx128m");
+        args.add("-Xshare:off");
+        args.add("-XX:MaxMetaspaceSize=128m");
+        for (int i = 1; i < command.length; i++) {
+            args.add(command[i]);
+        }
+        Process process = new ProcessBuilder(args)
                 .redirectErrorStream(true)
                 .start();
         String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);

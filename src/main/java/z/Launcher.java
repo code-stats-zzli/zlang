@@ -53,6 +53,9 @@ public final class Launcher {
             case "--demo":
                 runDemo(root);
                 break;
+            case "--sql":
+                runSql(args);
+                break;
             case "--help":
                 printHelp();
                 break;
@@ -160,6 +163,17 @@ public final class Launcher {
         }
     }
 
+    /** 转发到 Z2 SQL 数据平面入口。 */
+    private static void runSql(String[] args) {
+        String[] sqlArgs = new String[args.length - 1];
+        System.arraycopy(args, 1, sqlArgs, 0, sqlArgs.length);
+        try {
+            z.sql.Main.main(sqlArgs);
+        } catch (Exception e) {
+            System.err.println("SQL 控制台启动失败: " + e.getMessage());
+        }
+    }
+
     private static void printStats(ZEngine engine) {
         System.out.println("[运行时] GC=" + engine.gcCount()
                 + ", 存活对象=" + engine.liveCount()
@@ -181,6 +195,7 @@ public final class Launcher {
         System.out.println("  --all                        全部示例");
         System.out.println("  --dir <相对目录>             按目录加载并运行 main");
         System.out.println("  --demo                       动态渲染热重载演示");
+        System.out.println("  --sql [--dir D] [--file F]   Z2 SQL 数据平面控制台");
     }
 
     private static void requireArg(String[] args, int index, String usage) {

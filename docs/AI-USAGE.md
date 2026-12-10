@@ -1,0 +1,420 @@
+# AI 使用说明：开发 Z2 项目 & 用 Z2 写程序
+
+> 本文有两个读者：
+> 1. **维护项目的 AI**：按目录、职责、依赖规则安全重构和扩展 Z2。
+> 2. **作为宿主使用 Z2 的 AI**：生成 Z2 源码、SQL 命令、Java 调用代码。
+>
+> 先读 `AGENTS.md` 和 `docs/ARCHITECTURE.md`，再读本文。
+
+### 实现状态与真实包名（重要）
+
+`ARCHITECTURE.md` 与本文的任务路由表描述的是**目标架构契约**，其中的包名（如 `lang.token`、`bootstrap.ModeRouter`、`console.format`）是设计态的命名。项目已完成**单一内核收敛**，`z.z2.*` 已删除，v1 旧前端归档到 `z.legacy`。**按真实路径改代码，不要按设计态包名找文件**：
+
+| 设计态角色 | 当前真实包/文件 | 状态 |
+|---|---|---|
+| 语言内核前端 | `z.lang.*`（TokenType/Lexer/ZType/Token/Ast/Parser/Sema） | 已实现，单一内核（Java 风格 + 八类型 + v1 兼容语法） |
+| 编译 | `z.compiler.*`（Main/Compiler/Bytecode） | 已实现（.zbc 写出，委托内核） |
+| 运行 | `z.runtime.*`（Main/Interpreter/ObjectHeap/Values/ZObject） | 已实现（解释器 + GC） |
+| 字节码虚拟机 | `z.vm.*`（Vm/Main） | 已实现 |
+| 引擎整合 | `z.engine.*`（ZEngine/EngineKernel/api/Main） | 已实现（热重载 + 宿主调用，委托内核） |
+| SQL 解析 | `z.sql.*`（SqlLexer/SqlParser/SqlAst/SqlToken/Main） | 已实现 |
+| SQL 存储 | `z.store.*`（ClassDef/Catalog/ObjectStore/CommandLog/Snapshot/RuntimeDirectory/Json/Values） | 已实现 |
+| SQL 编排 | `z.console.*`（SqlEngine/SqlResult/SchemaSource/Repl） | 已实现 |
+| 入口 | `z.Launcher`、`z.SourceMain`、`z.compiler.Main`、`z.runtime.Main`、`z.vm.Main`、`z.engine.Main`、`z.sql.Main` | 全部可用 |
+| 归档 | `z.legacy.*`（v1 前端 + 历史单测） | 只读归档，不被生产代码依赖 |
+| `bootstrap.ModeRouter` | 无对应实现；入口由各 `Main` + `Launcher` 承担 | 设计态，未实现 |
+
+`SqlEngine` 已承担设计文档中 `CommandExecutor` 的职责（校验→事务副本→执行→WAL→原子安装）。新增能力时优先扩展真实类，不要新建设计态包。给语言加语法/类型时只改 `z.lang`/`z.vm`，不要碰 `z.legacy`。
+
+---
+
+## 第一部分：AI 维护项目
+
+### 1. 开场必读顺序
+
+每次接手任务，按这个顺序读取，不要跳步：
+
+```text
+1. AGENTS.md
+2. README.md
+3. docs/ARCHITECTURE.md
+4. spec/Z2-Java-SQL-Design.md
+5. 相关目录的职责表（ARCHITECTURE 第 4 节）
+6. 相关 api/ 接口
+7. 相关测试
+8. 最后才打开具体实现文件
+```
+
+如果任务涉及 SQL，还要读：
+
+```text
+spec/sql-command-engine-design.md
+spec/Z2-Java-SQL-Design.md 第 5-7 节
+```
+
+### 2. 工作原则
+
+#### 2.1 先契约，后实现
+
+任何新功能必须按这个顺序落地：
+
+```text
+规格文档 → api 接口 → 测试 → 实现 → 文档回写 → 全量验证
+```
+
+禁止先写实现再补文档。文档不是装饰，是模块边界的唯一契约。
+
+#### 2.2 一次只跨一层
+
+一次任务最多允许改动：
+
+- 一个主目录的实现；
+- 它直接依赖的一个接口；
+- 它对应的测试；
+- 必要的文档链接。
+
+如果发现自己要改 5 个以上一级目录，说明任务切得太大，应拆分。
+
+#### 2.3 测试先行
+
+- 新语法：先写 `LexerTest` / `ParserTest` / `TypeCheckerTest`。
+- 新指令：先写 `CodegenTest` 与 `VmTest`。
+- 新 SQL 命令：先写 `SqlParserTest` 与 `SqlExecutorTest`。
+- 新迁移：先写 `MigrationTest`，覆盖成功、失败回滚、溢出三类。
+- 端到端必须有 golden 或双模式一致性测试。
+
+#### 2.4 不改测试期望值来解释失败
+
+如果 golden 失败，先判断是否是：
+
+1. 实现 bug；
+2. 规格变更；
+3. 格式/换行差异。
+
+只有确认是规格变更，才允许改期望值，并在提交说明里写明原因。
+
+### 3. 任务路由表
+
+| 用户说 | 先读 | 允许改 | 禁止改 | 验收 |
+|---|---|---|---|---|
+| 加关键字/字面量 | `lang.token`, `lang.lexer`, spec | `lang.token`, `lang.lexer` | `runtime`, `sql` | LexerTest |
+| 加 Java 风格类语法 | `lang.ast`, `lang.parser`, Z2 spec | `lang.ast`, `lang.parser`, `lang.sema` | `compiler`, `runtime` 先别动 | ParserTest + SemaTest |
+| 加类型提升规则 | `lang.type`, Z2 spec | `lang.type`, `lang.sema`, 对应测试 | `sql` 自动推断除外 | TypeOpsTest |
+| 加控制流语句 | `lang.ast`, `lang.parser`, `lang.sema` | AST/Parser/Sema + 对应后端 | 其他语句实现 | 双模式 golden |
+| 加字节码指令 | `bytecode/Opcode.java` | `bytecode`, `compiler.codegen`, `runtime.instr` | `engine`, `sql` | CodegenTest + VmTest |
+| 加 native 函数 | `runtime.natives` | `runtime.natives`, `NativeRegistry` | `lang` | VmTest |
+| 改热重载 | `engine.hotswap` | `engine.hotswap`, `engine.program` | `sql.store` | ReloadTest |
+| 加 SQL 命令 | `sql.ast`, `sql.parser`, `sql.api` | `sql.*`, `console.format`, `store.log` | `compiler` | SqlParserTest + ExecutorTest |
+| 加 schema 迁移 | `store.migrate`, `sql.validate` | `store.migrate`, `store.catalog`, 测试 | `lang.parser` | MigrationTest |
+| 改持久化格式 | `store.fs`, `store.log`, `store.snapshot` | 对应 codec 与 reader/writer | 业务层 | 兼容/重放测试 |
+| 改启动入口 | `bootstrap`, `Launcher` | `bootstrap`, `Launcher` | 语言/运行时实现 | 四个入口手动验收 |
+| 更新文档 | 本文与 ARCHITECTURE | 对应 `docs/`, `spec/`, `README` | 源码 | 链接检查 |
+
+### 4. 标准执行循环
+
+```text
+1. 确认边界
+   从 ARCHITECTURE 找到主目录、依赖、禁止依赖。
+
+2. 写失败测试
+   测试放在镜像目录，命名与源码目录一致。
+
+3. 实现最小改动
+   只实现当前任务需要的行为，不做顺手重构。
+
+4. 跑定向测试
+   ./mvnw -Dtest=XXXTest test
+
+5. 跑全量验证
+   ./mvnw clean verify
+
+6. 回写文档
+   若接口/行为/目录边界变了，改 ARCHITECTURE 或 spec。
+
+7. 汇报
+   用第 6 节格式输出。
+```
+
+### 5. 任务卡模板
+
+复制这个模板给 AI：
+
+```markdown
+## 任务
+用一句话说明目标。
+
+## 需求边界
+- 必须实现：
+- 明确不做：
+- 兼容性要求：
+
+## 先读
+- docs/ARCHITECTURE.md 第 X 节
+- spec/Z2-Java-SQL-Design.md 第 X 节
+- 相关 api 接口
+
+## 允许修改
+- src/main/java/z/...
+- src/test/java/z/...
+- docs 或 spec（如需要）
+
+## 禁止修改
+- 其他目录
+- 测试期望值（除非规格变更并说明）
+
+## 验收
+- [ ] 定向测试通过
+- [ ] ./mvnw clean verify 通过
+- [ ] v1 golden 通过
+- [ ] 双模式一致性通过（如涉及语言/字节码）
+- [ ] 文档已回写
+
+## 汇报格式
+按 AI-USAGE.md 第 6 节输出。
+```
+
+### 6. AI 汇报格式
+
+每次完成改动，按下面格式汇报：
+
+```text
+[边界]
+本次改动属于哪个目录/层，依赖了谁，没有依赖谁。
+
+[文件]
+- 新增：...
+- 修改：...
+- 删除：...
+
+[行为]
+用户可观察到的变化。
+
+[测试]
+- 定向测试：...
+- 全量验证：BUILD SUCCESS / FAIL
+- golden / 双模式：通过 / 未跑及原因
+
+[风险]
+未覆盖场景、兼容性风险、后续任务。
+```
+
+### 7. AI 禁止事项
+
+1. 禁止一次性重排所有包路径。
+2. 禁止把新逻辑塞进 `Util/Manager/Helper`。
+3. 禁止 `lang` 依赖 `runtime`，即使只是取一个值类。
+4. 禁止 `sql` 直接调用 `compiler`；需要校验方法源码时走 `lang.sema`。
+5. 禁止静默吞异常；所有失败必须形成 `Diagnostic`。
+6. 禁止失败命令写 `commands.log`。
+7. 禁止绕过 TypeChecker 动态执行 SQL 生成的方法体。
+8. 禁止为了让测试通过而改 golden 期望值。
+9. 禁止在 REPL 中拼接未转义的 SQL 字面量。
+10. 禁止新增一个入口类来绕过 `bootstrap.ModeRouter`。
+
+### 8. 断点续做
+
+如果任务中断，恢复时先做：
+
+```text
+1. git status 看改动范围
+2. TaskList 看任务状态
+3. ./mvnw test 判断当前是否可编译
+4. 读最近修改文件的 api 契约
+5. 从失败测试继续，不从头重写
+```
+
+---
+
+## 第二部分：AI 作为宿主使用 Z2
+
+### 9. 稳定入口（重构完成后）
+
+| 场景 | 推荐 API | 不推荐 |
+|---|---|---|
+| 运行 Z2 源码 | `z.engine.api.ZEngine` | 直接 new Parser |
+| 编译 `.z` | `z.compiler.api.Compiler` | 直接调用 CodeGenerator |
+| 运行 `.zbc` | `z.runtime.api.Vm` | 直接操作 Frame |
+| SQL 实时修改 | `z.sql.api.SqlEngine` | 手写 Catalog 文件 |
+| 宿主输出 | `OutputSink` | 直接 `System.out` |
+| GC 根注册 | `RootProvider` | 全局静态列表 |
+| 结果渲染 | `console.format.ResultRenderer` | 自己拼表格 |
+
+### 10. 生成 Z2 源码的规则
+
+AI 生成 Z2 代码时必须遵守：
+
+1. 所有变量、参数、字段、返回值都要显式类型。
+2. 只用八种基础数据类型：`byte short int long float double char boolean`。
+3. `void` 只用于不返回值的方法。
+4. 引用类型必须是已存在的类名；`null` 只能用于引用。
+5. 不要假设有 `String`、`Array`、异常、继承或泛型，除非规格明确升级。
+6. 整数字面量要匹配类型：`long` 用 `L`，`float` 用 `f`，`double` 用 `d` 或默认小数。
+7. 窄化转换必须显式强转。
+8. 优先写小而纯的方法，便于类型检查与测试。
+9. 不要写依赖执行顺序的副作用链；赋值是语句，不是表达式。
+10. 生成后应能被 `TypeChecker` 无诊断通过。
+
+示例：
+
+```java
+public class ScoreBoard {
+    private int score;
+    private boolean active;
+
+    public ScoreBoard(int score) {
+        this.score = score;
+        this.active = true;
+    }
+
+    public int add(int delta) {
+        this.score = this.score + delta;
+        return this.score;
+    }
+
+    public boolean isActive() {
+        return this.active;
+    }
+}
+
+public static void main() {
+    ScoreBoard board = new ScoreBoard(10);
+    print(board.add(5));
+    print(board.isActive());
+}
+```
+
+### 11. 生成 SQL 命令的规则
+
+1. 每条命令以 `;` 结尾。
+2. 一次只做一件事；复杂变更用 `BEGIN/COMMIT`。
+3. DDL 中的类型用 Z2 八类型；引用字段用 `REF(ClassName)`。
+4. oid 引用写成 `@1`、`@2`。
+5. 不要使用 JOIN、子查询、聚合函数、GROUP BY。
+6. 方法源码必须包在双引号字符串中，内部使用 Java 风格 Z2 语法。
+7. 不要依赖失败命令产生任何效果；失败命令不会写日志。
+8. 多步数据修改必须显式事务，便于回滚。
+
+示例：
+
+```sql
+BEGIN;
+CREATE CLASS Counter (
+    value int DEFAULT 0,
+    step  int DEFAULT 1
+);
+INSERT INTO Counter (value, step) VALUES (10, 2) RETURN OID;
+COMMIT;
+
+SELECT OID, value, step FROM Counter WHERE value >= 10;
+```
+
+### 12. Java 宿主调用示例
+
+```java
+import z.engine.api.ZEngine;
+import z.sql.api.SqlEngine;
+import z.sql.api.SqlResult;
+
+import java.nio.file.Path;
+
+public class AiHostExample {
+    public static void main(String[] args) {
+        ZEngine engine = ZEngine.open(Path.of(".zrun"));
+
+        engine.load(Path.of("examples/v2/main.z"));
+        engine.runMain();
+
+        SqlEngine sql = engine.sql();
+
+        SqlResult created = sql.execute(
+            "CREATE CLASS Counter (value int DEFAULT 0, step int DEFAULT 1);"
+        );
+
+        SqlResult inserted = sql.execute(
+            "INSERT INTO Counter (value, step) VALUES (10, 2) RETURN OID;"
+        );
+
+        SqlResult queried = sql.execute(
+            "SELECT OID, value FROM Counter WHERE value >= 10;"
+        );
+
+        engine.checkpoint();
+    }
+}
+```
+
+宿主应检查 `SqlResult` / `Diagnostic`，不要只看是否抛异常。失败命令会以诊断形式返回，且不会落盘。
+
+### 13. AI 处理诊断
+
+所有错误都应结构化：
+
+```text
+Diagnostic(code, severity, position, message)
+```
+
+推荐处理流程：
+
+```text
+1. 读 code 判断错误类别
+2. 读 position 定位源码或 SQL 片段
+3. 做最小修复
+4. 重新提交同一命令/源码
+5. 最多重试 3 次；仍失败则向用户报告，不要猜着改规格
+```
+
+常见错误类别：
+
+| code 前缀 | 含义 |
+|---|---|
+| `LEX` | 非法字符、字面量格式错误 |
+| `PARSE` | 语法结构错误 |
+| `TYPE` | 类型不匹配、窄化、重载歧义 |
+| `SEMA` | 未定义符号、访问控制、return 检查 |
+| `SQL` | SQL 语法或命令不支持 |
+| `SCHEMA` | 类/字段不存在、迁移不兼容 |
+| `TX` | 事务冲突、回滚 |
+| `STORE` | 文件损坏、日志校验失败 |
+
+### 14. AI 与用户的交互建议
+
+当需求信息不足时，AI 应按优先级询问：
+
+1. 目标是**设计确认**还是**直接实施**？
+2. 是否允许破坏 v1 兼容？
+3. 是否允许改持久化格式？
+4. 是否接受新增依赖？
+5. 验收标准是单元测试、golden，还是端到端 REPL 演示？
+
+不要在信息不足时擅自：
+
+- 删除旧入口；
+- 改 golden 数据；
+- 改 `.zbc` 老版本兼容策略；
+- 把 `String` 塞进八类型；
+- 让 SQL 绕过类型检查。
+
+---
+
+## 15. 当前任务切片建议
+
+结合现有任务列表：
+
+| 任务 | 主目录 | AI 任务卡重点 |
+|---|---|---|
+| #21 类型与词法 | `lang.token`, `lang.lexer`, `lang.type` | 只扩前端值定义，不动后端 |
+| #22 Parser | `lang.ast`, `lang.parser` | visitor 全部同步，先失败测试 |
+| #23 语义与代码生成 | `lang.sema`, `compiler.codegen`, `bytecode` | 描述符统一，禁止重复 Opcode |
+| #24 VM 与输出 | `runtime.vm`, `runtime.instr`, `runtime.natives` | long/double 双槽，OutputSink |
+| #25 示例与验证 | `examples/v2`, `src/test` | golden + 双模式，不改旧期望 |
+| 后续 SQL-A | `store.api`, `store.fs`, `store.catalog` | 先 Java API，无 SQL 解析 |
+| 后续 SQL-B | `sql.lexer/parser/ast` | 只到 Command AST |
+| 后续 SQL-C | `sql.validate/plan/execute/dml/tx` | 加事务与失败回滚 |
+| 后续 SQL-D | `console`, `z.sql.Main` | REPL 与结果渲染 |
+| 后续 SQL-E | `store.log/snapshot/migrate` | 重放、快照、迁移策略 |
+
+---
+
+## 16. 一句话给 AI
+
+> 把每一次改动都当作“给一个目录写契约”：先读规格和接口，再写测试，再做最小实现，最后用 golden、双模式和 `./mvnw clean verify` 证明没有破坏旧世界。
