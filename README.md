@@ -48,13 +48,18 @@ java -cp target/z.jar z.sql.Main --dir .zrun            # 交互 REPL
 java -cp target/z.jar z.sql.Main --dir .zrun "SHOW CLASSES;"
 java -jar target/z.jar --sql --dir .zrun                # 通过统一启动器转发
 
-# 8. zdb 内嵌内存数据库：无参数运行 SQL 演示 / 文件 / 内联 SQL / REPL
+# 8. 源码引擎 + SQL 调试控制台：加载示例后立即用 SQL 调试
+java -cp target/z.jar z.EngineSqlDebugMain              # 加载 3 个示例并进入 REPL
+java -jar target/z.jar --debug                          # 通过统一启动器转发
+java -cp target/z.jar z.EngineSqlDebugMain --sql "SHOW CLASSES; UPDATE Counter SET step = 2 WHERE OID = @1; CALL @1.inc();"
+
+# 9. zdb 内嵌内存数据库：无参数运行 SQL 演示 / 文件 / 内联 SQL / REPL
 java -cp target/z.jar z.db.ZdbEngineMain
 java -cp target/z.jar z.db.ZdbEngineMain --file examples/zdb/demo.sql
 java -cp target/z.jar z.db.ZdbEngineMain --sql "CREATE TABLE t (id INT PRIMARY KEY); INSERT INTO t VALUES (1); SELECT * FROM t;"
 java -jar target/z.jar --zdb --file examples/zdb/demo.sql
 
-# 9. 只跑测试 / 只打包
+# 10. 只跑测试 / 只打包
 ./mvnw test
 ./mvnw package
 ```
@@ -84,11 +89,12 @@ Windows 可用 `mvnw.cmd`。`factorial.z` 的输出：
 | `Z3 源码直跑 factorial` | `z.engine.Main` | 不生成字节码，直接解释执行源码 |
 | `Z4 动态渲染热重载演示` | `z.demo.DynamicRenderDemo` | 按目录加载 + 热重载演示 |
 | `Z6 zdb 内嵌数据库演示` | `z.db.ZdbEngineMain` | 无参数运行 `examples/zdb/demo.sql`，演示内存 SQL 与事务 |
+| `Z7 源码引擎 + SQL 调试` | `z.EngineSqlDebugMain` | 加载 3 个源码示例并进入 SQL 控制台，可直接 SHOW/SELECT/CALL |
 
 **启动类 `z.Launcher`**（`src/main/java/z/Launcher.java`）是专为 IDE 设计的一键入口：
 
 - 无参数运行：加载内置源码 + `examples/factorial.z`；自动定位项目根（向上找 `pom.xml` + `examples/`），不依赖工作目录。
-- Program arguments 可切模式：`<示例名.z>` / `--all` / `--dir demos/dynamic-render` / `--demo` / `--help`。
+- Program arguments 可切模式：`<示例名.z>` / `--all` / `--dir demos/dynamic-render` / `--demo` / `--sql` / `--zdb` / `--debug` / `--help`。
 
 > 若报 `找不到或无法加载主类 IDEA`：那是某个旧运行配置的「Main class」被填成了字面量 `IDEA`。删掉它，改用上面内置的 Z1–Z5 配置。
 
@@ -137,7 +143,8 @@ z/
   pom.xml                   唯一 POM（单模块：Java 11 + JUnit 5 + shade fat jar）
   mvnw / mvnw.cmd           Maven Wrapper
   src/main/java/z/
-    Launcher.java           统一启动器（java -jar 入口，含 --sql 转发）
+    Launcher.java           统一启动器（java -jar 入口，含 --sql/--zdb/--debug 转发）
+    EngineSqlDebugMain.java 源码引擎 + SQL 调试控制台启动类
     SourceMain.java         类 Java 语法源码直跑入口
     lang/                   语言内核前端：Token/Lexer/ZType/Ast/Parser/Sema（八类型 + 双语法）
     compiler/               编译：Main / Compiler / Bytecode（.zbc 写出）
@@ -205,11 +212,11 @@ Java 宿主 `z.demo.DynamicRenderDemo`（`src/test/java/z/demo/`）演示 zbox �
 
 ## 测试结构
 
-`./mvnw test` 共 **54 个 JUnit 用例，全部通过**；其中 `z.db.ZdbPortedSuiteTest` 一次性驱动 zdb 原仓库 **43 个自包含用例**：
+`./mvnw test` 共 **55 个 JUnit 用例，全部通过**；其中 `z.db.ZdbPortedSuiteTest` 一次性驱动 zdb 原仓库 **43 个自包含用例**：
 
 - `z.engine`（9）：`ZEngineTest` 验证 7 个示例源码直跑与 golden 一致、目录加载 + `invoke` + 热重载、`gc_stress` 共享堆 GC。
 - `z.test`（15）：`GoldenTest` 子进程调用 `z.compiler.Main` → `z.runtime.Main`（8）；`DualModeParityTest` 同一源码编译执行与源码直跑逐字节比对（7）。
-- 顶层 `z.*`（21）：`Z2LanguageTest`（3）验证 Java 风格程序在 AST 解释器与字节码 VM 上输出一致；`SqlEngineTest`（10）覆盖类/对象 CRUD、`CALL`、事务、失败命令不写 WAL、只读命令不入日志、重启恢复、字段宽化；`V1CompatibilityTest`（7）验证**单一内核跑通全部 v1 示例**且双模式一致；`Z2GcTest`（1）验证标记-清除 GC。
+- 顶层 `z.*`（22）：`Z2LanguageTest`（3）验证 Java 风格程序在 AST 解释器与字节码 VM 上输出一致；`SqlEngineTest`（10）覆盖类/对象 CRUD、`CALL`、事务、失败命令不写 WAL、只读命令不入日志、重启恢复、字段宽化；`V1CompatibilityTest`（7）验证**单一内核跑通全部 v1 示例**且双模式一致；`Z2GcTest`（1）验证标记-清除 GC；`EngineSqlDebugMainTest`（1）验证源码类注册进 SQL 控制台后 `CALL` 可修改字段。
 - `z.db`（5）：`ZdbEngineTest`（4）验证内存引擎、SQL 演示脚本、启动类与 JDBC ServiceLoader；`ZdbPortedSuiteTest`（1）驱动 43 个移植用例，覆盖 Value/Lexer/Parser/B+Tree/Table/Txn/SQL 端到端/并发插入/JDBC。
 - `z.legacy`（4）：归档的 v1 前端 `LexerTest` / `ParserTest`，验证历史词法位置与 AST 形状，不参与执行链路。
 
@@ -273,7 +280,7 @@ fn main() {
 
 ## 当前状态
 
-- 单 Maven 项目构建通过，**54 个 JUnit 测试全绿**（9 引擎 + 15 端到端/双模式 + 21 顶层内核/SQL + 5 zdb 内嵌数据库 + 4 legacy 历史单测；zdb 套件内部还执行 43 个原仓库自包含用例，详见测试结构）。
+- 单 Maven 项目构建通过，**55 个 JUnit 测试全绿**（9 引擎 + 15 端到端/双模式 + 22 顶层内核/SQL/调试入口 + 5 zdb 内嵌数据库 + 4 legacy 历史单测；zdb 套件内部还执行 43 个原仓库自包含用例，详见测试结构）。
 - **单一内核**：v1 与类 Java 两种语法解析到同一套 AST，共享 `z.lang/compiler/runtime/vm`；四个原入口保持兼容（`z.compiler.Main`/`z.runtime.Main`/`z.engine.Main`/`Launcher`），新增 `z.SourceMain`（源码直跑）、`z.vm.Main`（字节码运行）、`z.sql.Main`（SQL 入口，亦可 `java -jar --sql` 转发）。原 `z.z2.*` 包已删除，v1 旧前端归档到 `z.legacy` 仅供历史单测。
 - **zdb 完整移植**：`z.db.*` 保留 zdb 的 SQL→AST→Executor→B+Tree→Row→ResultSet、表级 2PL、UndoLog、Java API、JDBC 与 REPL 全链路；新增 `ZdbEngine`/`ZdbEngineMain`，可用 `java -jar target/z.jar --zdb` 直接运行 `examples/zdb/demo.sql`。该库是纯内存关系表引擎，当前不替代 Z2 的 `z.sql/store/console` 对象数据平面。
 - 双执行模式（编译执行 vs 源码直跑）经 GoldenTest、DualModeParityTest、V1CompatibilityTest 三重逐字节一致性验证。

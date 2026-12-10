@@ -56,6 +56,9 @@ public final class Launcher {
             case "--sql":
                 runSql(args);
                 break;
+            case "--debug":
+                runDebug(args);
+                break;
             case "--zdb":
                 runZdb(args);
                 break;
@@ -177,6 +180,17 @@ public final class Launcher {
         }
     }
 
+    /** 转发到源码引擎 + SQL 调试控制台启动类。 */
+    private static void runDebug(String[] args) {
+        String[] debugArgs = new String[args.length - 1];
+        System.arraycopy(args, 1, debugArgs, 0, debugArgs.length);
+        try {
+            z.EngineSqlDebugMain.main(debugArgs);
+        } catch (Exception e) {
+            System.err.println("源码引擎 SQL 调试控制台启动失败: " + e.getMessage());
+        }
+    }
+
     /** 转发到已移植的 zdb 内嵌内存数据库启动类。 */
     private static void runZdb(String[] args) {
         String[] zdbArgs = new String[args.length - 1];
@@ -206,6 +220,7 @@ public final class Launcher {
         System.out.println("  --dir <相对目录>             按目录加载并运行 main");
         System.out.println("  --demo                       动态渲染热重载演示");
         System.out.println("  --sql [--dir D] [--file F]   Z2 SQL 数据平面控制台");
+        System.out.println("  --debug [选项]               加载源码示例后进入 SQL 调试控制台");
         System.out.println("  --zdb [--file F|--sql S]     zdb 内嵌内存数据库");
     }
 
