@@ -270,7 +270,9 @@ public class ZDemoService implements DisposableBean {
                 Map<String, Object> f = new LinkedHashMap<>();
                 f.put("path", relativeToRoot(root, path));
                 f.put("size", Files.size(path));
-                f.put("content", readSource(path));
+                String content = readSource(path);
+                f.put("content", content);
+                f.put("className", firstClassName(content));
                 files.add(f);
                 Path parent = path.getParent();
                 while (parent != null && !parent.equals(root) && parent.startsWith(root)) {
@@ -316,7 +318,11 @@ public class ZDemoService implements DisposableBean {
             item.put("hasMain", hasMain);
             item.put("entry", entry);
             item.put("mainClass", mainClassOfSource(content));
+            item.put("className", firstClassName(content));
             item.put("runnable", entry != null);
+            String name = hasMain && item.get("mainClass") != null
+                    ? String.valueOf(item.get("mainClass")) : String.valueOf(item.get("className"));
+            item.put("label", name == null || name.trim().isEmpty() ? baseName(path) : name);
             item.put("title", path + (hasMain ? " · main()"
                     : (entry == null ? " · 无 main()" : " · 入口 " + entry)));
             targets.add(item);
@@ -330,12 +336,25 @@ public class ZDemoService implements DisposableBean {
         return targets;
     }
 
-    /** 演示可执行的入口排在最前，其余按「可运行优先 + 路径」排序。 */
+    /** 默认演示为多类实时对象示例；其余按「可运行优先 + 路径」排序。 */
     private static int runPriority(Map<String, Object> target) {
         String path = String.valueOf(target.get("path"));
-        if ("examples/v2/directory-demo/main.z".equals(path)) return 0;
-        if ("demos/dynamic-render/main.z".equals(path)) return 1;
-        return Boolean.TRUE.equals(target.get("runnable")) ? 2 : 3;
+        if ("demos/live-graph/main.z".equals(path)) return 0;
+        if ("examples/v2/directory-demo/main.z".equals(path)) return 1;
+        if ("demos/dynamic-render/main.z".equals(path)) return 2;
+        return Boolean.TRUE.equals(target.get("runnable")) ? 3 : 4;
+    }
+
+    /** 文件里首个声明的类名，供选择器只显示类名。 */
+    private static String firstClassName(String content) {
+        if (content == null) return null;
+        Matcher m = CLASS_PATTERN.matcher(content);
+        return m.find() ? m.group(1) : null;
+    }
+
+    private static String baseName(String path) {
+        int slash = path == null ? -1 : path.lastIndexOf('/');
+        return slash < 0 ? path : path.substring(slash + 1);
     }
 
     private static String parentPath(String relPath) {
@@ -436,9 +455,12 @@ public class ZDemoService implements DisposableBean {
         }
         Map<String, Object> loaded = h.load(combined.toString());
         Map<String, Object> executed = h.run();
+        // main 里真实 new 出的对象并入统一数据平面，SQL / 类实例 / 关系图都能实时看到。
+        Map<String, Object> published = h.publishSourceObjects();
         String message = "工作目录运行 " + rel + " · 入口 " + entry
                 + " · 主类 " + (mainClassOfSource(entryContent) == null ? "main()" : mainClassOfSource(entryContent))
-                + " · 加载 " + selected.size() + " 个源码";
+                + " · 加载 " + selected.size() + " 个源码"
+                + " · 堆对象 +" + published.get("objectsAdded") + "（共 " + published.get("objectCount") + "）";
         h.log("run", message);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("path", rel);
@@ -447,6 +469,7 @@ public class ZDemoService implements DisposableBean {
         out.put("files", selected);
         out.put("loaded", loaded);
         out.put("result", executed);
+        out.put("published", published);
         out.put("message", message);
         return out;
     }

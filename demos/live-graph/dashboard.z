@@ -1,0 +1,15 @@
+// 实时对象示例 · 看板：引用 Reading，聚合读数。
+public class Dashboard {
+    private int total;
+    private Reading last;
+
+    public Dashboard() {
+        this.total = 0;
+    }
+
+    public int show(Reading r) {
+        this.last = r;
+        this.total = this.total + r.seqValue();
+        return this.total;
+    }
+}

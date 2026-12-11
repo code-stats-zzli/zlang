@@ -343,10 +343,20 @@ textarea:focus { border-color: var(--accent); }
 .dock-actions { display: flex; align-items: center; gap: 8px; }
 .log-panel { display: none; flex: 1 1 auto; min-height: 0; overflow: auto; margin: 0; padding: 10px; }
 .log-panel.active { display: block; }
-#runtimeLog, #sqlLog, #execLog, #loopLog {
+#runtimeLog, #sqlLog, #loopLog {
   background: #0b1020; font-family: Consolas, "Courier New", monospace; font-size: 11px;
   line-height: 1.6; white-space: pre-wrap; word-break: break-word;
 }
+.query-result { display: none; flex: 1 1 auto; min-height: 0; overflow: auto; background: var(--panel-2); }
+.query-result.active { display: block; }
+.query-set { margin-bottom: 12px; }
+.query-set-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 12px; }
+.query-set-head .query-command { color: var(--muted); font-family: Consolas, "Courier New", monospace; }
+.query-result table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.query-result th, .query-result td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.query-set-head + .table-wrap { border: 1px solid var(--border); border-radius: 6px; }
+.query-result th { color: var(--muted); font-weight: 500; background: var(--panel); }
+.output + .query-result { margin-top: 8px; max-height: 260px; }
 .btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
 .btn.mini { padding: 4px 8px; font-size: 11px; }
 

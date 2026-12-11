@@ -126,6 +126,8 @@ class ZDemoServiceSourceBrowserTest {
                     String.valueOf(dirs));
             assertTrue(files.stream().anyMatch(f -> "examples/v2/directory-demo/model.z".equals(f.get("path"))
                     && String.valueOf(f.get("content")).contains("class ScoreBoard")), String.valueOf(files));
+            assertTrue(files.stream().anyMatch(f -> "examples/v2/directory-demo/model.z".equals(f.get("path"))
+                    && "ScoreBoard".equals(f.get("className"))), "文件应带类名供选择器显示: " + files);
 
             Map<String, Object> single = service.workspaceFile("examples/v2/directory-demo/model.z");
             assertTrue(String.valueOf(single.get("content")).contains("class ScoreBoard"));
@@ -158,9 +160,11 @@ class ZDemoServiceSourceBrowserTest {
             assertEquals(files.size(), targets.size(), "工作目录每个 .z 都应作为运行主类候选");
 
             Map<String, Object> first = targets.get(0);
-            assertEquals("examples/v2/directory-demo/main.z", first.get("path"));
+            assertEquals("demos/live-graph/main.z", first.get("path"));
             assertEquals(Boolean.TRUE, first.get("hasMain"));
-            assertEquals("ScoreBoard", first.get("mainClass"));
+            assertEquals("Sensor", first.get("mainClass"));
+            assertEquals("Sensor", first.get("label"), "选择器应显示类名而非路径");
+            assertEquals("demos/live-graph/main.z", first.get("path"), "完整路径仍随数据返回供悬浮显示");
 
             Map<String, Object> model = targets.stream()
                     .filter(t -> "examples/v2/directory-demo/model.z".equals(t.get("path")))

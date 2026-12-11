@@ -1,0 +1,14 @@
+// 实时对象示例 · 读数：引用 Sensor，形成对象引用边。
+public class Reading {
+    private int seq;
+    private Sensor source;
+
+    public Reading(int seq, Sensor source) {
+        this.seq = seq;
+        this.source = source;
+    }
+
+    public int seqValue() {
+        return this.seq;
+    }
+}

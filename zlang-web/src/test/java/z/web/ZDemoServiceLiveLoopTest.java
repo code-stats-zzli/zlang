@@ -105,6 +105,42 @@ class ZDemoServiceLiveLoopTest {
         }
     }
 
+    @SuppressWarnings("unchecked")
+    @Test
+    void liveGraphExamplePublishesRealObjectsWhileLooping() throws Exception {
+        ZDemoService service = new ZDemoService();
+        String sessionId = service.newSession();
+        try {
+            Map<String, Object> started = service.startWorkspaceLoop(
+                    sessionId, "demos/live-graph/main.z", 20L, 2);
+            assertEquals("workspace", started.get("mode"));
+            assertEquals("Sensor", started.get("mainClass"), "复杂示例的主类应是真实 new 出的 Sensor");
+
+            Map<String, Object> loop = waitForCycles(service, sessionId, 2);
+            assertTrue(((Number) loop.get("cycles")).intValue() >= 2, String.valueOf(loop));
+
+            Map<String, Object> status = service.status(sessionId);
+            Map<String, Object> sql = (Map<String, Object>) status.get("sqlEngine");
+            assertTrue(((Number) sql.get("objectCount")).intValue() >= 6,
+                    "两轮循环应至少产生 6 个真实堆对象: " + sql.get("objectCount"));
+            List<Map<String, Object>> classes = (List<Map<String, Object>>) sql.get("classes");
+            assertTrue(classes.stream().anyMatch(c -> "Sensor".equals(c.get("name"))), String.valueOf(classes));
+            assertTrue(classes.stream().anyMatch(c -> "Reading".equals(c.get("name"))), String.valueOf(classes));
+            assertTrue(classes.stream().anyMatch(c -> "Dashboard".equals(c.get("name"))), String.valueOf(classes));
+
+            Map<String, Object> graph = service.graph(sessionId);
+            assertTrue(((Number) graph.get("objectCount")).intValue() >= 6, String.valueOf(graph));
+            List<Map<String, Object>> edges = (List<Map<String, Object>>) graph.get("edges");
+            assertTrue(edges.stream().anyMatch(e -> "type".equals(e.get("kind"))
+                    && "class:Reading".equals(e.get("from"))
+                    && "class:Sensor".equals(e.get("to"))), "Reading 应引用 Sensor: " + edges);
+            assertTrue(edges.stream().anyMatch(e -> "heap".equals(e.get("kind"))
+                    && "last".equals(e.get("label"))), "Dashboard 应引用 Reading 实例: " + edges);
+        } finally {
+            service.destroy();
+        }
+    }
+
     private Map<String, Object> waitForCycles(ZDemoService service, String sessionId, int min) throws Exception {
         long deadline = System.currentTimeMillis() + 5000;
         Map<String, Object> loop = service.liveLoopSnapshot(sessionId);

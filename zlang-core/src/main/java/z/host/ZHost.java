@@ -51,6 +51,8 @@ public final class ZHost {
 
     private static final Pattern CREATE_CLASS =
             Pattern.compile("(?is)^\\s*CREATE\\s+(?:OR\\s+REPLACE\\s+)?CLASS\\s+([A-Za-z_][A-Za-z0-9_]*)");
+    private static final Pattern REF_FIELD =
+            Pattern.compile("\\b(?:private|public|protected)\\s+([A-Z][\\w$]*)\\s+[A-Za-z_$][\\w$]*\\s*;");
     private static final int SNAPSHOT_INSTANCE_CAP = 50;
     private static final int SNAPSHOT_LOG_CAP = 40;
     private static final int RUNTIME_LOG_CAP = 200;
@@ -187,6 +189,75 @@ public final class ZHost {
             load(source);
             return run();
         }
+    }
+
+    /**
+     * 把源码引擎当前存活对象并入统一数据平面：源类未注册时按完整类源码建类，
+     * 已注册则复用现有定义；对象按真实 oid 写入 ObjectStore。
+     * 这样 main 中 new 出的对象会出现在 SQL 查询、类实例面板与关系图中。
+     */
+    public Map<String, Object> publishSourceObjects() {
+        synchronized (lock) {
+            ensureEngine();
+            SqlEngine engine = ensureSqlEngine();
+            Map<String, Object> summary = new LinkedHashMap<>();
+            int registered = 0;
+            int objects = 0;
+            int existing = 0;
+            if (loadedSource != null) {
+                Map<String, String> remaining = new LinkedHashMap<>(SourceClasses.extract(loadedSource));
+                // 类之间可能有引用依赖：多轮注册，先成功无依赖的类，直到没有进展。
+                boolean progress = true;
+                while (progress && !remaining.isEmpty()) {
+                    progress = false;
+                    for (Map.Entry<String, String> e : new LinkedHashMap<>(remaining).entrySet()) {
+                        if (engine.catalog().has(e.getKey())) {
+                            remaining.remove(e.getKey());
+                            progress = true;
+                            continue;
+                        }
+                        if (hasUnresolvedRef(e.getValue(), remaining, engine)) continue;
+                        String ddl = "CREATE OR REPLACE CLASS " + e.getKey() + " FROM SOURCE $$"
+                                + e.getValue() + "$$;";
+                        List<Map<String, Object>> results = sql(ddl);
+                        boolean ok = !results.isEmpty();
+                        for (Map<String, Object> r : results) {
+                            if (!Boolean.TRUE.equals(r.get("ok"))) ok = false;
+                        }
+                        if (ok) {
+                            remaining.remove(e.getKey());
+                            registered++;
+                            progress = true;
+                        }
+                    }
+                }
+            }
+            for (ZObject obj : zEngine.liveObjects()) {
+                if (!engine.catalog().has(obj.className)) continue;
+                if (engine.store().contains(obj.oid)) {
+                    existing++;
+                    continue;
+                }
+                engine.store().put(obj);
+                objects++;
+            }
+            summary.put("registeredClasses", registered);
+            summary.put("objectsAdded", objects);
+            summary.put("objectsExisting", existing);
+            summary.put("objectCount", engine.store().all().size());
+            return summary;
+        }
+    }
+
+    /** 类字段里引用了尚未注册的类时先跳过，避免产生无谓的 DDL 错误日志。 */
+    private static boolean hasUnresolvedRef(String source, Map<String, String> remaining,
+                                            SqlEngine engine) {
+        Matcher m = REF_FIELD.matcher(source == null ? "" : source);
+        while (m.find()) {
+            String ref = m.group(1);
+            if (!engine.catalog().has(ref) && remaining.containsKey(ref)) return true;
+        }
+        return false;
     }
 
     public Map<String, Object> invoke(String name, List<Object> args) {

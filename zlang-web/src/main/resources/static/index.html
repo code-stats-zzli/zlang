@@ -67,6 +67,7 @@
       <div class="output-col">
         <div class="col-head"><h2>结果</h2><button id="clearSqlOut" class="btn ghost">清空</button></div>
         <pre id="sqlOut" class="output">// SQL 执行结果显示在这里</pre>
+        <div id="sqlResultTable" class="query-result"><div class="muted empty">查询类结果以表格显示</div></div>
       </div>
     </div>
   </section>
@@ -87,7 +88,7 @@
     <div class="runtime-head">
       <div>
         <h2>实时运行态</h2>
-        <p class="hint">左：类列表 · 中：类（数据/字段/方法/引用）· SQL · 代码 · 关系图 · SQL命令 · 底：运行日志/SQL执行/执行记录/循环实例，可拖动、可切换下方/右方。</p>
+        <p class="hint">左：类列表 · 中：类（数据/字段/方法/引用）· SQL · 代码 · 关系图 · SQL命令 · 底：运行日志（含执行记录）/SQL执行/查询结果/循环实例，可拖动、可切换下方/右方。</p>
       </div>
       <div class="runtime-tools">
         <span class="badge" id="runtimeClock">--:--:--</span>
@@ -161,7 +162,7 @@
                 </div>
               </div>
               <textarea id="runtimeSqlCode" class="sql-textarea" spellcheck="false"></textarea>
-              <div class="muted">执行结果统一显示在底部日志的「SQL执行」页签。</div>
+              <div class="muted">普通执行进底部「SQL执行」；查询类结果单独以表格显示在底部「查询结果」页签。</div>
             </div>
           </div>
 
@@ -240,7 +241,7 @@
           <div class="logtabs" id="logTabs">
             <button type="button" class="logtab active" data-logtab="logs">运行日志</button>
             <button type="button" class="logtab" data-logtab="sqllogs">SQL执行</button>
-            <button type="button" class="logtab" data-logtab="executions">执行记录</button>
+            <button type="button" class="logtab" data-logtab="results">查询结果</button>
             <button type="button" class="logtab" data-logtab="loop">循环实例</button>
           </div>
           <div class="dock-actions">
@@ -251,7 +252,7 @@
 
         <pre class="log-panel active" data-logtab="logs" id="runtimeLog">// 暂无运行日志</pre>
         <pre class="log-panel" data-logtab="sqllogs" id="sqlLog">// 暂无 SQL 执行日志</pre>
-        <pre class="log-panel" data-logtab="executions" id="execLog">// 暂无执行记录</pre>
+        <div class="log-panel query-result" data-logtab="results" id="queryResultPanel"><div class="muted empty">暂无查询结果，执行 SELECT 后显示表格</div></div>
         <pre class="log-panel" data-logtab="loop" id="loopLog">// 循环实例状态</pre>
       </div>
     </div>

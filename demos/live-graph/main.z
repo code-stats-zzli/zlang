@@ -1,0 +1,9 @@
+// 实时对象示例入口：加载 Sensor / Reading / Dashboard 三个类并分配对象。
+// 循环运行时每轮都会真实 new 出对象，堆、类数据与关系图同步增长。
+public static void main() {
+    Sensor sensor = new Sensor(10);
+    Dashboard dashboard = new Dashboard();
+    Reading reading = new Reading(sensor.next(), sensor);
+    print(reading.seqValue());
+    print(dashboard.show(reading));
+}

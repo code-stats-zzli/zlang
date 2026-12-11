@@ -83,6 +83,11 @@ public final class ZEngine {
         return kernel.runMain();
     }
 
+    /** main / invoke 之后仍存活的真实对象；宿主可据此同步到 SQL 对象库与关系图。 */
+    public List<z.runtime.ZObject> liveObjects() {
+        return kernel.liveObjects();
+    }
+
     /** 宿主调用顶层函数：与 JS 引擎的 invoke 类似，是动态渲染的主要入口。 */
     public Object invoke(String functionName, Object... args) {
         return kernel.invoke(functionName, args);

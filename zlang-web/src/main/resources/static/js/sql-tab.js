@@ -38,12 +38,18 @@
         var out = App.$('sqlOut');
         out.textContent = '执行中…';
         App.runSql(App.$('sqlCode').value, function (data) {
-          out.textContent = data.ok ? App.formatSqlResults(data.results) : App.format(data);
+          var queries = App.queryRows(data.results);
+          out.textContent = !data.ok ? App.format(data)
+            : (queries.length ? '共 ' + queries.length + ' 条查询，结果见下方表格' : App.formatSqlResults(data.results));
+          App.renderQueryTables('sqlResultTable', data.results);
           App.refreshStatus();
         });
       };
 
-      App.$('clearSqlOut').onclick = function () { App.$('sqlOut').textContent = ''; };
+      App.$('clearSqlOut').onclick = function () {
+        App.$('sqlOut').textContent = '';
+        App.renderQueryTables('sqlResultTable', []);
+      };
     }
   });
 })();

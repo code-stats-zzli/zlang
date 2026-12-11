@@ -48,17 +48,30 @@ scriptFiles.forEach(function (f) {
 
 // 新增运行控制与代码页结构的静态契约
 ['runTargetSelect', 'runMainClass', 'runOnceBtn', 'liveLoopBtn', 'codeWorkspaceTree', 'codeFileView',
-  'sqlDocCats', 'sqlDocList', 'sqlDocSummary', 'sqlDocCopyAllBtn', 'runtimeSqlCode']
+  'sqlDocCats', 'sqlDocList', 'sqlDocSummary', 'sqlDocCopyAllBtn', 'runtimeSqlCode',
+  'queryResultPanel', 'sqlResultTable']
   .forEach(function (id) { ok(htmlIds.has(id), 'index.html 缺少控件: ' + id); });
+ok(html.indexOf('data-logtab="results"') >= 0, '底部应有查询结果页签');
+ok(html.indexOf('data-logtab="executions"') < 0, '执行记录应与运行日志合并，不再单独成页签');
 ok(html.indexOf('data-toptab="sqldoc"') >= 0, '关系图之后应有 SQL命令页签');
 ok(html.indexOf('js/sql-doc-tab.js') >= 0, '应加载 SQL 命令手册脚本');
 const runtimeCode = scriptCodes['runtime-tab.js'];
 [
   "'/api/workspace/run-targets'", "'/api/workspace/run'", "'/api/live/start'",
   'body.path = selectedRunTarget.id', "scope: 'workspace'",
-  'codeWorkspaceTree', 'runSelectedOnce', 'loadRunTargets'
+  'codeWorkspaceTree', 'runSelectedOnce', 'loadRunTargets',
+  'option.title = t.title || t.id', 'f.className || baseName(f.path)',
+  "'queryResultPanel'", 'App.queryRows(results).length', '执行记录（与运行日志合并）'
 ].forEach(function (token) {
-  ok(runtimeCode.indexOf(token) >= 0, 'runtime-tab.js 缺少运行/代码页契约: ' + token);
+  ok(runtimeCode.indexOf(token) >= 0, 'runtime-tab.js 缺少运行/代码页/查询结果契约: ' + token);
+});
+['sensor.z', 'reading.z', 'dashboard.z', 'main.z'].forEach(function (name) {
+  const file = path.join(root, 'demos', 'live-graph', name);
+  ok(fs.existsSync(file), '实时对象示例应包含 ' + name);
+});
+const liveMain = fs.readFileSync(path.join(root, 'demos', 'live-graph', 'main.z'), 'utf8');
+['new Sensor', 'new Reading', 'new Dashboard'].forEach(function (token) {
+  ok(liveMain.indexOf(token) >= 0, '实时对象示例 main 应真实分配多个类对象: ' + token);
 });
 const controllerCode = fs.readFileSync(path.join(root, 'zlang-web', 'src', 'main', 'java', 'z', 'web', 'ZDemoController.java'), 'utf8');
 ok(controllerCode.indexOf('startWorkspaceLoop') >= 0, '工作目录循环体应走 startWorkspaceLoop');
@@ -168,6 +181,25 @@ const window = {
 function dispatchWindow(type) {
   (windowListeners[type] || []).forEach(function (fn) { fn({ type: type }); });
 }
+
+// 用真实 common.js 提供查询表格渲染；保留本脚本的 API / 剪贴板桩。
+const testApi = App.api;
+const testCopy = App.copyText;
+vm.runInNewContext(fs.readFileSync(path.join(jsDir, 'common.js'), 'utf8'), {
+  window: window, document: document, console: console, Date: Date,
+  setTimeout: function () {}, setInterval: function () {},
+  navigator: {}, fetch: function () { return Promise.reject(new Error('unused in DOM check')); }
+});
+App.sessionId = 'test-session';
+App.api = testApi;
+App.copyText = testCopy;
+const sampleRows = [{ command: 'SELECT OID, n FROM T;', status: 'SELECT', ok: true,
+  rows: [{ OID: '@1', n: '7' }, { OID: '@2', n: '9' }] }];
+const queryHtml = App.queryTablesHtml(sampleRows);
+ok(queryHtml.indexOf('<th>OID</th>') >= 0 && queryHtml.indexOf('<td>@2</td>') >= 0,
+  '查询表格应渲染列名与全部返回行');
+App.renderQueryTables('queryResultPanel', sampleRows);
+ok(App.$('queryResultPanel').innerHTML.indexOf('<table>') >= 0, '查询结果页签应渲染表格');
 
 const code = fs.readFileSync(path.join(jsDir, 'graph-tab.js'), 'utf8');
 vm.runInNewContext(code, { window: window, document: document, console: console, Date: Date });

@@ -98,6 +98,49 @@
     App.api('/api/sql', { sessionId: App.sessionId, sql: sql }, cb);
   };
 
+  /** 查询类结果：只取真正带返回行的语句（SELECT / SHOW / DESCRIBE / CALL 等）。 */
+  App.queryRows = function (results) {
+    if (!Array.isArray(results)) return [];
+    return results.filter(function (r) {
+      return r && Array.isArray(r.rows) && r.rows.length > 0;
+    });
+  };
+
+  /** 把查询返回行渲染成独立表格，每条语句一段，列按出现顺序合并。 */
+  App.queryTablesHtml = function (results) {
+    var sets = App.queryRows(results);
+    if (!sets.length) return '<div class="muted empty">暂无查询结果</div>';
+    return sets.map(function (r, index) {
+      var cols = [];
+      r.rows.forEach(function (row) {
+        Object.keys(row).forEach(function (col) {
+          if (cols.indexOf(col) < 0) cols.push(col);
+        });
+      });
+      var html = '<div class="query-set">'
+        + '<div class="query-set-head"><b>' + App.escapeHtml((index + 1) + '. ' + (r.status || (r.ok ? 'OK' : 'ERR')))
+        + '</b><span class="query-command">' + App.escapeHtml(r.command || '') + '</span>'
+        + '<span class="badge">' + r.rows.length + ' 行</span></div>'
+        + '<div class="table-wrap"><table><thead><tr>';
+      cols.forEach(function (col) { html += '<th>' + App.escapeHtml(col) + '</th>'; });
+      html += '</tr></thead><tbody>';
+      r.rows.forEach(function (row) {
+        html += '<tr>';
+        cols.forEach(function (col) {
+          var value = row[col] == null ? '' : String(row[col]);
+          html += '<td>' + App.escapeHtml(value) + '</td>';
+        });
+        html += '</tr>';
+      });
+      return html + '</tbody></table></div></div>';
+    }).join('');
+  };
+
+  App.renderQueryTables = function (id, results) {
+    var host = App.$(id);
+    if (host) host.innerHTML = App.queryTablesHtml(results);
+  };
+
   App.formatSqlResults = function (results) {
     if (!Array.isArray(results)) return App.format(results);
     return results.map(function (r) {

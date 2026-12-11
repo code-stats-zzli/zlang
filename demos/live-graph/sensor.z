@@ -1,0 +1,13 @@
+// 实时对象示例 · 传感器：每轮循环分配一个新实例。
+public class Sensor {
+    private int seed;
+
+    public Sensor(int seed) {
+        this.seed = seed;
+    }
+
+    public int next() {
+        this.seed = this.seed + 3;
+        return this.seed;
+    }
+}

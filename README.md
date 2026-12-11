@@ -267,15 +267,15 @@ java -jar zlang-web/target/zlang-web-1.0.0-SNAPSHOT.jar --server.port=8081
 - **一键示例**：内置 4 个完整示例（Java 语法算术/循环/SQL CRUD+改方法/批量 RUN），一键运行看分阶段输出；
 - **运行态**：实时工作台，每 1 秒自动刷新，按功能分区而非堆叠：
   - **左侧只保留类列表**：展开类可见字段 / 方法 / 实例数据 / 引用关系；单击类名选中，双击打开编辑弹窗；
-  - **顶部运行控制**：与工具按钮同层级，下拉列出**工作目录全部 `.z` 源码**（`GET /api/workspace/run-targets`），每条显示真实路径、是否有 main、推断出的运行主类；默认选中可执行演示 `examples/v2/directory-demo/main.z`（主类 `ScoreBoard`）；「单次运行」走 `POST /api/workspace/run`，只加载所选文件所在目录的入口 + 非 main 依赖并执行真实 main，不补 main、不做方法级运行；「循环运行」每 2 秒重复同一路径，再次点击停止；不依赖「代码」页；
+  - **顶部运行控制**：与工具按钮同层级，下拉列出**工作目录全部 `.z` 源码**（`GET /api/workspace/run-targets`），**只显示类名**，完整相对路径、入口与 main 信息在悬浮提示中；默认选中多类实时对象演示 `demos/live-graph/main.z`（主类 `Sensor`，加载 `Sensor / Reading / Dashboard` 三个类）；「单次运行」走 `POST /api/workspace/run`，只加载所选文件所在目录的入口 + 非 main 依赖并执行真实 main，main 中 `new` 出的对象会同步到统一对象库；「循环运行」每 2 秒重复同一路径，堆对象与关系图随之实时增长；不补 main、不做方法级运行、不依赖「代码」页；
   - **中栏五个顶层页签**：`类` / `SQL` / `代码` / `关系图` / `SQL命令`；`类` 下恰好四个子页 `数据` / `字段` / `方法` / `引用`；`SQL` 只有 SQL 执行，无子页；`代码` 独立成页，作为后续加载代码的入口；
-  - **代码页**：默认工作目录，左侧目录树列出项目根下所有 `.z`（排除 `target`/`build`/隐藏目录），右侧两栏自动显示所选文件或目录内容；点选即设为「当前文件或目录修改指向」，当前类与 DDL 入口实时跟随；「加载并创建类」**只按完整类定义加载**（`CREATE OR REPLACE CLASS ... FROM SOURCE`），不补 main、不执行入口、不调用顶层函数；DDL 不占独立面板，点按钮在弹窗查看/复制/修改；**中栏不再保留任何结果块**；
+  - **代码页**：默认工作目录，左侧目录树列出项目根下所有 `.z`（排除 `target`/`build`/隐藏目录），**文件与目录节点只显示类名/目录名，完整路径悬浮显示**；右侧自动显示所选文件或目录内容；点选即设为「当前文件或目录修改指向」，当前类与 DDL 入口实时跟随；「加载并创建类」**只按完整类定义加载**（`CREATE OR REPLACE CLASS ... FROM SOURCE`），不补 main、不执行入口、不调用顶层函数；DDL 不占独立面板，点按钮在弹窗查看/复制/修改；**中栏不再保留任何结果块**；
   - **类 DDL 弹窗**：按 `类 / 字段 / 方法` 三个区块独立切换，各自显示自己的内容与 DDL——类区显示类 DDL 与渲染源码，字段区点字段看字段详情与 `ADD/MODIFY/DROP FIELD` DDL，方法区点方法看方法源码与 `ADD/DROP METHOD` DDL；点 DDL 行填入 SQL 编辑器，底部「复制 DDL → SQL 执行」填当前类 DDL；字段/方法的增删改在各自区块内操作；
   - **SQL 运行示例**：含「删除实例 · DELETE」（`DELETE FROM ... WHERE OID = @n`）、「实例不存在」与「语法错误」示例，失败语句以 `[ERR]` 连同错误详情记入底部 SQL 日志；
   - **关系图页**：从无入边的入口类开始按引用层次展开并带方向箭头；显示全部类、全部堆对象与类型/实例/对象引用边（不做快照截断）；入口类高亮，悬浮节点查看字段、方法、实例数、DDL 或对象字段值与引用；**单个类节点可独立拖拽**，相连边实时重连且位置在重绘后保留；按住画布空白处拖动可平移，滚轮或按钮以指针为中心缩放（比例标签、放大/缩小/复位），点「全屏」占满视口，`Esc` 退出，离开运行态也会自动退出；点「重新渲染」重新拉取并整图重画且保留当前视图比例与平移，状态轮询时也会自动刷新；
   - **SQL命令页**：关系图之后的同级页签，按 `DDL / DML / CALL·RUN / DESCRIBE·SHOW / 事务与持久化` 分类列出**全部 24 条已实现命令**；每条给出语法、说明、注意事项与一段完整可运行示例，可单独「复制语法」「复制示例」或「填入 SQL 执行」，也可一键复制全部示例；只展示解析器真实支持的语法，设计稿中未实现的 `ORDER BY` / `LIMIT` / `CASCADE` / `USING` / `CALL Class.method(...)` 明确标注为未实现；
-  - **底部日志窗口**：只保留 `运行日志 / SQL执行 / 执行记录 / 循环实例` 四个页签，已去掉目录树与源码输出页；`SQL执行` 统一收录每条 SQL 的状态、返回行以及代码页目录加载/建类摘要，SQL 执行或建类后自动切到此页；拖动顶部分隔条可上下调整高度，点「停靠：下方/右方」可切换到底部或右侧；
-- **循环运行实例**：顶部选中工作目录 `.z` 后，每 2 秒重复加载并运行该源码的真实 main；不选路径时兼容旧版 `TickCounter.step()` 实例循环（100 次归零）和示例目录循环；按钮运行时变为「停止循环」，更新期间仍可在 SQL 页实时新增/修改类；
+  - **底部日志窗口**：只保留 `运行日志（含执行记录）/ SQL执行 / 查询结果 / 循环实例` 四个页签，已去掉目录树、源码输出与独立的「执行记录」页；`SQL执行` 统一收录每条 SQL 的状态、返回行摘要以及代码页目录加载/建类摘要；`查询结果` 把 SELECT / SHOW / DESCRIBE / CALL 等带返回行的语句单独渲染成表格（列名、全部行，可复制），SQL 执行后自动切到对应页；顶部 SQL 数据面板的查询也以表格单独显示；拖动顶部分隔条可上下调整高度，点「停靠：下方/右方」可切换到底部或右侧；
+- **循环运行实例**：顶部选中工作目录 `.z` 后，每 2 秒重复加载并运行该源码的真实 main；默认多类示例每轮分配 `Sensor / Reading / Dashboard` 三个对象并同步进对象库，类数据面板与关系图实时增长；不选路径时兼容旧版 `TickCounter.step()` 实例循环（100 次归零）和示例目录循环；按钮运行时变为「停止循环」，更新期间仍可在 SQL 页实时新增/修改类；
 - **类弹窗编辑**：双击类名或在「代码」页点「当前类 DDL / 修改」打开弹窗，三个独立区块分别处理类 DDL、字段与方法，可查看/复制 DDL、编辑/应用 DDL、新增/删除字段、改字段类型、新增/删除方法；
 - **滚动条**：全站统一细窄圆角滚动条，hover 高亮；
 - **会话隔离**：每个浏览器会话有独立 `.zrun` 临时目录，可点「新会话」重置。
@@ -288,11 +288,11 @@ POST /api/session             新建隔离会话 → sessionId
 POST /api/source/run          {sessionId, source}        运行源码
 POST /api/source/directory    {sessionId, dir}           加载白名单示例目录并运行 main
 GET  /api/directories         白名单示例目录清单（源码运行/一键示例使用；顶部运行控件已改用工作目录）
-GET  /api/workspace/run-targets  工作目录全部 .z 运行主类候选（path/hasMain/entry/mainClass/runnable）
+GET  /api/workspace/run-targets  工作目录全部 .z 运行主类候选（label 类名/path 全路径/hasMain/entry/mainClass/runnable/className）
 GET  /api/source/tree         白名单源码目录 + 文件清单（含文件内容）
 GET  /api/workspace/tree      工作目录树：项目根下所有目录与 .z 文件（含内容，排除构建/隐藏目录）
 POST /api/workspace/file      {path}                   读取工作目录单个 .z 文件内容（越界会被拒绝）
-POST /api/workspace/run       {sessionId, path}        单次运行：加载真实 .z 入口与依赖并运行 main
+POST /api/workspace/run       {sessionId, path}        单次运行：加载真实 .z 入口与依赖并运行 main，同步真实堆对象到统一对象库
 POST /api/source/create-class {sessionId, scope?, dir, file?}  选中目录或单文件仅按完整类加载（不运行入口/函数）；scope=workspace 时 dir 走工作目录安全路径
 POST /api/invoke              {sessionId, source, function, args}  调用顶层函数
 POST /api/sql                 {sessionId, sql}           执行 SQL 数据面板
@@ -423,14 +423,14 @@ zlang/                          Spring Boot 父子多模块
 
 ### 5.2 测试结构
 
-`./mvnw clean verify` 共 **77 个 JUnit 用例，全部通过**（core 65 + web 12）；`z.db.ZdbPortedSuiteTest` 另驱动 zdb 原仓库 43 个自包含用例：
+`./mvnw clean verify` 共 **78 个 JUnit 用例，全部通过**（core 65 + web 13）；`z.db.ZdbPortedSuiteTest` 另驱动 zdb 原仓库 43 个自包含用例：
 
 - `z.engine`（9）：示例源码直跑与 golden 一致、目录加载 + 热重载、共享堆 GC。
 - `z.test`（15）：golden 编译运行 + 双模式逐字节一致性。
 - 顶层 `z.*`（25）：Z2 语言、SQL CRUD/CALL/事务/WAL/恢复、v1 兼容、GC、调试入口、RUN 与关键字标识符。
 - `z.host`（4）：SQL 类对源码可见、批量 RUN、运行态快照、类详情/引用/DDL、目录加载与内置示例 Java 语法回归。
 - `z.db`（6）：统一数据引擎 `ZdbDataEngine`、内存引擎、演示脚本、启动类、JDBC，以及移植套件。
-- `z.web`（12）：循环运行实例启停与运行期间 SQL 改类、工作目录源码单次/循环运行与运行主类候选、SQL 命令手册 24 条完整示例逐条实跑、源码/工作目录浏览与越界拒绝。
+- `z.web`（13）：循环运行实例启停与运行期间 SQL 改类、多类实时对象示例单次/循环运行并同步堆对象、工作目录源码运行主类候选与类名显示、SQL 命令手册 24 条完整示例逐条实跑、源码/工作目录浏览与越界拒绝。
 - `z.legacy`（4）：归档 v1 前端历史单测。
 
 ### 5.3 示例清单

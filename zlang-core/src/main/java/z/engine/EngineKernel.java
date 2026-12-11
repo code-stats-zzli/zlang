@@ -5,6 +5,7 @@ import z.lang.Sema;
 import z.lang.ast.Ast;
 import z.runtime.Interpreter;
 import z.runtime.ObjectHeap;
+import z.runtime.ZObject;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -49,6 +50,14 @@ final class EngineKernel {
     Object runMain() {
         requireLoaded();
         return interpreter.runMain(new ArrayList<>());
+    }
+
+    /** 当前解释器堆里的存活对象，供宿主把真实执行结果并入统一对象库。 */
+    List<ZObject> liveObjects() {
+        if (heap == null) return new ArrayList<>();
+        List<ZObject> alive = new ArrayList<>();
+        for (ZObject obj : heap.objects()) if (obj != null) alive.add(obj);
+        return alive;
     }
 
     Object invoke(String name, Object... args) {

@@ -68,7 +68,7 @@
       // 中栏顶层：类 / SQL / 代码 / 关系图；仅「类」下有四个子页
       bindToplevelTabs();
       bindSubTabs('#classTabs .subtab', '.toplevel-panel[data-toptab="class"] .subpanel');
-      // 底部日志：运行日志 / SQL执行 / 执行记录 / 循环实例
+      // 底部日志：运行日志（含执行记录）/ SQL执行 / 查询结果 / 循环实例
       bindTabs('#logTabs .logtab', '#logDock .log-panel', 'logtab');
 
       App.on('status', renderStatus);
@@ -82,13 +82,17 @@
       App.$('clearLogBtn').onclick = function () {
         logCleared = true;
         var active = document.querySelector('#logDock .log-panel.active');
-        if (active && active.tagName === 'PRE') active.textContent = '// 视图已清空，等待下一次刷新';
+        if (!active) return;
+        if (active.tagName === 'PRE') active.textContent = '// 视图已清空，等待下一次刷新';
+        else active.innerHTML = '<div class="muted empty">查询结果已清空</div>';
       };
 
-      // SQL 执行结果只进底部「SQL执行」日志，中栏不再保留结果块
+      // SQL 执行：普通信息进「SQL执行」，查询返回行走「查询结果」表格
       App.$('runRuntimeSqlBtn').onclick = function () {
-        App.runSql(App.$('runtimeSqlCode').value, function () {
-          activateLogTab('sqllogs');
+        App.runSql(App.$('runtimeSqlCode').value, function (data) {
+          var results = data.results || [];
+          App.renderQueryTables('queryResultPanel', results);
+          activateLogTab(App.queryRows(results).length ? 'results' : 'sqllogs');
           App.refreshStatus();
         });
       };
@@ -218,7 +222,8 @@
       runTargets.forEach(function (t) {
         var option = document.createElement('option');
         option.value = t.id;
-        option.textContent = t.title || t.id;
+        option.textContent = t.label || t.mainClass || baseName(t.id);
+        option.title = t.title || t.id;
         sel.appendChild(option);
       });
       if (!selectedRunTarget || !runTargets.some(function (t) { return t.id === selectedRunTarget.id; })) {
@@ -238,10 +243,16 @@
   function showRunTarget() {
     var badge = App.$('runMainClass');
     if (!badge) return;
-    if (!selectedRunTarget) { badge.textContent = '工作目录 · 未选择'; return; }
-    var name = selectedRunTarget.mainClass || 'main()';
-    badge.textContent = '主类 · ' + name + ' · ' + selectedRunTarget.id
-      + (selectedRunTarget.hasMain ? '' : '（入口 ' + (selectedRunTarget.entry || '缺失') + '）');
+    if (!selectedRunTarget) { badge.textContent = '工作目录 · 未选择'; badge.title = ''; return; }
+    var name = selectedRunTarget.label || selectedRunTarget.mainClass || baseName(selectedRunTarget.id);
+    badge.textContent = '主类 · ' + name;
+    badge.title = selectedRunTarget.title || selectedRunTarget.path || selectedRunTarget.id;
+  }
+
+  function baseName(path) {
+    if (!path) return '项目根';
+    var slash = String(path).lastIndexOf('/');
+    return slash < 0 ? String(path) : String(path).substring(slash + 1);
   }
 
   function runSelectedOnce() {
@@ -253,7 +264,9 @@
     App.api('/api/workspace/run', { sessionId: App.sessionId, path: target.id }, function (data) {
       btn.textContent = label;
       if (!data.ok) { flashButton(btn, '运行失败 · 见运行日志'); return; }
-      App.$('runMainClass').textContent = '已运行 · ' + target.id;
+      var badge = App.$('runMainClass');
+      badge.textContent = '已运行 · ' + (target.label || target.mainClass || baseName(target.id));
+      badge.title = target.title || target.path || target.id;
       activateLogTab('logs');
       App.refreshStatus();
     });
@@ -283,10 +296,11 @@
     dirs.forEach(function (d) {
       var prefix = d.path + '/';
       var own = files.filter(function (f) { return f.path.indexOf(prefix) === 0; });
-      appendTreeRow(host, d.path, 1, { path: d.path, isFile: false, files: own, name: d.path });
+      appendTreeRow(host, baseName(d.path), 1, { path: d.path, isFile: false, files: own, name: baseName(d.path) });
       own.forEach(function (f) {
-        appendTreeRow(host, f.path.split('/').pop(), 2, {
-          path: f.path, isFile: true, files: [f], name: f.path
+        var name = f.className || baseName(f.path);
+        appendTreeRow(host, name, 2, {
+          path: f.path, isFile: true, files: [f], name: name
         });
       });
     });
@@ -334,7 +348,8 @@
     view.textContent = text || '// 当前目标没有 .z 文件';
     badge.textContent = !codeTarget ? '未选择'
       : (codeTarget.isFile ? codeTarget.name
-        : '目录 · ' + (codeTarget.path || '项目根') + ' · ' + files.length + ' 文件');
+        : '目录 · ' + codeTarget.name + ' · ' + files.length + ' 文件');
+    badge.title = !codeTarget ? '' : (codeTarget.path || '项目根');
     syncFileClass();
   }
 
@@ -661,12 +676,22 @@
       : (loop.cycles ? '已停止 · ' + label + ' · ' + loop.cycles + ' 次' : '未启动');
   }
 
-  // ---------- 底部四个日志页签 ----------
+  // ---------- 底部日志：运行日志（含执行记录）/ SQL执行 / 查询结果 / 循环实例 ----------
   function renderAllLogs(status) {
     if (logCleared) return;
-    setLog('runtimeLog', (status.logs || []).map(function (l) {
+    var runtimeLines = (status.logs || []).map(function (l) {
       return '[' + App.formatTime(l.at) + '] [' + (l.kind || 'info') + '] ' + (l.message || '');
-    }), '// 暂无运行日志');
+    });
+    var execLines = (status.executions || []).map(function (e) {
+      return '[' + App.formatTime(e.at) + '] [' + (e.ok ? 'OK' : 'ERR') + '] [' + (e.kind || 'exec') + '] '
+        + (e.command || '') + (e.detail ? '  →  ' + e.detail : '');
+    });
+    if (execLines.length) {
+      if (runtimeLines.length) runtimeLines.push('');
+      runtimeLines.push('── 执行记录（与运行日志合并） ──');
+      runtimeLines = runtimeLines.concat(execLines);
+    }
+    setLog('runtimeLog', runtimeLines, '// 暂无运行日志');
 
     // SQL 层与目录/建类执行信息全部收敛到这里，含返回行与多行摘要
     setLog('sqlLog', (status.sqlLogs || []).map(function (l) {
@@ -676,11 +701,6 @@
       if (l.result) head += '\n' + indentLines(l.result);
       return head;
     }), '// 暂无 SQL 执行日志');
-
-    setLog('execLog', (status.executions || []).map(function (e) {
-      return '[' + App.formatTime(e.at) + '] [' + (e.ok ? 'OK' : 'ERR') + '] [' + (e.kind || 'exec') + '] '
-        + (e.command || '') + (e.detail ? '  →  ' + e.detail : '');
-    }), '// 暂无执行记录');
 
     var loopBody = lastLoop.mode === 'workspace'
       ? ('工作目录源码 ' + (lastLoop.path || '-') + ' · 主类 ' + (lastLoop.mainClass || 'main()'))
@@ -909,9 +929,13 @@
     var out = App.$('classModalResult');
     if (out) out.textContent = '执行中…';
     App.runSql(sql, function (data) {
+      var results = data.results || [];
+      var queries = App.queryRows(results);
       var message = data.ok ? success + ' · 详见底部「SQL执行」日志'
         : (data.error || '执行失败 · 详见底部「SQL执行」日志');
       if (out) out.textContent = message;
+      App.renderQueryTables('queryResultPanel', results);
+      activateLogTab(queries.length ? 'results' : 'sqllogs');
       App.refreshStatus();
     });
   }
