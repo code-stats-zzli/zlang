@@ -4,6 +4,20 @@
   var App = window.ZApp;
   var activeCategory = 'all';
 
+  // 控制台状态：关键字固定，类/字段/方法/对象数据随运行态 status 实时刷新
+  var SQL_KEYWORDS = [
+    'SELECT', 'FROM', 'WHERE', 'INSERT', 'INTO', 'VALUES', 'RETURN', 'OID',
+    'UPDATE', 'SET', 'DELETE', 'CREATE', 'OR', 'REPLACE', 'CLASS', 'ALTER',
+    'ADD', 'FIELD', 'MODIFY', 'DROP', 'METHOD', 'AS', 'SOURCE', 'CALL', 'RUN',
+    'DESCRIBE', 'SHOW', 'CLASSES', 'COMMANDS', 'STATUS', 'BEGIN', 'COMMIT',
+    'ROLLBACK', 'CHECKPOINT', 'EXIT', 'DEFAULT', 'TRUE', 'FALSE', 'NULL',
+    'AND', 'IS', 'NOT', 'COUNT', 'PRINT'
+  ];
+  var hintData = { classes: [], fields: [], methods: [], objects: [] };
+  var currentHints = [];
+  var hintIndex = -1;
+  var hintSelected = false;
+
   /**
    * 这里只收录当前 SqlParser / SqlEngine 真正实现的命令。
    * 设计稿中的 ORDER BY、LIMIT、CASCADE、USING、CALL Class.method(...) 尚未实现，
@@ -289,6 +303,10 @@
             '已复制全部示例');
         };
       }
+      bindConsole();
+      bindSplitter();
+      updateHintCount();
+      App.on('status', collectStatusHints);
     }
   });
 
@@ -392,6 +410,7 @@
     actions.appendChild(makeCopyButton('复制语法', item.syntax, '已复制语法'));
     actions.appendChild(makeCopyButton('复制示例', item.example, '已复制示例'));
     actions.appendChild(makeCopyButton('填入 SQL 执行', item.example, '已填入 SQL 执行', true));
+    actions.appendChild(makeConsoleButton(item.syntax));
     card.appendChild(actions);
     return card;
   }
@@ -435,5 +454,311 @@
       if (CATEGORIES[i].id === id) return CATEGORIES[i];
     }
     return null;
+  }
+
+  function makeConsoleButton(text) {
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn ghost mini';
+    btn.textContent = '填入控制台';
+    btn.onclick = function () {
+      var input = App.$('sqlConsoleInput');
+      if (input) input.value = text;
+      flash(btn, '已填入控制台');
+    };
+    return btn;
+  }
+
+  // ---------- 左侧控制台：单条执行 / help / 提示补全 ----------
+  function bindConsole() {
+    var input = App.$('sqlConsoleInput');
+    if (!input) return;
+    input.addEventListener('input', refreshHints);
+    input.addEventListener('keydown', function (e) {
+      var key = e.key;
+      if (key === 'Escape') { hideHints(); return; }
+      if (key === 'ArrowDown' && currentHints.length) {
+        e.preventDefault();
+        hintSelected = true;
+        hintIndex = (hintIndex + 1) % currentHints.length;
+        renderHints();
+        return;
+      }
+      if (key === 'ArrowUp' && currentHints.length) {
+        e.preventDefault();
+        hintSelected = true;
+        hintIndex = (hintIndex - 1 + currentHints.length) % currentHints.length;
+        renderHints();
+        return;
+      }
+      if (key === 'Tab' && currentHints.length && hintIndex >= 0) {
+        e.preventDefault();
+        applyHint(hintIndex);
+        return;
+      }
+      if (key === 'Enter') {
+        e.preventDefault();
+        if (!e.ctrlKey && hintSelected && currentHints.length && hintIndex >= 0) {
+          applyHint(hintIndex);
+        } else {
+          executeConsole();
+        }
+      }
+    });
+
+    var run = App.$('sqlConsoleRunBtn');
+    if (run) run.onclick = executeConsole;
+    var help = App.$('sqlConsoleHelpBtn');
+    if (help) help.onclick = function () { consoleCommand('help'); };
+    var clear = App.$('sqlConsoleClearBtn');
+    if (clear) clear.onclick = function () {
+      var out = App.$('sqlConsoleOutput');
+      if (out) out.innerHTML = '';
+    };
+  }
+
+  /** 从运行态 status 收集真实的类、字段、方法、对象数据作为提示词。 */
+  function collectStatusHints(status) {
+    var sql = status && status.sqlEngine ? status.sqlEngine : {};
+    var classes = Array.isArray(sql.classes) ? sql.classes : [];
+    var next = { classes: [], fields: [], methods: [], objects: [] };
+    classes.forEach(function (c) {
+      if (!c || !c.name) return;
+      next.classes.push({ value: c.name, kind: '类', detail: 'v' + (c.version || 0) + ' · ' + (c.instances || 0) + ' 实例' });
+      (c.fields || []).forEach(function (f) {
+        if (f && f.name) next.fields.push({ value: f.name, kind: '字段', detail: (f.type || '?') + ' · ' + c.name });
+      });
+      (c.methods || []).forEach(function (m) {
+        if (m && m.name) next.methods.push({ value: m.name, kind: '方法', detail: (m.descriptor || '') + ' · ' + c.name });
+      });
+      (c.objects || []).forEach(function (o) {
+        var oid = o && (o.oid != null ? o.oid : o.id);
+        if (oid != null) next.objects.push({ value: '@' + String(oid).replace(/^@/, ''), kind: '数据', detail: c.name });
+      });
+    });
+    hintData = next;
+    updateHintCount();
+    refreshHints();
+  }
+
+  function updateHintCount() {
+    var badge = App.$('sqlConsoleHintCount');
+    if (!badge) return;
+    var total = SQL_KEYWORDS.length + hintData.classes.length + hintData.fields.length
+      + hintData.methods.length + hintData.objects.length;
+    badge.textContent = '提示 ' + total;
+  }
+
+  function allHints() {
+    return SQL_KEYWORDS.map(function (k) { return { value: k, kind: '关键字', detail: '' }; })
+      .concat(hintData.classes, hintData.fields, hintData.methods, hintData.objects);
+  }
+
+  /** 当前光标处的词与上下文，用于判断应优先提示类 / 字段 / 方法 / 数据。 */
+  function tokenContext(input) {
+    var value = input.value || '';
+    var pos = typeof input.selectionStart === 'number' ? input.selectionStart : value.length;
+    var start = pos;
+    while (start > 0 && /[A-Za-z0-9_@$]/.test(value.charAt(start - 1))) start--;
+    var token = value.substring(start, pos);
+    var before = value.substring(0, start);
+    var word = /([A-Za-z_]+)\s*$/.exec(before);
+    var prev = word ? word[1].toUpperCase() : '';
+    var context = null;
+    if (/\.\s*$/.test(before)) context = 'method';
+    else if (token.charAt(0) === '@') context = 'data';
+    else if (prev === 'FROM' || prev === 'INTO' || prev === 'CLASS' || prev === 'UPDATE'
+      || prev === 'ALTER' || prev === 'DESCRIBE' || prev === 'RUN') context = 'class';
+    else if (prev === 'SELECT' || prev === 'SET' || prev === 'WHERE' || prev === 'FIELD'
+      || prev === 'ADD' || prev === 'MODIFY' || prev === 'DROP') context = 'field';
+    return { start: start, end: pos, token: token, context: context };
+  }
+
+  function refreshHints() {
+    var input = App.$('sqlConsoleInput');
+    if (!input) return;
+    if (!String(input.value || '').trim()) { hideHints(); return; }
+    var ctx = tokenContext(input);
+    var needle = ctx.token.toUpperCase();
+    var kindOrder = { '关键字': 0, '类': 1, '字段': 2, '数据': 3, '方法': 4 };
+    var contextKind = { class: '类', field: '字段', method: '方法', data: '数据' };
+    var preferred = contextKind[ctx.context];
+    var matches = allHints().filter(function (h) {
+      return !needle || h.value.toUpperCase().indexOf(needle) === 0;
+    });
+    matches.sort(function (a, b) {
+      var ap = preferred && a.kind === preferred ? 0 : 1;
+      var bp = preferred && b.kind === preferred ? 0 : 1;
+      if (ap !== bp) return ap - bp;
+      var ao = kindOrder[a.kind] == null ? 9 : kindOrder[a.kind];
+      var bo = kindOrder[b.kind] == null ? 9 : kindOrder[b.kind];
+      if (ao !== bo) return ao - bo;
+      return String(a.value).localeCompare(String(b.value));
+    });
+    currentHints = matches.slice(0, 12).map(function (h) {
+      return { value: h.value, kind: h.kind, detail: h.detail, start: ctx.start, end: ctx.end };
+    });
+    hintIndex = currentHints.length ? 0 : -1;
+    hintSelected = false;
+    renderHints();
+  }
+
+  function renderHints() {
+    var host = App.$('sqlConsoleHints');
+    if (!host) return;
+    host.innerHTML = '';
+    if (!currentHints.length) { host.hidden = true; return; }
+    currentHints.forEach(function (h, i) {
+      var row = document.createElement('div');
+      row.className = 'sql-console-hint' + (i === hintIndex ? ' active' : '');
+      var name = document.createElement('b');
+      name.textContent = h.value;
+      var kind = document.createElement('span');
+      kind.className = 'hint-kind';
+      kind.textContent = h.kind;
+      var detail = document.createElement('span');
+      detail.className = 'hint-detail';
+      detail.textContent = h.detail || '';
+      row.appendChild(name);
+      row.appendChild(kind);
+      row.appendChild(detail);
+      row.onclick = function () { applyHint(i); };
+      host.appendChild(row);
+    });
+    host.hidden = false;
+  }
+
+  function hideHints() {
+    currentHints = [];
+    hintIndex = -1;
+    hintSelected = false;
+    renderHints();
+  }
+
+  function applyHint(index) {
+    var input = App.$('sqlConsoleInput');
+    var hint = currentHints[index];
+    if (!input || !hint) return;
+    var value = input.value || '';
+    var suffix = hint.kind === '关键字' ? ' ' : '';
+    input.value = value.substring(0, hint.start) + hint.value + suffix + value.substring(hint.end);
+    hideHints();
+    if (typeof input.focus === 'function') input.focus();
+    if (typeof input.setSelectionRange === 'function') {
+      var pos = hint.start + hint.value.length + suffix.length;
+      input.setSelectionRange(pos, pos);
+    }
+  }
+
+  function appendEntry(kind, text) {
+    var out = App.$('sqlConsoleOutput');
+    if (!out) return null;
+    var row = document.createElement('div');
+    row.className = 'sql-console-entry ' + kind;
+    row.textContent = text || '';
+    out.appendChild(row);
+    if (typeof out.scrollHeight === 'number') out.scrollTop = out.scrollHeight;
+    return row;
+  }
+
+  /** 控制台只提交一条命令；help 本地处理，其余走真实 /api/sql。 */
+  function consoleCommand(raw) {
+    var command = String(raw || '').trim();
+    if (!command) return;
+    hideHints();
+    appendEntry('command', '> ' + command);
+    var input = App.$('sqlConsoleInput');
+    if (input) input.value = '';
+    if (/^help(\s|$)/i.test(command)) { showHelp(command.replace(/^help\s*/i, '')); return; }
+    App.runSql(command, function (data) {
+      if (!data || data.ok === false) {
+        appendEntry('error', '[ERR] ' + ((data && (data.error || data.message)) || '执行失败'));
+        return;
+      }
+      var results = data.results || [];
+      var queries = App.queryRows ? App.queryRows(results) : [];
+      if (queries.length && App.queryTablesHtml) {
+        var box = appendEntry('result', '');
+        if (box) box.innerHTML = App.queryTablesHtml(results);
+      } else {
+        appendEntry('info', App.formatSqlResults ? App.formatSqlResults(results) : 'OK');
+      }
+    });
+  }
+
+  function executeConsole() {
+    var input = App.$('sqlConsoleInput');
+    consoleCommand(input ? input.value : '');
+  }
+
+  function showHelp(topic) {
+    var key = String(topic || '').trim().toLowerCase();
+    if (!key) {
+      appendEntry('info', 'help             显示本帮助\n'
+        + 'help <命令名>     查看某条命令的语法与示例\n'
+        + '输入时自动提示    关键字 / 类 / 字段 / 对象数据 / 方法\n'
+        + 'Tab              采纳当前提示；↑/↓ 切换提示\n'
+        + 'Enter            执行当前命令；Ctrl+Enter 直接执行\n'
+        + '右侧手册          全部 ' + ALL_COMMANDS.length + ' 条命令，每条可复制或填入控制台');
+      return;
+    }
+    var found = ALL_COMMANDS.filter(function (item) {
+      return item.title.toLowerCase().indexOf(key) >= 0
+        || item.id.toLowerCase().indexOf(key) >= 0
+        || item.syntax.toLowerCase().indexOf(key) >= 0;
+    });
+    if (!found.length) {
+      appendEntry('info', '没有匹配「' + topic + '」的命令；输入 help 查看全部。');
+      return;
+    }
+    found.forEach(function (item) {
+      appendEntry('info', item.title + '\n  语法: ' + item.syntax + '\n  说明: ' + item.desc
+        + (item.example ? '\n  示例: ' + item.example.split('\n')[0] : ''));
+    });
+  }
+
+  /** 中间分隔条拖动，实时改变左侧控制台宽度。 */
+  function bindSplitter() {
+    var splitter = App.$('sqlDocSplitter');
+    var workbench = App.$('sqlDocWorkbench');
+    var pane = App.$('sqlConsolePane');
+    if (!splitter || !workbench || !pane) return;
+    var dragging = false;
+    var saved = null;
+    try {
+      saved = window.localStorage && window.localStorage.getItem('zlang.sqlDocWidth');
+    } catch (e) { saved = null; }
+    if (saved) applyWidth(parseInt(saved, 10));
+
+    function applyWidth(width) {
+      if (!isFinite(width)) return;
+      var rect = workbench.getBoundingClientRect ? workbench.getBoundingClientRect() : { left: 0, width: 900 };
+      var min = 260;
+      var max = Math.max(min, (rect.width || 900) - 320);
+      var px = Math.min(max, Math.max(min, width));
+      pane.style.width = px + 'px';
+      pane.style.flexBasis = px + 'px';
+    }
+
+    splitter.onmousedown = function (e) {
+      dragging = true;
+      splitter.classList.add('dragging');
+      if (document.body) document.body.classList.add('sql-doc-resizing');
+      if (e && typeof e.preventDefault === 'function') e.preventDefault();
+    };
+    document.addEventListener('mousemove', function (e) {
+      if (!dragging || !e || typeof e.clientX !== 'number') return;
+      var rect = workbench.getBoundingClientRect ? workbench.getBoundingClientRect() : { left: 0, width: 900 };
+      applyWidth(e.clientX - (rect.left || 0) - 12);
+    });
+    document.addEventListener('mouseup', function () {
+      if (!dragging) return;
+      dragging = false;
+      splitter.classList.remove('dragging');
+      if (document.body) document.body.classList.remove('sql-doc-resizing');
+      try {
+        if (window.localStorage) window.localStorage.setItem('zlang.sqlDocWidth', String(pane.style.width || ''));
+      } catch (e) { /* 忽略存储不可用 */ }
+    });
   }
 })();

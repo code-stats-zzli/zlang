@@ -14,6 +14,7 @@ const root = path.resolve(__dirname, '..');
 const staticDir = path.join(root, 'zlang-web', 'src', 'main', 'resources', 'static');
 const jsDir = path.join(staticDir, 'js');
 const html = fs.readFileSync(path.join(staticDir, 'index.html'), 'utf8');
+const cssText = fs.readFileSync(path.join(staticDir, 'style.css'), 'utf8');
 
 let checks = 0;
 function ok(condition, message) {
@@ -344,6 +345,103 @@ ddlCat.onclick();
 ok(docList.children.length === 8, '点击 DDL 分类应只显示该类命令');
 App.$('sqlDocCopyAllBtn').onclick();
 ok(copied[copied.length - 1].indexOf('CREATE OR REPLACE CLASS DocCounter') >= 0, '复制全部示例应包含全部示例');
+
+// ---------- 5. SQL命令两栏：控制台 / 拖动分隔条 / help / 提示补全 ----------
+const sqlDocSection = html.slice(html.indexOf('<div class="toplevel-panel" data-toptab="sqldoc">'),
+  html.indexOf('</section>\n      </div>\n\n      <div class="log-dock"'));
+['sqlDocWorkbench', 'sqlConsolePane', 'sqlDocPane', 'sqlDocSplitter', 'sqlConsoleOutput',
+  'sqlConsoleInput', 'sqlConsoleRunBtn', 'sqlConsoleHints', 'sqlConsoleHintCount',
+  'sqlConsoleHelpBtn', 'sqlConsoleClearBtn'].forEach(function (id) {
+  ok(sqlDocSection.indexOf('id="' + id + '"') >= 0, 'SQL命令两栏缺少控件: ' + id);
+});
+ok(sqlDocSection.indexOf('class="sql-console-pane"') >= 0
+  && sqlDocSection.indexOf('class="sql-doc-pane"') >= 0,
+  'SQL命令页应同时包含控制台栏与手册栏');
+ok(docCode.indexOf('SQL_KEYWORDS') >= 0 && docCode.indexOf("App.on('status', collectStatusHints)") >= 0,
+  'SQL 控制台应从运行态状态收集提示词');
+ok(cssText.indexOf('.sql-doc-splitter') >= 0 && cssText.indexOf('cursor: col-resize') >= 0,
+  'CSS 应提供两栏分隔条与拖动光标');
+ok(cssText.indexOf('.sql-console-hints') >= 0, 'CSS 应提供补全提示下拉样式');
+
+// 运行态类元数据进入提示词池
+App.emit('status', { sqlEngine: { classes: [
+  { name: 'Sensor', version: 2, instances: 3,
+    fields: [{ name: 'value', type: 'int', 'default': '0' }],
+    methods: [{ name: 'step', descriptor: '()int' }],
+    objects: [{ oid: '@1' }, { oid: '@2' }, { oid: '@3' }] }
+] } });
+ok(String(App.$('sqlConsoleHintCount').textContent).indexOf('提示 ') === 0,
+  '状态刷新后应显示提示词总数');
+
+const consoleInput = App.$('sqlConsoleInput');
+const hintsHost = App.$('sqlConsoleHints');
+// FROM 之后优先提示真实类名
+consoleInput.value = 'SELECT * FROM ';
+consoleInput.dispatch('input');
+ok(hintsHost.hidden === false && hintsHost.children.length > 0, '输入 FROM 后应弹出提示列表');
+ok(hintsHost.children[0].children[0].textContent === 'Sensor', 'FROM 后首个提示应为运行态类名');
+ok(hintsHost.children[0].children[1].textContent === '类', '提示应标注词类型');
+// Tab 采纳提示
+consoleInput.dispatch('keydown', { key: 'Tab' });
+ok(consoleInput.value === 'SELECT * FROM Sensor', 'Tab 应把当前提示补进命令');
+ok(hintsHost.hidden === true, '采纳后应关闭提示');
+// SELECT 之后优先提示字段
+consoleInput.value = 'SELECT val';
+consoleInput.dispatch('input');
+ok(hintsHost.children.length > 0 && hintsHost.children[0].children[0].textContent === 'value',
+  'SELECT 后应优先提示真实字段名');
+// @ 之后提示对象数据
+consoleInput.value = 'CALL @';
+consoleInput.dispatch('input');
+ok(hintsHost.children.some(function (row) { return row.children[0].textContent === '@1'; }),
+  '@ 之后应提示真实对象 OID');
+// 点号之后提示类方法
+consoleInput.value = 'CALL @1.';
+consoleInput.dispatch('input');
+ok(hintsHost.children.some(function (row) { return row.children[0].textContent === 'step'; }),
+  '点号之后应提示真实类方法');
+consoleInput.dispatch('keydown', { key: 'Escape' });
+ok(hintsHost.hidden === true, 'Esc 应关闭提示');
+
+// help 本地命令
+const outBefore = App.$('sqlConsoleOutput').children.length;
+consoleInput.value = 'help';
+consoleInput.dispatch('keydown', { key: 'Enter' });
+let out = App.$('sqlConsoleOutput').children;
+ok(out.length >= outBefore + 2 && out[outBefore].textContent === '> help',
+  'help 应回显命令并输出帮助内容');
+ok(out[outBefore + 1].textContent.indexOf('显示本帮助') >= 0, 'help 应列出可用命令');
+consoleInput.value = 'help SELECT';
+consoleInput.dispatch('keydown', { key: 'Enter' });
+out = App.$('sqlConsoleOutput').children;
+ok(out[out.length - 1].textContent.indexOf('语法:') >= 0
+  && out[out.length - 1].textContent.indexOf('SELECT') >= 0,
+  'help <命令名> 应给出对应语法');
+
+// 单条命令执行，查询结果以表格回显
+let executed = null;
+App.runSql = function (sql, cb) {
+  executed = sql;
+  cb({ ok: true, results: sampleRows });
+};
+consoleInput.value = 'SELECT OID, n FROM T;';
+consoleInput.dispatch('keydown', { key: 'Enter' });
+ok(executed === 'SELECT OID, n FROM T;', '回车应把当前单条命令提交给 SQL 接口');
+out = App.$('sqlConsoleOutput').children;
+ok(out[out.length - 1].innerHTML.indexOf('<table>') >= 0, '查询类命令应在控制台渲染结果表格');
+ok(consoleInput.value === '', '执行后应清空命令输入');
+
+// 分隔条拖动改变宽度
+const splitter = App.$('sqlDocSplitter');
+const consolePane = App.$('sqlConsolePane');
+splitter.onmousedown({ preventDefault: function () {} });
+ok(splitter.classList.contains('dragging'), '按下分隔条应进入拖动状态');
+dispatchDoc('mousemove', { clientX: 400 });
+ok(consolePane.style.width === '320px', '拖动应实时改变控制台栏宽度（受最小宽度约束）');
+dispatchDoc('mouseup', {});
+ok(!splitter.classList.contains('dragging'), '松开分隔条应退出拖动状态');
+App.$('sqlConsoleClearBtn').onclick();
+ok(App.$('sqlConsoleOutput').children.length === 0, '清屏应清空控制台输出');
 
 console.log('graph interaction checks: ' + checks + '/' + checks + ' passed');
 process.exit(0);

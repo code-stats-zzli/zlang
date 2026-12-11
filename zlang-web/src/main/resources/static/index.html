@@ -214,19 +214,44 @@
 
           <div class="toplevel-panel" data-toptab="sqldoc">
             <div class="subpanel active" id="centerSqlDoc">
-              <div class="doc-head">
-                <div>
-                  <b>SQL 命令手册</b>
-                  <span class="muted">按分类列出全部已实现命令；每条可单独复制语法与完整示例。</span>
-                </div>
-                <div class="doc-tools">
-                  <span class="badge" id="sqlDocSummary">命令 0 条</span>
-                  <button id="sqlDocCopyAllBtn" class="btn ghost mini">复制全部示例</button>
-                </div>
+              <div class="sql-doc-workbench" id="sqlDocWorkbench">
+                <section class="sql-console-pane" id="sqlConsolePane">
+                  <div class="col-head">
+                    <h2>SQL 命令执行 · 控制台</h2>
+                    <div class="doc-tools">
+                      <span class="badge" id="sqlConsoleHintCount">提示 0</span>
+                      <button id="sqlConsoleHelpBtn" class="btn ghost mini">help</button>
+                      <button id="sqlConsoleClearBtn" class="btn ghost mini">清屏</button>
+                    </div>
+                  </div>
+                  <div id="sqlConsoleOutput" class="sql-console-output"><div class="sql-console-entry welcome">输入 help 查看帮助；输入时自动提示，Tab 采纳、↑/↓ 切换；Enter 执行当前命令，Ctrl+Enter 或「执行」直接提交。</div></div>
+                  <div class="sql-console-input-wrap">
+                    <span class="sql-console-prompt">&gt;</span>
+                    <input id="sqlConsoleInput" class="sql-console-input" type="text" autocomplete="off" spellcheck="false" placeholder="例如：SELECT OID, value FROM Sensor;" />
+                    <button id="sqlConsoleRunBtn" class="btn primary mini">执行</button>
+                    <div id="sqlConsoleHints" class="sql-console-hints" hidden></div>
+                  </div>
+                  <div class="muted sql-console-foot">提示覆盖关键字、类、字段、对象数据与类方法；类元数据随运行态实时刷新。结果同时进入底部「SQL执行」日志，查询行走「查询结果」表格。</div>
+                </section>
+
+                <div class="sql-doc-splitter" id="sqlDocSplitter" title="拖动调整两栏宽度"></div>
+
+                <section class="sql-doc-pane" id="sqlDocPane">
+                  <div class="doc-head">
+                    <div>
+                      <b>SQL 命令手册</b>
+                      <span class="muted">按分类列出全部已实现命令；每条可单独复制语法与完整示例。</span>
+                    </div>
+                    <div class="doc-tools">
+                      <span class="badge" id="sqlDocSummary">命令 0 条</span>
+                      <button id="sqlDocCopyAllBtn" class="btn ghost mini">复制全部示例</button>
+                    </div>
+                  </div>
+                  <div id="sqlDocCats" class="doc-cats"></div>
+                  <div id="sqlDocList" class="doc-list"><div class="muted">SQL 命令加载中…</div></div>
+                  <div class="muted doc-foot">语法对应当前内核真实解析器；设计稿中的 ORDER BY / LIMIT / CASCADE / USING / CALL Class.method(...) 尚未实现。</div>
+                </section>
               </div>
-              <div id="sqlDocCats" class="doc-cats"></div>
-              <div id="sqlDocList" class="doc-list"><div class="muted">SQL 命令加载中…</div></div>
-              <div class="muted doc-foot">语法对应当前内核真实解析器；设计稿中的 ORDER BY / LIMIT / CASCADE / USING / CALL Class.method(...) 尚未实现。</div>
             </div>
           </div>
         </section>

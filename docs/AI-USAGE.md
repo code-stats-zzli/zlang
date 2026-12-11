@@ -34,7 +34,7 @@
 
 **Web 关系图约定**：`GET /api/graph?sessionId=` 返回 `nodes`（`kind=class|object`）+ `edges`（`kind=type|own|heap`），实例不做截断。`js/graph-tab.js` 从无入边类作入口按层次布局，实线箭头表示引用、虚线表示实例归属；悬浮节点显示类/对象详情；全部图元挂在 `graphViewport` 变换组下，按住 `graphStage` 拖动平移，滚轮/按钮按指针锚点缩放并更新 `graphZoomLabel`，「复位」回到 100% 与原点；单个类节点可独立拖拽，偏移量存在 `nodeOffsets`，`effectivePos/edgePath/redrawEdges` 让相连边实时重连并在重绘后保留；「全屏」切换 `graphStage.fullscreen`，`Esc` 或离开运行态自动退出；点「重新渲染」重新拉取并整图重画，保留当前视图变换，禁止只靠局部 DOM 拼贴。交互回归脚本：`tests/graph-interaction-check.js`（`node tests/graph-interaction-check.js`）。
 
-**Web SQL 命令手册约定**：`js/sql-doc-tab.js` 只收录 `SqlParser` 真正实现的 24 条命令，按 `DDL / DML / CALL·RUN / DESCRIBE·SHOW / 事务与持久化` 分类；每条必须有语法、说明与一段自包含完整示例，通过「复制语法 / 复制示例 / 填入 SQL 执行」输出，禁止写成设计稿里未实现的 `ORDER BY`、`LIMIT`、`CASCADE`、`USING`、`CALL Class.method(...)`。`SqlDocExamplesTest` 会把手册里全部示例逐条在真实引擎上执行，新增命令必须同时补示例与测试。
+**Web SQL 命令手册与控制台约定**：`js/sql-doc-tab.js` 只收录 `SqlParser` 真正实现的 24 条命令，按 `DDL / DML / CALL·RUN / DESCRIBE·SHOW / 事务与持久化` 分类；每条必须有语法、说明与一段自包含完整示例，通过「复制语法 / 复制示例 / 填入 SQL 执行 / 填入控制台」输出，禁止写成设计稿里未实现的 `ORDER BY`、`LIMIT`、`CASCADE`、`USING`、`CALL Class.method(...)`。`SqlDocExamplesTest` 会把手册里全部示例逐条在真实引擎上执行，新增命令必须同时补示例与测试。SQL命令页为两栏：左侧控制台一次提交一条命令（`help` 本地处理，其余走 `/api/sql`），提示词由固定关键字表 + `App.on('status')` 拿到的 `sqlEngine.classes`（类名 / 字段 / 方法 / 对象 OID）组成，按 `FROM/INTO/CLASS`→类、`SELECT/SET/WHERE`→字段、点号→方法、`@`→数据的上下文优先排序，Tab/↑/↓ 采纳；中间分隔条拖动写 `#sqlConsolePane.style.width`，不再另起面板。新增提示种类时同步补 `tests/graph-interaction-check.js` 的 DOM 契约。
 
 **Web 前端约定**：`static/js/common.js` 只放会话、API、弹窗、格式化与轮询；每个页签一个 `*-tab.js`，通过 `ZApp.register(name, module)` 注册并在 `app.js` 统一初始化；新增页签不要继续把逻辑堆进 `app.js`。运行态页面以 `/api/status` 为唯一状态源，循环实例通过 `/api/live/start` 与 `/api/live/stop` 控制，运行期间的所有改类都走 `/api/sql`。
 
