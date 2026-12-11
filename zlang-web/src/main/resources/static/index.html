@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Z 语言 · 实时演示台</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo">Z</span>
+    <div>
+      <h1>Z 语言实时演示台</h1>
+      <p>源码直跑 · SQL 数据面板 · 运行中改类改对象 · 真执行</p>
+    </div>
+  </div>
+  <div class="session-box">
+    <span class="dot" id="statusDot"></span>
+    <span id="statusText">连接中…</span>
+    <button id="newSessionBtn" class="btn ghost">新会话</button>
+  </div>
+</header>
+
+<nav class="tabs">
+  <button class="tab active" data-tab="source">源码运行</button>
+  <button class="tab" data-tab="sql">SQL 数据面板</button>
+  <button class="tab" data-tab="examples">一键示例</button>
+  <button class="tab" data-tab="about">关于 Z</button>
+</nav>
+
+<main>
+  <!-- 源码运行 -->
+  <section class="panel active" id="panel-source">
+    <div class="split">
+      <div class="editor-col">
+        <div class="col-head">
+          <h2>Z 源码</h2>
+          <div>
+            <select id="sourceExample" class="sel"></select>
+            <button id="runSourceBtn" class="btn primary">▶ 运行</button>
+          </div>
+        </div>
+        <textarea id="sourceCode" spellcheck="false"></textarea>
+        <div class="hint">支持类 Java 语法、八种基本类型、函数、类、循环。点击运行后由后端真实编译执行。</div>
+      </div>
+      <div class="output-col">
+        <div class="col-head"><h2>输出</h2><button id="clearSourceOut" class="btn ghost">清空</button></div>
+        <pre id="sourceOut" class="output">// 运行结果显示在这里</pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- SQL 数据面板 -->
+  <section class="panel" id="panel-sql">
+    <div class="split">
+      <div class="editor-col">
+        <div class="col-head">
+          <h2>SQL 命令</h2>
+          <div>
+            <select id="sqlExample" class="sel"></select>
+            <button id="runSqlBtn" class="btn primary">▶ 执行</button>
+          </div>
+        </div>
+        <textarea id="sqlCode" spellcheck="false"></textarea>
+        <div class="hint">CREATE CLASS / ALTER / INSERT / SELECT / CALL / RUN / 事务。改动立即生效并可持久化。</div>
+      </div>
+      <div class="output-col">
+        <div class="col-head"><h2>结果</h2><button id="clearSqlOut" class="btn ghost">清空</button></div>
+        <pre id="sqlOut" class="output">// SQL 执行结果显示在这里</pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- 一键示例 -->
+  <section class="panel" id="panel-examples">
+    <div class="example-layout">
+      <aside class="example-list" id="exampleList"></aside>
+      <div class="example-detail">
+        <div class="col-head"><h2 id="demoTitle">选择一个示例</h2><button id="runDemoBtn" class="btn primary">▶ 一键运行</button></div>
+        <pre id="demoContent" class="output">从左侧选择一个完整示例，点击「一键运行」查看效果。</pre>
+        <h3>运行结果</h3>
+        <pre id="demoResult" class="output">// 结果</pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- 关于 -->
+  <section class="panel" id="panel-about">
+    <div class="about">
+      <h2>Z 语言核心特点</h2>
+      <ul>
+        <li><b>实时运行，改完即跑</b>：源码直跑或编译为字节码，双模式一致。</li>
+        <li><b>像 SQL 一样修改语言本身</b>：<code>CREATE CLASS</code> / <code>ALTER CLASS</code> 运行中改类、改字段、加方法，下次调用立即用新版本。</li>
+        <li><b>SQL 与源码互通</b>：SQL 建的类源码里可直接 <code>new</code>；<code>CALL @oid.method()</code> 直接跑对象方法。</li>
+        <li><b>RUN 批量执行</b>：<code>RUN CLASS ... CALL</code> 对全部实例执行方法，<code>$$...$$</code> 原样代码块。</li>
+        <li><b>统一数据引擎</b>：数据面板已并入 z.db，关系表与对象库由同一引擎承载。</li>
+      </ul>
+      <p class="foot">后端：Spring Boot · 内核：zlang-core（Java 11 编译） · 界面：原生 HTML/JS，无第三方前端依赖。</p>
+    </div>
+  </section>
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>

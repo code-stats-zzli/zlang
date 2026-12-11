@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>dev.zlang</groupId>
+        <artifactId>zlang-parent</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>zlang-core</artifactId>
+    <packaging>jar</packaging>
+    <name>Z Language Core</name>
+    <description>语言内核、编译器、VM、源码引擎、统一数据引擎(z.db)、框架无关宿主门面</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <finalName>z</finalName>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <argLine>-Xmx512m -XX:MaxMetaspaceSize=256m -Xshare:off</argLine>
+                    <!-- 测试相对路径(examples/tests/golden)基于仓库根，保持单模块时的语义 -->
+                    <workingDirectory>${project.basedir}/..</workingDirectory>
+                    <systemPropertyVariables>
+                        <examplesDir>${project.basedir}/../examples</examplesDir>
+                        <goldenDir>${project.basedir}/../tests/golden</goldenDir>
+                        <demosDir>${project.basedir}/../demos/dynamic-render</demosDir>
+                        <classesDir>${project.build.outputDirectory}</classesDir>
+                    </systemPropertyVariables>
+                </configuration>
+            </plugin>
+            <!-- 可执行 fat jar：java -jar z.jar 走统一启动器 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <configuration>
+                    <archive>
+                        <manifest>
+                            <mainClass>z.Launcher</mainClass>
+                        </manifest>
+                    </archive>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

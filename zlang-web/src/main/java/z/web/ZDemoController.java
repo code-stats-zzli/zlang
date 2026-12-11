@@ -1,0 +1,104 @@
+package z.web;
+
+import org.springframework.web.bind.annotation.*;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Z 语言演示 REST API。所有执行都走后端 ZHost，前端只负责编辑与展示。 */
+@RestController
+@RequestMapping("/api")
+@CrossOrigin(origins = "*")
+public class ZDemoController {
+    private final ZDemoService service;
+
+    public ZDemoController(ZDemoService service) {
+        this.service = service;
+    }
+
+    @GetMapping("/health")
+    public Map<String, Object> health() {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("ok", true);
+        m.put("engine", "zlang-core");
+        m.put("mode", "zdb-unified");
+        return m;
+    }
+
+    /** 新建隔离会话，返回 sessionId。 */
+    @PostMapping("/session")
+    public Map<String, Object> newSession() {
+        return ok("sessionId", service.newSession());
+    }
+
+    /** 运行一段 Z 源码（load + runMain）。 */
+    @PostMapping("/source/run")
+    public Map<String, Object> runSource(@RequestBody Map<String, Object> body) {
+        return call(() -> ok("result", service.runSource(str(body, "sessionId"), str(body, "source"))));
+    }
+
+    /** 加载源码并调用顶层函数。 */
+    @PostMapping("/invoke")
+    public Map<String, Object> invoke(@RequestBody Map<String, Object> body) {
+        return call(() -> ok("result", service.invoke(str(body, "sessionId"), str(body, "source"),
+                str(body, "function"), list(body.get("args")))));
+    }
+
+    /** 执行 SQL 数据面板（CREATE CLASS / INSERT / CALL / RUN / 事务）。 */
+    @PostMapping("/sql")
+    public Map<String, Object> sql(@RequestBody Map<String, Object> body) {
+        return call(() -> ok("results", service.sql(str(body, "sessionId"), str(body, "sql"))));
+    }
+
+    /** 内置示例列表。 */
+    @GetMapping("/examples")
+    public Map<String, Object> examples() {
+        return call(() -> ok("examples", service.examples()));
+    }
+
+    /** 一键运行完整示例。 */
+    @PostMapping("/demo")
+    public Map<String, Object> runDemo(@RequestBody Map<String, Object> body) {
+        return call(() -> ok("result", service.runDemo(str(body, "sessionId"), str(body, "id"))));
+    }
+
+    /** 运行态快照。 */
+    @GetMapping("/status")
+    public Map<String, Object> status(@RequestParam(required = false) String sessionId) {
+        return call(() -> ok("status", service.status(sessionId)));
+    }
+
+    // ---------- 工具 ----------
+
+    private interface Action { Map<String, Object> run(); }
+
+    private Map<String, Object> call(Action action) {
+        try {
+            return action.run();
+        } catch (Throwable t) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("ok", false);
+            m.put("error", t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage());
+            return m;
+        }
+    }
+
+    private static Map<String, Object> ok(String key, Object value) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("ok", true);
+        m.put(key, value);
+        return m;
+    }
+
+    private static String str(Map<String, Object> body, String key) {
+        Object v = body == null ? null : body.get(key);
+        return v == null ? null : String.valueOf(v);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Object> list(Object v) {
+        return v instanceof List ? (List<Object>) v : new ArrayList<>();
+    }
+}
