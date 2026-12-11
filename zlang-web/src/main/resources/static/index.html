@@ -173,18 +173,13 @@
                   <div class="code-pane-head"><b>源码文件内容</b><span class="badge" id="codeFileBadge">未选择</span></div>
                   <pre id="codeFileView" class="code-file-view">// 选择目录/文件后点击「查看文件」</pre>
                 </div>
-                <div class="code-pane">
-                  <div class="code-pane-head">
-                    <b>当前类 DDL</b>
-                    <div>
-                      <button id="copyDdlBtn" class="btn ghost mini" disabled>复制 DDL → SQL 执行</button>
-                      <button id="editClassBtn" class="btn ghost mini" disabled>DDL / 修改</button>
-                    </div>
-                  </div>
-                  <div id="ddlDetail" class="code-ddl"><div class="muted empty">未选中类</div></div>
-                </div>
               </div>
-              <div class="muted">目录加载 / 建类结果统一显示在底部日志的「SQL执行」页签。</div>
+              <div class="code-ddl-bar">
+                <span class="badge" id="codeCurrentClass">未选中类</span>
+                <button id="classDdlBtn" class="btn ghost mini" disabled>当前类 DDL / 修改</button>
+                <span class="muted">当前类随文件切换实时更新；点击按钮在弹窗查看 DDL、复制到 SQL 或修改字段/方法。</span>
+              </div>
+              <div class="muted">目录加载 / 建类结果统一显示在底部日志的「SQL执行」页签。仅按完整类加载，不运行入口或顶层函数。</div>
             </div>
           </div>
         </section>

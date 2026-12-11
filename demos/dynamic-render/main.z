@@ -1,6 +1,7 @@
-// 入口：跨文件引用 model.z 的 Counter 与 render.z 的 render。
-fn main() {
-    var counter: Counter = new Counter();
+// 入口：跨文件引用 model.z 的 Counter 与 render.z 的 Renderer。
+public static void main() {
+    Counter counter = new Counter(0);
     counter.init(4);
-    print(render(counter.next()));
+    Renderer renderer = new Renderer();
+    print(renderer.render(counter.next()));
 }

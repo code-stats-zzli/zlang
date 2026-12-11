@@ -36,8 +36,8 @@ public final class DynamicRenderDemo {
 
         // 模拟编辑器保存 render.z：只改一个文件，无需重新编译整个程序。
         Files.write(workDir.resolve("render.z"),
-                ("fn render(model: int) -> int {\n"
-                        + "    return model * 3 + 2;\n"
+                ("public class Renderer {\n"
+                        + "    public int render(int model) { return model * 3 + 2; }\n"
                         + "}\n").getBytes(StandardCharsets.UTF_8));
 
         dom.clear();

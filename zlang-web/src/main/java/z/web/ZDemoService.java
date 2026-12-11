@@ -17,7 +17,6 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -131,8 +130,9 @@ public class ZDemoService implements DisposableBean {
     }
 
     /**
-     * 「代码」页签：把选中的目录或单个 .z 文件走底层逻辑加载，并把源文件中的类
-     * 通过 SQL CREATE OR REPLACE CLASS ... FROM SOURCE 注册到运行态 Catalog。
+     * 「代码」页签：只按完整类定义加载。源文件中的每个 class 块经
+     * SQL CREATE OR REPLACE CLASS ... FROM SOURCE 注册到运行态 Catalog；
+     * 不补 main、不执行入口、不调用任何顶层函数（不做方法级运行）。
      */
     public Map<String, Object> createClassesFromSource(String sessionId, String dirId, String file) throws Exception {
         Path dir = demoDir(dirId);
@@ -166,44 +166,53 @@ public class ZDemoService implements DisposableBean {
 
         ZHost h = host(sessionId);
         boolean wholeDir = file == null || file.trim().isEmpty();
-        Map<String, Object> loaded;
-        if (wholeDir) {
-            loaded = h.loadDirectory(dir);
-        } else {
-            // 单文件可能只有类/函数没有 main，补一个空入口让源码引擎通过语义检查。
-            String loadable = combined.toString();
-            if (!Pattern.compile("\\bmain\\s*\\(").matcher(loadable).find()) {
-                loadable += "\npublic static void main() {}\n";
-            }
-            loaded = h.load(loadable);
-        }
-
         List<Map<String, Object>> created = new ArrayList<>();
+        int registered = 0;
         for (Map.Entry<String, String> entry : SourceClasses.extract(combined.toString()).entrySet()) {
             String name = entry.getKey();
             String sql = "CREATE OR REPLACE CLASS " + name + " FROM SOURCE $$" + entry.getValue() + "$$;";
+            List<Map<String, Object>> results = h.sql(sql);
+            boolean ok = true;
+            for (Map<String, Object> r : results) {
+                if (!Boolean.TRUE.equals(r.get("ok"))) ok = false;
+            }
+            if (ok) registered++;
             Map<String, Object> c = new LinkedHashMap<>();
             c.put("class", name);
             c.put("sql", sql);
-            c.put("results", h.sql(sql));
+            c.put("results", results);
+            c.put("ok", ok);
             created.add(c);
         }
         String fileNames = files.stream().map(f -> String.valueOf(f.get("name")))
                 .collect(Collectors.joining(", "));
         String classNames = created.stream().map(c -> String.valueOf(c.get("class")))
                 .collect(Collectors.joining(", "));
-        String summary = "目录: " + dirId + (wholeDir ? "（整个目录）" : " / " + file) + "\n"
-                + "加载文件: " + fileNames + "\n"
-                + "注册类: " + (classNames.isEmpty() ? "无（纯函数文件）" : classNames) + "\n"
-                + "[OK] " + created.size() + " 个类已注册，可在类列表查看字段/方法/实例/引用";
-        h.logSql("[代码页] 目录加载/创建类 " + dirId, true, summary);
+        String scope = wholeDir ? "（整个目录）" : " / " + file;
+        String head = "目录: " + dirId + scope + "\n加载文件: " + fileNames + "\n";
+        boolean allOk = registered > 0 && registered == created.size();
+        String summary;
+        if (created.isEmpty()) {
+            summary = head + "未发现完整 class 定义；仅按类加载，未执行入口或顶层函数。";
+        } else {
+            summary = head + "注册类: " + classNames + "\n"
+                    + (allOk ? "[OK] " : "[ERR] ") + registered + "/" + created.size()
+                    + " 个完整类已注册（仅类加载，不运行 main / 顶层函数）";
+        }
+        h.logSql("[代码页] 完整类加载 " + dirId, allOk, summary);
 
+        Map<String, Object> loaded = new LinkedHashMap<>();
+        loaded.put("mode", "class-only");
+        loaded.put("files", fileNames);
+        loaded.put("classes", created.size());
+        loaded.put("note", "仅注册完整类定义，不执行 main 或顶层函数");
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("dir", dirId);
         out.put("file", wholeDir ? null : file);
         out.put("files", files);
         out.put("loaded", loaded);
         out.put("created", created);
+        out.put("message", summary);
         return out;
     }
 

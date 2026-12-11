@@ -1,12 +1,17 @@
-// 领域模型：类定义单独一个文件，由引擎按目录合并。
-class Counter {
-    var value: int;
+// 领域模型：类定义单独放在 model.z，由引擎按目录合并。
+public class Counter {
+    private int value;
 
-    fn init(v: int) {
-        this.value = v;
+    public Counter(int value) {
+        this.value = value;
     }
 
-    fn next() -> int {
+    public int init(int v) {
+        this.value = v;
+        return this.value;
+    }
+
+    public int next() {
         this.value = this.value + 1;
         return this.value;
     }

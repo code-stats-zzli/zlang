@@ -8,6 +8,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** 「代码」页签：目录/文件浏览、底层创建类、SQL 执行日志。 */
@@ -33,8 +34,12 @@ class ZDemoServiceSourceBrowserTest {
             List<Map<String, Object>> created = (List<Map<String, Object>>) result.get("created");
             assertEquals(1, created.size(), String.valueOf(created));
             assertEquals("ScoreBoard", created.get(0).get("class"));
+            Map<String, Object> loaded = (Map<String, Object>) result.get("loaded");
+            assertEquals("class-only", loaded.get("mode"), "只按类加载，不执行入口");
 
             Map<String, Object> status = service.status(session);
+            Map<String, Object> source = (Map<String, Object>) status.get("sourceEngine");
+            assertNull(source.get("lastRun"), "代码页加载不应运行 main");
             Map<String, Object> sql = (Map<String, Object>) status.get("sqlEngine");
             List<Map<String, Object>> classes = (List<Map<String, Object>>) sql.get("classes");
             Map<String, Object> cls = classes.stream()
@@ -44,6 +49,27 @@ class ZDemoServiceSourceBrowserTest {
                     String.valueOf(cls.get("ddl")));
             assertTrue(((List<Map<String, Object>>) cls.get("fields")).stream()
                     .anyMatch(f -> "score".equals(f.get("name"))), String.valueOf(cls.get("fields")));
+        } finally {
+            service.destroy();
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void functionOnlyFileIsNotRegisteredOrRun() throws Exception {
+        ZDemoService service = new ZDemoService();
+        String session = service.newSession();
+        try {
+            // render.z 只有顶层函数，按类方式加载应拒绝注册，也不做函数级调用。
+            Map<String, Object> result = service.createClassesFromSource(session, "v2-directory", "render.z");
+            List<Map<String, Object>> created = (List<Map<String, Object>>) result.get("created");
+            assertTrue(created.isEmpty(), String.valueOf(created));
+            Map<String, Object> status = service.status(session);
+            assertNull(((Map<String, Object>) status.get("sourceEngine")).get("lastRun"));
+            List<Map<String, Object>> logs = (List<Map<String, Object>>) status.get("sqlLogs");
+            assertTrue(logs.stream().anyMatch(l -> !Boolean.TRUE.equals(l.get("ok"))
+                    && String.valueOf(l.get("command")).contains("[代码页] 完整类加载")),
+                    String.valueOf(logs));
         } finally {
             service.destroy();
         }

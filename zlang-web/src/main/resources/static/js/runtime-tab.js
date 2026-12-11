@@ -10,6 +10,7 @@
   var treeState = { classes: {} };
   var logCleared = false;
   var sourceBrowser = [];
+  var modalClassName = null;
 
   var FALLBACK_BROWSER = [
     { id: 'v2-directory', title: '多文件目录 · Java 语法', files: [] },
@@ -81,8 +82,9 @@
         });
       };
 
-      // 代码页：目录/单文件查看 + 底层创建类
-      App.$('codeDirSelect').onchange = fillCodeFileSelect;
+      // 代码页：目录/单文件查看 + 仅按类完整加载
+      App.$('codeDirSelect').onchange = function () { fillCodeFileSelect(); syncFileClass(); };
+      App.$('codeFileSelect').onchange = syncFileClass;
       App.$('codeViewBtn').onclick = viewSelectedSource;
       App.$('codeLoadBtn').onclick = loadSelectedSource;
       loadSourceBrowser();
@@ -96,19 +98,10 @@
         });
       };
 
-      App.$('editClassBtn').onclick = function () {
+      // 当前类 DDL 不再占独立面板，统一由弹窗查看/复制/修改
+      App.$('classDdlBtn').onclick = function () {
         var cls = findSelectedClass();
         if (cls) openClassEditor(cls);
-      };
-
-      // 复制当前类 DDL 到 SQL 编辑器，并切到「SQL 执行」页签与底部日志
-      App.$('copyDdlBtn').onclick = function () {
-        var cls = findSelectedClass();
-        if (!cls) return;
-        App.$('runtimeSqlCode').value = cls.ddl || '';
-        activateSubTab('#sqlTabs .subtab', '.toplevel-panel[data-toptab="sql"] .subpanel', 'sqlexec');
-        activateTopTab('sql');
-        activateLogTab('sqllogs');
       };
 
       bindDock();
@@ -233,6 +226,70 @@
     return null;
   }
 
+  function selectedSourceFiles() {
+    var dir = currentBrowserDir();
+    if (!dir) return [];
+    var file = App.$('codeFileSelect') ? App.$('codeFileSelect').value : '';
+    if (!file) return dir.files || [];
+    return (dir.files || []).filter(function (f) { return f.name === file; });
+  }
+
+  /** 当前文件（或整个目录）里的完整类名，供「当前类 DDL」入口实时跟随。 */
+  function fileClassNames() {
+    var text = selectedSourceFiles().map(function (f) { return f.content || ''; }).join('\n');
+    var names = [];
+    var pattern = /\b(?:public\s+)?class\s+([A-Za-z_$][\w$]*)/g;
+    var match;
+    while ((match = pattern.exec(text)) !== null) {
+      if (names.indexOf(match[1]) < 0) names.push(match[1]);
+    }
+    return names;
+  }
+
+  function findClassByName(name) {
+    var classes = lastSql.classes || [];
+    for (var i = 0; i < classes.length; i++) {
+      if (classes[i].name === name) return classes[i];
+    }
+    return null;
+  }
+
+  /**
+   * 文件/目录切换后实时同步「当前类」：选中对应已注册类、刷新 DDL 按钮状态；
+   * 若 DDL 弹窗正打开，同步刷新其中的 DDL 文本。
+   */
+  function syncFileClass(fromStatus) {
+    var badge = App.$('codeCurrentClass');
+    var btn = App.$('classDdlBtn');
+    if (!badge || !btn) return;
+    var names = fileClassNames();
+    var name = names.length ? names[0] : null;
+    var cls = name ? findClassByName(name) : findSelectedClass();
+    if (cls && selectedClass !== cls.name) {
+      selectedClass = cls.name;
+      if (!fromStatus) {
+        renderClassTree();
+        renderClassPanels(cls);
+      }
+    }
+    if (name) {
+      badge.textContent = name + (cls ? ' · 当前类 DDL 已就绪' : ' · 未注册，请先加载并创建类');
+    } else {
+      badge.textContent = cls ? cls.name + ' · 当前类' : '未选中类';
+    }
+    btn.disabled = !cls;
+    if (modalClassName && cls && modalClassName === cls.name) refreshModalDdl(cls);
+  }
+
+  function refreshModalDdl(cls) {
+    var backdrop = App.$('modalBackdrop');
+    var box = App.$('classDdlText');
+    if (!backdrop || backdrop.hidden || !box || document.activeElement === box) return;
+    box.value = cls.ddl || '';
+    var src = App.$('classSourceText');
+    if (src) src.value = cls.source || '';
+  }
+
   function fillCodeFileSelect() {
     var dir = currentBrowserDir();
     var sel = App.$('codeFileSelect');
@@ -253,14 +310,7 @@
       sel.value = current;
     }
     App.$('codeFileBadge').textContent = dir ? ((dir.files || []).length + ' 个文件') : '未选择';
-  }
-
-  function selectedSourceFiles() {
-    var dir = currentBrowserDir();
-    if (!dir) return [];
-    var file = App.$('codeFileSelect').value;
-    if (!file) return dir.files || [];
-    return (dir.files || []).filter(function (f) { return f.name === file; });
+    syncFileClass();
   }
 
   function viewSelectedSource() {
@@ -283,9 +333,12 @@
     App.api('/api/source/create-class', { sessionId: App.sessionId, dir: dirId, file: file }, function (data) {
       btn.textContent = label;
       if (!data.ok) { flashButton(btn, '注册失败 · 见 SQL 日志'); return; }
-      // 结果与摘要都由后端写入 SQL 日志，这里只负责刷新并带到可查看的位置
+      var created = (data.result && data.result.created) || [];
+      if (!created.length) flashButton(btn, '未发现完整类 · 见 SQL 日志');
+      // 结果与摘要都由后端写入 SQL 日志，这里只负责同步当前类并刷新
+      syncFileClass();
       activateLogTab('sqllogs');
-      activateTopTab('class');
+      if (created.length) activateTopTab('class');
       App.refreshStatus();
     });
   }
@@ -322,6 +375,7 @@
     App.$('statusSummary').className = 'badge' + (lastLoop.running ? ' on' : '');
     App.$('classSummary').textContent = '类 ' + (lastSql.classCount || 0) + ' · 对象 ' + (lastSql.objectCount || 0);
 
+    syncFileClass(true);
     renderClassTree();
     renderClassPanels(findSelectedClass());
     renderLoop(lastLoop);
@@ -440,10 +494,8 @@
     return null;
   }
 
-  // ---------- 类四页 + 代码页 DDL ----------
+  // ---------- 类四页；DDL 只在弹窗中查看 ----------
   function renderClassPanels(cls) {
-    var edit = App.$('editClassBtn');
-    var copy = App.$('copyDdlBtn');
     if (!cls) {
       App.$('dataBadge').textContent = '未选中类';
       App.$('fieldBadge').textContent = '0 个字段';
@@ -453,13 +505,8 @@
       App.$('fieldsDetail').innerHTML = '<div class="muted empty">未选中类</div>';
       App.$('methodsDetail').innerHTML = '<div class="muted empty">未选中类</div>';
       App.$('refsDetail').innerHTML = '<div class="muted empty">未选中类</div>';
-      App.$('ddlDetail').innerHTML = '<div class="muted empty">未选中类</div>';
-      edit.disabled = true;
-      copy.disabled = true;
       return;
     }
-    edit.disabled = false;
-    copy.disabled = false;
     App.$('detailTitle').textContent = cls.name + ' · 实例数据';
     App.$('dataBadge').textContent = cls.name + ' · ' + cls.instances + ' 实例';
     App.$('fieldBadge').textContent = cls.fieldCount + ' 个字段';
@@ -497,17 +544,6 @@
       + refBlock('类型引用（入）', (r.typeIn || []).map(function (x) { return x.class + '.' + x.field + ' → ' + cls.name; }))
       + refBlock('实例引用', (r.objectRefs || []).map(function (x) { return x.oid + '.' + x.field + ' → ' + x.target + ' (' + x.targetClass + ')'; }))
       + '</div>';
-
-    App.$('ddlDetail').textContent = cls.ddl || '';
-    App.$('ddlDetail').title = '点击复制 DDL 到剪贴板';
-    App.$('ddlDetail').onclick = function () {
-      App.copyText(cls.ddl || '', function (ok) {
-        var box = App.$('ddlDetail');
-        var ddl = cls.ddl || '';
-        box.textContent = ok ? '✓ 已复制 DDL 到剪贴板' : '复制失败，请手动选择文本';
-        setTimeout(function () { box.textContent = ddl; }, 1200);
-      });
-    };
   }
 
   function table(heads, rows, emptyText) {
@@ -587,6 +623,7 @@
   // ---------- 类编辑弹窗 ----------
   function openClassEditor(cls) {
     if (!cls) return;
+    modalClassName = cls.name;
     var content = document.createElement('div');
     content.className = 'modal-grid';
     var typeOptions = TYPES.concat(classNames().filter(function (n) { return TYPES.indexOf(n) < 0; }));
@@ -628,6 +665,10 @@
     });
 
     App.openModal('编辑类 · ' + cls.name, content, [
+      { label: '复制 DDL → SQL 执行', onClick: function () {
+        var box = App.$('classDdlText');
+        copyDdlToSql(box ? box.value : cls.ddl);
+      } },
       { label: '应用 DDL', primary: true, onClick: function () {
         applySql(App.$('classDdlText').value, 'DDL 已应用');
       } },
@@ -655,15 +696,26 @@
         var sql = 'ALTER CLASS ' + cls.name + ' ADD METHOD ' + name + ' AS $$' + source + '$$;';
         applySql(sql, '方法已新增');
       } },
-      { label: '关闭', onClick: App.closeModal }
+      { label: '关闭', onClick: function () { modalClassName = null; App.closeModal(); } }
     ]);
+  }
+
+  /** 弹窗内把 DDL 填入 SQL 编辑器并切到 SQL 执行页，执行信息仍只进底部日志。 */
+  function copyDdlToSql(ddl) {
+    App.$('runtimeSqlCode').value = ddl || '';
+    activateSubTab('#sqlTabs .subtab', '.toplevel-panel[data-toptab="sql"] .subpanel', 'sqlexec');
+    activateTopTab('sql');
+    activateLogTab('sqllogs');
+    modalClassName = null;
+    App.closeModal();
   }
 
   function applySql(sql, success) {
     var out = App.$('classModalResult');
     if (out) out.textContent = '执行中…';
     App.runSql(sql, function (data) {
-      var message = data.ok ? success + '\n' + App.formatSqlResults(data.results) : App.format(data);
+      var message = data.ok ? success + ' · 详见底部「SQL执行」日志'
+        : (data.error || '执行失败 · 详见底部「SQL执行」日志');
       if (out) out.textContent = message;
       App.refreshStatus();
     });

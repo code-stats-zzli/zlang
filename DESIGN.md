@@ -77,7 +77,7 @@ z/
 
 **源码路径**：`z.Launcher` / `ZEngine.loadFile/loadDirectory` → 解析并合并为单个 `Program` → `TypeChecker.check()` → `SourceRuntime` 从 AST 构造 `ZClass` 字段布局和方法表 → `AstInterpreter` 以 `ExprVisitor`/`StmtVisitor` 遍历执行。适合 zbox 浏览器侧脚本宿主、动态渲染和热重载。
 
-**按目录加载规则**：递归收集 `*.z`，按路径字典序排序后依次解析；把各文件的 `classes` / `functions` 合并后做一次整体类型检查。跨文件引用（如 `main.z` 使用 `model.z` 的类、`render.z` 的函数）因此可直接解析；重复定义、缺少 `main` 等仍由 `TypeChecker` 统一报错。
+**按目录加载规则**：递归收集 `*.z`，按路径字典序排序后依次解析；把各文件的 `classes` / `functions` 合并后做一次整体类型检查。跨文件引用（如 `main.z` 使用 `model.z` 的 `Counter` 与 `render.z` 的 `Renderer` 类）因此可直接解析；重复定义、缺少 `main` 等仍由 `TypeChecker` 统一报错。`demos/dynamic-render` 全部使用类 Java 语法，不依赖顶层函数级调用。
 
 **共享内存模型**：`Heap`、`ZObject`、`ZClass` 由两条路径共用。`MarkSweepGC` 新增 `RootProvider`，字节码 VM 注册帧 locals/操作数栈为根，源码解释器注册 `InterpFrame.locals` 与当前语句的中间表达式结果为根；两者都扫描类静态字段。对象零初始化、引用语义、GC 回收行为一致。
 

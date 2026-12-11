@@ -201,23 +201,23 @@ textarea:focus { border-color: var(--accent); }
   border-radius: 8px; padding: 6px 8px; font-size: 12px; min-height: 80px;
 }
 
-/* 代码页：目录/单文件选择 + 源码查看 + DDL 复制 */
+/* 代码页：目录/单文件选择 + 源码查看 + 当前类 DDL 弹窗入口 */
 .code-controls { display: flex; flex-wrap: wrap; gap: 6px; flex: 0 0 auto; }
 .code-controls .sel { margin-right: 0; }
-.code-split { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; flex: 1 1 auto; min-height: 0; }
-@media (max-width: 1180px) { .code-split { grid-template-columns: 1fr; } }
-.code-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; gap: 6px; }
+.code-split { display: flex; flex: 1 1 auto; min-height: 0; }
+.code-pane { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; gap: 6px; }
 .code-pane-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; }
 .code-pane-head b { font-size: 13px; }
-.code-file-view, .code-ddl {
+.code-file-view {
   margin: 0; padding: 10px 12px; background: #0b1020; border: 1px solid var(--border);
   border-radius: 8px; font-family: Consolas, "Courier New", monospace; font-size: 11px;
   line-height: 1.6; white-space: pre-wrap; word-break: break-word;
-  flex: 1 1 auto; min-height: 120px; max-height: 360px; overflow: auto;
+  flex: 1 1 auto; min-height: 120px; max-height: 420px; overflow: auto;
 }
-.code-ddl { cursor: pointer; }
-.code-ddl:hover { border-color: var(--accent); }
 .code-pane .muted { flex: 0 0 auto; }
+.code-ddl-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 0 0 auto; }
+.code-ddl-bar .badge { flex: 0 0 auto; }
+.code-ddl-bar .muted { flex: 1 1 240px; }
 
 .tree-node { display: flex; align-items: center; gap: 6px; padding: 2px 0; border-radius: 5px; white-space: nowrap; }
 .tree-node:hover { background: rgba(91, 140, 255, .08); }

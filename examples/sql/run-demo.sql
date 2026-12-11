@@ -17,9 +17,9 @@ RUN CLASS Acc CALL bump(2);
 SELECT OID, total FROM Acc;
 
 -- 直接运行一段完整 Z 程序
-RUN SOURCE $$fn main() {
-  var sum: int = 0;
-  var i: int = 1;
+RUN SOURCE $$public static void main() {
+  int sum = 0;
+  int i = 1;
   while (i <= 3) {
     sum = sum + i;
     i = i + 1;

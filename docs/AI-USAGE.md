@@ -28,7 +28,9 @@
 
 `SqlEngine` 已承担设计文档中 `CommandExecutor` 的职责（校验→事务副本→执行→WAL→原子安装）。新增能力时优先扩展真实类，不要新建设计态包。给语言加语法/类型时只改 `z.lang`/`z.vm`，不要碰 `z.legacy`。
 
-**示例语法约定**：对外“源码运行”示例（Launcher 默认源码、`ZHost.examples()`、Web 前端示例、`examples/v2/*.z`、AI 生成的 Z 代码）统一使用类 Java 语法；`fn/var/->` v1 语法仅用于 `examples/*.z` 的历史 golden 回归，后续废弃，不再作为新示例或演示入口。
+**示例语法约定**：对外“源码运行”示例（Launcher 默认源码、`ZHost.examples()`、Web 前端示例、`examples/v2/*.z`、`demos/dynamic-render/*.z`、`examples/sql/*.sql`、AI 生成的 Z 代码）统一使用类 Java 语法；`fn/var/->` v1 语法仅用于 `examples/*.z` 的历史 golden 回归，后续废弃，不再作为新示例或演示入口。
+
+**Web 代码页约定**：`POST /api/source/create-class` 只按完整类定义加载——从选中文件抽取 `class` 块，逐个走 `CREATE OR REPLACE CLASS ... FROM SOURCE` 注册；不补 `main`、不运行入口、不调用顶层函数。当前类 DDL 不在中栏占独立面板，由「当前类 DDL / 修改」按钮打开弹窗查看/复制/修改，并随文件切换实时更新。
 
 **Web 前端约定**：`static/js/common.js` 只放会话、API、弹窗、格式化与轮询；每个页签一个 `*-tab.js`，通过 `ZApp.register(name, module)` 注册并在 `app.js` 统一初始化；新增页签不要继续把逻辑堆进 `app.js`。运行态页面以 `/api/status` 为唯一状态源，循环实例通过 `/api/live/start` 与 `/api/live/stop` 控制，运行期间的所有改类都走 `/api/sql`。
 

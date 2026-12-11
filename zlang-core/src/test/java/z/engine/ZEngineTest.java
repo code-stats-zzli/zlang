@@ -18,6 +18,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -63,26 +64,26 @@ class ZEngineTest {
 
             LoadResult first = engine.loadDirectory(work);
             assertEquals(3, first.sourceFiles);
-            assertEquals(1, first.classes);
-            assertEquals(2, first.functions);
+            assertEquals(2, first.classes);
+            assertEquals(1, first.functions);
             assertTrue(engine.loadedSourceNames().contains("model.z"));
             assertTrue(engine.loadedSourceNames().contains("render.z"));
             assertTrue(engine.loadedClasses().contains("Counter"));
-            assertTrue(engine.loadedFunctions().contains("render"));
+            assertTrue(engine.loadedClasses().contains("Renderer"));
+            assertFalse(engine.loadedFunctions().contains("render"), "示例不应保留顶层函数级调用");
             engine.runMain();
             assertEquals(List.of("11"), lines);
-            assertEquals(Integer.valueOf(9), engine.invoke("render", 4));
 
             // 模拟编辑器保存：只改 render.z，再次加载整目录。
             Files.write(work.resolve("render.z"),
-                    "fn render(model: int) -> int { return model * 3 + 2; }\n"
-                            .getBytes(StandardCharsets.UTF_8));
+                    ("public class Renderer {\n"
+                            + "    public int render(int model) { return model * 3 + 2; }\n"
+                            + "}\n").getBytes(StandardCharsets.UTF_8));
             lines.clear();
             LoadResult second = engine.loadDirectory(work);
             assertEquals(1, second.reloadCount);
             engine.runMain();
             assertEquals(List.of("17"), lines);
-            assertEquals(Integer.valueOf(17), engine.invoke("render", 5));
         } finally {
             deleteRecursively(work);
         }
