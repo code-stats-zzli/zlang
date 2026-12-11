@@ -1,0 +1,1 @@
+{"objects":[{"oid":1,"className":"Counter","fields":{"value":{"$t":"int","v":0},"step":{"$t":"int","v":0}}},{"oid":2,"className":"Point","fields":{"x":{"$t":"int","v":0},"y":{"$t":"int","v":0}}},{"oid":3,"className":"Box","fields":{"value":{"$t":"int","v":0}}}]}
