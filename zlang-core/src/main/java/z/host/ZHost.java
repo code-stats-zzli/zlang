@@ -16,9 +16,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -53,11 +56,13 @@ public final class ZHost {
     private final Object lock = new Object();
     private final List<String> output = new ArrayList<>();
     private final List<Map<String, Object>> history = new ArrayList<>();
+    private final List<Map<String, Object>> executions = new ArrayList<>();
     private final AtomicInteger classLimit = new AtomicInteger(0);
     private final Path runtimeDir;
 
     private volatile ZEngine zEngine;
     private volatile SqlEngine sqlEngine;
+    private volatile List<String> loadedSourceNames = new ArrayList<>();
     private volatile String loadedSource;
     private volatile LoadResult loadResult;
     private volatile String lastRunResult;
@@ -133,6 +138,7 @@ public final class ZHost {
                 LoadResult result = engine.loadSource(catalogSourcePrefix(source), "<host>");
                 zEngine = engine;
                 loadedSource = source;
+                loadedSourceNames = new ArrayList<>(engine.loadedSourceNames());
                 loadResult = result;
                 lastError = null;
                 Map<String, Object> m = new LinkedHashMap<>();
@@ -157,6 +163,7 @@ public final class ZHost {
                 Object ret = zEngine.runMain();
                 lastError = null;
                 lastRunResult = "OK";
+                addExecution("source", "runMain()", true, ret);
                 Map<String, Object> m = new LinkedHashMap<>();
                 m.put("output", new ArrayList<>(output));
                 m.put("return", ret == null ? null : String.valueOf(ret));
@@ -164,6 +171,7 @@ public final class ZHost {
             } catch (Exception e) {
                 lastError = describe(e);
                 lastRunResult = "ERROR";
+                addExecution("source", "runMain()", false, lastError);
                 throw e;
             }
         }
@@ -182,6 +190,7 @@ public final class ZHost {
             output.clear();
             Object[] argv = args == null ? new Object[0] : args.toArray();
             Object ret = zEngine.invoke(name, argv);
+            addExecution("invoke", name + "(" + (args == null ? "" : args) + ")", true, ret);
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("output", new ArrayList<>(output));
             m.put("return", ret == null ? null : String.valueOf(ret));
@@ -199,12 +208,52 @@ public final class ZHost {
         }
     }
 
+    /** 加载真实目录中的全部 .z 文件，并记录每个相对路径，供运行态目录树展示。 */
+    public Map<String, Object> loadDirectory(Path dir) throws IOException {
+        synchronized (lock) {
+            if (dir == null || !Files.isDirectory(dir)) {
+                throw new IllegalArgumentException("源码目录不存在: " + dir);
+            }
+            try {
+                ZEngine engine = ZEngine.withOutput(output::add);
+                LoadResult result = engine.loadDirectory(dir);
+                zEngine = engine;
+                loadedSource = "目录加载: " + dir.toAbsolutePath().normalize();
+                loadedSourceNames = new ArrayList<>(engine.loadedSourceNames());
+                loadResult = result;
+                lastError = null;
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("loaded", true);
+                m.put("directory", dir.toAbsolutePath().normalize().toString());
+                m.put("files", new ArrayList<>(loadedSourceNames));
+                m.put("functions", result.functions);
+                m.put("classes", result.classes);
+                m.put("reloadCount", result.reloadCount);
+                return m;
+            } catch (Exception e) {
+                lastError = describe(e);
+                throw e;
+            }
+        }
+    }
+
+    /** 加载目录并立即运行 main，返回加载摘要与执行结果。 */
+    public Map<String, Object> executeDirectory(Path dir) throws IOException {
+        Map<String, Object> loaded = loadDirectory(dir);
+        Map<String, Object> executed = run();
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("loaded", loaded);
+        result.put("result", executed);
+        return result;
+    }
+
     private void ensureEngine() {
         if (zEngine == null) {
             ZEngine engine = ZEngine.withOutput(output::add);
             LoadResult result = engine.loadSource(catalogSourcePrefix(DEFAULT_SOURCE), "<default>");
             zEngine = engine;
             loadedSource = DEFAULT_SOURCE;
+            loadedSourceNames = new ArrayList<>(engine.loadedSourceNames());
             loadResult = result;
         }
     }
@@ -250,6 +299,7 @@ public final class ZHost {
                 SqlResult r = engine.sql(stmt);
                 result.add(toMap(stmt, r));
                 addHistory(stmt, r);
+                addExecution("sql", stmt, r.ok(), r.ok() ? r.message : r.error);
             }
             return result;
         }
@@ -305,6 +355,17 @@ public final class ZHost {
         while (history.size() > 50) history.remove(0);
     }
 
+    private void addExecution(String kind, String command, boolean ok, Object detail) {
+        Map<String, Object> e = new LinkedHashMap<>();
+        e.put("at", System.currentTimeMillis());
+        e.put("kind", kind);
+        e.put("command", command);
+        e.put("ok", ok);
+        e.put("detail", detail == null ? null : String.valueOf(detail));
+        executions.add(e);
+        while (executions.size() > 50) executions.remove(0);
+    }
+
     public List<Map<String, Object>> history() {
         synchronized (lock) {
             return new ArrayList<>(history);
@@ -353,6 +414,8 @@ public final class ZHost {
             m.put("at", System.currentTimeMillis());
             m.put("sourceEngine", sourceRuntime());
             m.put("sqlEngine", sqlRuntime());
+            m.put("directories", directories());
+            m.put("executions", tailMaps(executions, 20));
             return m;
         }
     }
@@ -384,8 +447,13 @@ public final class ZHost {
         Map<String, Object> m = new LinkedHashMap<>();
         boolean loaded = zEngine != null;
         m.put("loaded", loaded);
+        m.put("sourceLength", loadedSource == null ? 0 : loadedSource.length());
+        m.put("sourceFiles", new ArrayList<>(loadedSourceNames));
+        m.put("classNames", loaded ? zEngine.loadedClasses() : new ArrayList<>());
+        m.put("functionNames", loaded ? zEngine.loadedFunctions() : new ArrayList<>());
         m.put("classes", loadResult == null ? 0 : loadResult.classes);
         m.put("functions", loadResult == null ? 0 : loadResult.functions);
+        m.put("reloadCount", loadResult == null ? 0 : loadResult.reloadCount);
         m.put("liveObjects", loaded ? zEngine.liveCount() : 0);
         m.put("gcCount", loaded ? zEngine.gcCount() : 0);
         m.put("maxCallDepth", loaded ? zEngine.maxCallDepth() : 0);
@@ -398,6 +466,7 @@ public final class ZHost {
     private Map<String, Object> sqlRuntime() {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("open", sqlEngine != null);
+        m.put("runtimeDir", runtimeDir.toString());
         m.put("classLimit", classLimit.get());
         if (sqlEngine == null) {
             m.put("classCount", 0);
@@ -449,6 +518,78 @@ public final class ZHost {
         m.put("logSeq", sqlEngine.logSeq());
         m.put("history", tailMaps(history, 10));
         return m;
+    }
+
+    /** 运行态目录树：已加载源码 + 实际持久化运行目录。 */
+    private Map<String, Object> directories() {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("source", sourceDirectory());
+        m.put("runtime", directoryTree(runtimeDir, runtimeDir.getFileName() == null
+                ? "runtime" : runtimeDir.getFileName().toString()));
+        return m;
+    }
+
+    private Map<String, Object> sourceDirectory() {
+        Map<String, Object> node = new LinkedHashMap<>();
+        node.put("name", "<loaded-sources>");
+        node.put("type", "dir");
+        node.put("path", "<host>");
+        List<Map<String, Object>> children = new ArrayList<>();
+        for (String name : loadedSourceNames) {
+            Map<String, Object> child = new LinkedHashMap<>();
+            child.put("name", name);
+            child.put("type", "source");
+            child.put("path", name);
+            child.put("size", 0);
+            children.add(child);
+        }
+        node.put("children", children);
+        node.put("truncated", false);
+        return node;
+    }
+
+    private Map<String, Object> directoryTree(Path root, String label) {
+        Map<String, Object> node = new LinkedHashMap<>();
+        node.put("name", label);
+        node.put("type", "dir");
+        node.put("path", root.toString());
+        List<Map<String, Object>> children = new ArrayList<>();
+        node.put("children", children);
+        if (!Files.isDirectory(root)) {
+            node.put("error", "目录不存在");
+            node.put("truncated", false);
+            return node;
+        }
+        List<Path> paths;
+        try (Stream<Path> stream = Files.walk(root)) {
+            paths = stream.filter(p -> !p.equals(root))
+                    .sorted(Comparator.comparing(Path::toString))
+                    .collect(Collectors.toList());
+        } catch (IOException e) {
+            node.put("error", e.getMessage());
+            node.put("truncated", false);
+            return node;
+        }
+        int cap = 150;
+        for (int i = 0; i < Math.min(paths.size(), cap); i++) {
+            Path path = paths.get(i);
+            Map<String, Object> child = new LinkedHashMap<>();
+            child.put("name", root.relativize(path).toString().replace('\\', '/'));
+            child.put("type", Files.isDirectory(path) ? "dir" : "file");
+            child.put("path", path.toString());
+            long size = 0;
+            if (Files.isRegularFile(path)) {
+                try {
+                    size = Files.size(path);
+                } catch (IOException ignored) {
+                    size = 0;
+                }
+            }
+            child.put("size", size);
+            children.add(child);
+        }
+        node.put("truncated", paths.size() > cap);
+        return node;
     }
 
     private static <T> List<T> tail(List<T> src, int n) {

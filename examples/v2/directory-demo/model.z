@@ -1,0 +1,13 @@
+// 多文件示例：领域模型单独放在 model.z
+public class ScoreBoard {
+    private int score;
+
+    public ScoreBoard(int score) {
+        this.score = score;
+    }
+
+    public int add(int delta) {
+        this.score = this.score + delta;
+        return this.score;
+    }
+}

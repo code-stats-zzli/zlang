@@ -65,6 +65,10 @@ class ZEngineTest {
             assertEquals(3, first.sourceFiles);
             assertEquals(1, first.classes);
             assertEquals(2, first.functions);
+            assertTrue(engine.loadedSourceNames().contains("model.z"));
+            assertTrue(engine.loadedSourceNames().contains("render.z"));
+            assertTrue(engine.loadedClasses().contains("Counter"));
+            assertTrue(engine.loadedFunctions().contains("render"));
             engine.runMain();
             assertEquals(List.of("11"), lines);
             assertEquals(Integer.valueOf(9), engine.invoke("render", 4));

@@ -3,6 +3,8 @@ package z.host;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -43,6 +45,40 @@ class ZHostTest {
         Map<String, Object> sql = (Map<String, Object>) snapshot.get("sqlEngine");
         assertEquals(1, sql.get("classCount"));
         assertEquals(1, sql.get("objectCount"));
+    }
+
+    @Test
+    void directoryRunAndRuntimeSnapshotExposeLiveState() throws Exception {
+        Path src = tempDir.resolve("java-src");
+        Files.createDirectories(src);
+        Files.write(src.resolve("lib.z"),
+                "public static int twice(int x) { return x * 2; }\n".getBytes(StandardCharsets.UTF_8));
+        Files.write(src.resolve("main.z"),
+                "public static void main() { print(twice(21)); }\n".getBytes(StandardCharsets.UTF_8));
+
+        ZHost host = new ZHost(tempDir.resolve("zrun-dir"));
+        Map<String, Object> result = host.executeDirectory(src);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> executed = (Map<String, Object>) result.get("result");
+        assertTrue(String.valueOf(executed.get("output")).contains("42"), String.valueOf(result));
+        host.checkpoint();
+
+        Map<String, Object> snapshot = host.runtimeSnapshot();
+        @SuppressWarnings("unchecked")
+        Map<String, Object> source = (Map<String, Object>) snapshot.get("sourceEngine");
+        assertTrue(String.valueOf(source.get("sourceFiles")).contains("main.z"), String.valueOf(source));
+        assertTrue(String.valueOf(source.get("functionNames")).contains("twice"), String.valueOf(source));
+        assertEquals("OK", source.get("lastRun"));
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> directories = (Map<String, Object>) snapshot.get("directories");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> sourceDir = (Map<String, Object>) directories.get("source");
+        assertTrue(String.valueOf(sourceDir.get("children")).contains("lib.z"), String.valueOf(sourceDir));
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> executions = (List<Map<String, Object>>) snapshot.get("executions");
+        assertTrue(executions.stream().anyMatch(e -> "source".equals(e.get("kind"))), String.valueOf(executions));
     }
 
     @Test

@@ -1,0 +1,7 @@
+// 多文件示例入口：跨文件引用 ScoreBoard 与 render
+public static void main() {
+    ScoreBoard board = new ScoreBoard(10);
+    int total = board.add(5);
+    print(total);           // 15
+    print(render(total));   // 30，稍后可通过热重载 render.z 改变输出
+}

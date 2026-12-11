@@ -1,0 +1,4 @@
+// 多文件示例：纯函数放在 render.z，宿主可直接 invoke
+public static int render(int value) {
+    return value * 2;
+}

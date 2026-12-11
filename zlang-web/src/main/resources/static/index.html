@@ -26,6 +26,7 @@
   <button class="tab active" data-tab="source">源码运行</button>
   <button class="tab" data-tab="sql">SQL 数据面板</button>
   <button class="tab" data-tab="examples">一键示例</button>
+  <button class="tab" data-tab="runtime">运行态</button>
   <button class="tab" data-tab="about">关于 Z</button>
 </nav>
 
@@ -81,6 +82,46 @@
         <pre id="demoContent" class="output">从左侧选择一个完整示例，点击「一键运行」查看效果。</pre>
         <h3>运行结果</h3>
         <pre id="demoResult" class="output">// 结果</pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- 运行态 -->
+  <section class="panel" id="panel-runtime">
+    <div class="runtime-head">
+      <div>
+        <h2>实时运行态</h2>
+        <p class="hint">每 1 秒自动刷新：已加载目录结构、运行类、对象数据、执行记录与引擎状态。</p>
+      </div>
+      <div>
+        <span class="badge" id="runtimeClock">--:--:--</span>
+        <button id="refreshRuntimeBtn" class="btn ghost">立即刷新</button>
+      </div>
+    </div>
+    <div class="runtime-grid">
+      <div class="runtime-card">
+        <div class="col-head">
+          <h2>加载目录</h2>
+          <div>
+            <select id="runtimeDirSelect" class="sel"></select>
+            <button id="loadDirBtn" class="btn primary">加载并运行</button>
+          </div>
+        </div>
+        <pre id="dirRunOut" class="mini-out">// 目录加载结果显示在这里</pre>
+        <h3>目录结构</h3>
+        <pre id="dirTree" class="tree">// 等待运行态数据…</pre>
+      </div>
+      <div class="runtime-card">
+        <div class="col-head"><h2>运行类与数据</h2><span class="badge" id="classSummary">类 0 · 对象 0</span></div>
+        <div id="runtimeClasses" class="class-list"><div class="muted">暂无运行类</div></div>
+      </div>
+      <div class="runtime-card">
+        <div class="col-head"><h2>执行与状态</h2><span class="badge" id="statusSummary">未运行</span></div>
+        <div id="runtimeMetrics" class="metric-grid"></div>
+        <h3>执行记录</h3>
+        <pre id="runtimeExecutions" class="mini-out">// 暂无执行记录</pre>
+        <h3>最近输出</h3>
+        <pre id="runtimeOutput" class="mini-out">// 暂无输出</pre>
       </div>
     </div>
   </section>

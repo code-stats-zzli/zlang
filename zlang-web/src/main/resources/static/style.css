@@ -89,3 +89,51 @@ textarea:focus { border-color: var(--accent); }
 .about .foot { color: var(--muted); font-size: 12px; border-top: 1px solid var(--border); padding-top: 14px; }
 .ok { color: var(--accent-2); }
 .err { color: var(--danger); }
+
+.runtime-head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 14px; }
+.runtime-head h2 { margin: 0 0 4px; font-size: 18px; }
+.runtime-head p { margin: 0; }
+.runtime-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 1200px) { .runtime-grid { grid-template-columns: 1fr; } }
+.runtime-card {
+  background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px;
+  min-width: 0; max-height: 78vh; overflow: auto;
+}
+.runtime-card h3 { margin: 16px 0 8px; font-size: 13px; color: var(--muted); }
+.mini-out, .tree {
+  margin: 0; padding: 10px; background: var(--panel-2); border: 1px solid var(--border);
+  border-radius: 8px; min-height: 72px; max-height: 220px; overflow: auto;
+  font-family: Consolas, "Courier New", monospace; font-size: 12px; line-height: 1.5;
+  white-space: pre-wrap; word-break: break-word;
+}
+.tree { max-height: 320px; }
+.badge {
+  display: inline-block; padding: 3px 8px; border-radius: 20px; background: var(--panel-2);
+  border: 1px solid var(--border); color: var(--muted); font-size: 11px;
+}
+.badge.on { color: var(--accent-2); border-color: var(--accent-2); }
+.badge.err { color: var(--danger); border-color: var(--danger); }
+.muted { color: var(--muted); font-size: 12px; }
+.metric-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.metric {
+  background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
+}
+.metric b { display: block; color: var(--muted); font-size: 11px; font-weight: 500; }
+.metric span { display: block; margin-top: 3px; font-size: 15px; }
+.class-list { display: flex; flex-direction: column; gap: 10px; }
+.class-card { background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
+.class-card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.class-card-head b { font-size: 14px; }
+.field-line { margin-top: 6px; color: var(--muted); font-size: 11px; line-height: 1.6; }
+.object-row { margin-top: 6px; padding: 6px; border-top: 1px dashed var(--border); font-size: 11px; }
+.chip {
+  display: inline-block; margin: 4px 6px 0 0; padding: 2px 7px; border-radius: 12px;
+  background: var(--panel); border: 1px solid var(--border); color: var(--accent-2); font-size: 11px;
+}
+.tree-row { padding-left: calc(var(--depth, 0) * 14px); line-height: 1.7; }
+.tree-dir { color: var(--accent); }
+.tree-file { color: var(--text); }
+.tree-source { color: var(--accent-2); }
+.exec-line { margin-bottom: 6px; }
+.exec-ok { color: var(--accent-2); }
+.exec-err { color: var(--danger); }

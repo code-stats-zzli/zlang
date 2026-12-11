@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.function.Consumer;
@@ -29,6 +30,7 @@ public final class ZEngine {
     private int lastClasses;
     private int lastFunctions;
     private int lastSources;
+    private List<String> loadedSourceNames = new ArrayList<>();
 
     private ZEngine(Consumer<String> output) {
         this.output = output;
@@ -45,35 +47,36 @@ public final class ZEngine {
     }
 
     public LoadResult loadSource(String source) {
-        return install(single(source));
+        return loadSource(source, "<source>.z");
     }
 
     public LoadResult loadSource(String source, String name) {
-        return install(single(source));
+        return install(single(source), Collections.singletonList(name));
     }
 
     public LoadResult loadFile(Path file) throws IOException {
-        return install(single(new String(Files.readAllBytes(file), StandardCharsets.UTF_8)));
+        String text = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
+        return install(single(text), Collections.singletonList(file.getFileName().toString()));
     }
 
     /** 按目录加载：递归收集 *.z，按路径排序后合并为单个程序。 */
     public LoadResult loadDirectory(Path dir) throws IOException {
-        List<String> sources;
+        List<Path> files;
         try (Stream<Path> stream = Files.walk(dir)) {
-            sources = stream.filter(Files::isRegularFile)
+            files = stream.filter(Files::isRegularFile)
                     .filter(p -> p.getFileName().toString().endsWith(".z"))
                     .sorted(Comparator.comparing(Path::toString))
-                    .map(p -> {
-                        try {
-                            return new String(Files.readAllBytes(p), StandardCharsets.UTF_8);
-                        } catch (IOException e) {
-                            throw new RuntimeException(e);
-                        }
-                    })
                     .collect(Collectors.toList());
         }
-        if (sources.isEmpty()) throw new IOException("目录中没有 .z 源文件: " + dir);
-        return install(sources);
+        if (files.isEmpty()) throw new IOException("目录中没有 .z 源文件: " + dir);
+
+        List<String> sources = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        for (Path file : files) {
+            sources.add(new String(Files.readAllBytes(file), StandardCharsets.UTF_8));
+            names.add(dir.relativize(file).toString().replace('\\', '/'));
+        }
+        return install(sources, names);
     }
 
     public Object runMain() {
@@ -90,7 +93,30 @@ public final class ZEngine {
     public int maxCallDepth() { return kernel.maxCallDepth(); }
     public int reloadCount() { return reloadCount; }
 
-    private LoadResult install(List<String> sources) {
+    /** 当前程序实际加载的源码文件名（目录加载时为相对路径）。 */
+    public List<String> loadedSourceNames() {
+        return new ArrayList<>(loadedSourceNames);
+    }
+
+    /** 当前程序里的类名，供宿主展示运行态。 */
+    public List<String> loadedClasses() {
+        z.lang.ast.Ast.Program p = kernel.program();
+        if (p == null) return new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        for (z.lang.ast.Ast.ClassDecl c : p.classes) names.add(c.name);
+        return names;
+    }
+
+    /** 当前程序里的顶层函数名，供宿主展示运行态。 */
+    public List<String> loadedFunctions() {
+        z.lang.ast.Ast.Program p = kernel.program();
+        if (p == null) return new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        for (z.lang.ast.Ast.MethodDecl f : p.functions) names.add(f.name);
+        return names;
+    }
+
+    private LoadResult install(List<String> sources, List<String> names) {
         boolean hadProgram = lastSources > 0;
         // 先让内核解析+校验+装配（失败则抛异常，旧版本保持不变）
         kernel.install(sources);
@@ -99,6 +125,7 @@ public final class ZEngine {
         lastSources = sources.size();
         lastClasses = p.classes.size();
         lastFunctions = p.functions.size();
+        loadedSourceNames = new ArrayList<>(names);
         return new LoadResult("source", lastSources, lastClasses, lastFunctions, reloadCount);
     }
 

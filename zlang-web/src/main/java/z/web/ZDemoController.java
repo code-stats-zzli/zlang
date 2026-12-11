@@ -39,6 +39,19 @@ public class ZDemoController {
         return call(() -> ok("result", service.runSource(str(body, "sessionId"), str(body, "source"))));
     }
 
+    /** 加载白名单示例目录并运行 main。 */
+    @PostMapping("/source/directory")
+    public Map<String, Object> runDirectory(@RequestBody Map<String, Object> body) {
+        return call(() -> ok("result", service.runDirectory(
+                str(body, "sessionId"), str(body, "dir"))));
+    }
+
+    /** 可加载的示例目录清单。 */
+    @GetMapping("/directories")
+    public Map<String, Object> directories() {
+        return call(() -> ok("directories", service.directories()));
+    }
+
     /** 加载源码并调用顶层函数。 */
     @PostMapping("/invoke")
     public Map<String, Object> invoke(@RequestBody Map<String, Object> body) {
@@ -72,7 +85,7 @@ public class ZDemoController {
 
     // ---------- 工具 ----------
 
-    private interface Action { Map<String, Object> run(); }
+    private interface Action { Map<String, Object> run() throws Exception; }
 
     private Map<String, Object> call(Action action) {
         try {

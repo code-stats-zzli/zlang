@@ -5,6 +5,7 @@ import z.host.ZHost;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -18,6 +19,13 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 @Service
 public class ZDemoService {
+    /** 只允许前端加载白名单目录，避免把任意服务器路径暴露给演示接口。 */
+    private static final Map<String, String> DEMO_DIRS = new LinkedHashMap<>();
+    static {
+        DEMO_DIRS.put("v2-directory", "examples/v2/directory-demo");
+        DEMO_DIRS.put("dynamic-render", "demos/dynamic-render");
+    }
+
     private final ConcurrentHashMap<String, ZHost> sessions = new ConcurrentHashMap<>();
 
     private ZHost host(String sessionId) {
@@ -44,6 +52,34 @@ public class ZDemoService {
         return result;
     }
 
+    /** 加载白名单示例目录并运行 main，返回真实加载的文件列表与执行结果。 */
+    public Map<String, Object> runDirectory(String sessionId, String dirId) throws Exception {
+        Path dir = demoDir(dirId);
+        ZHost h = host(sessionId);
+        Map<String, Object> loaded = h.loadDirectory(dir);
+        Map<String, Object> executed = h.run();
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("id", dirId);
+        out.put("title", dirName(dirId));
+        out.put("directory", dir.toAbsolutePath().normalize().toString());
+        out.put("loaded", loaded);
+        out.put("result", executed);
+        return out;
+    }
+
+    /** 前端下拉框可用的示例目录清单。 */
+    public List<Map<String, Object>> directories() {
+        List<Map<String, Object>> list = new ArrayList<>();
+        for (Map.Entry<String, String> e : DEMO_DIRS.entrySet()) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", e.getKey());
+            item.put("title", demoTitle(e.getKey()));
+            item.put("path", e.getValue());
+            list.add(item);
+        }
+        return list;
+    }
+
     public Map<String, Object> invoke(String sessionId, String source, String function, List<Object> args) {
         ZHost h = host(sessionId);
         if (source != null && !source.trim().isEmpty()) h.load(source);
@@ -68,6 +104,34 @@ public class ZDemoService {
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    private static Path demoDir(String id) {
+        String relative = DEMO_DIRS.get(id);
+        if (relative == null) throw new IllegalArgumentException("未知示例目录: " + id);
+        Path dir = projectRoot().resolve(relative).toAbsolutePath().normalize();
+        if (!Files.isDirectory(dir)) throw new IllegalArgumentException("示例目录不存在: " + dir);
+        return dir;
+    }
+
+    private static String demoTitle(String id) {
+        return "v2-directory".equals(id) ? "多文件目录 · Java 语法"
+                : "dynamic-render".equals(id) ? "动态渲染 · 热重载演示" : id;
+    }
+
+    private static String dirName(String id) {
+        return demoTitle(id);
+    }
+
+    /** 向上查找包含 pom.xml 与 examples 的项目根，兼容从模块目录启动。 */
+    private static Path projectRoot() {
+        Path start = Paths.get(System.getProperty("user.dir", ".")).toAbsolutePath().normalize();
+        for (Path p = start; p != null; p = p.getParent()) {
+            if (Files.isRegularFile(p.resolve("pom.xml")) && Files.isDirectory(p.resolve("examples"))) {
+                return p;
+            }
+        }
+        return start;
     }
 
     /** 运行一个完整示例：按 kind 把源码/SQL 一次性串起来执行，返回分阶段输出。 */

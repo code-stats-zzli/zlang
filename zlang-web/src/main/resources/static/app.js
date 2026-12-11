@@ -3,7 +3,14 @@
 
   var sessionId = null;
   var examples = [];
+  var runtimeTimer = null;
+  var refreshing = false;
   var $ = function (id) { return document.getElementById(id); };
+
+  var FALLBACK_DIRS = [
+    { id: 'v2-directory', title: '多文件目录 · Java 语法' },
+    { id: 'dynamic-render', title: '动态渲染 · 热重载演示' }
+  ];
 
   // 内置源码/SQL 示例（后端 /api/examples 返回时会覆盖）
   var FALLBACK_SOURCE_EXAMPLES = [
@@ -66,9 +73,13 @@
     bindButtons();
     fillSelect($('sourceExample'), FALLBACK_SOURCE_EXAMPLES, function (item) { return item.code; });
     fillSelect($('sqlExample'), FALLBACK_SQL_EXAMPLES, function (item) { return item.code; });
+    fillDirSelect(FALLBACK_DIRS);
     api('/api/session', {}, function (data) {
-      if (data.ok) { sessionId = data.sessionId; setStatus(true); }
+      if (data.ok) { sessionId = data.sessionId; setStatus(true); startRuntimePolling(); }
       else setStatus(false, data.error);
+    });
+    api('/api/directories', null, function (data) {
+      if (data.ok && data.directories && data.directories.length) fillDirSelect(data.directories);
     });
     api('/api/examples', null, function (data) {
       if (data.ok && data.examples && data.examples.length) {
@@ -98,19 +109,25 @@
   function bindButtons() {
     $('newSessionBtn').onclick = function () {
       api('/api/session', {}, function (data) {
-        if (data.ok) { sessionId = data.sessionId; setStatus(true); $('sqlOut').textContent = '// 新会话 ' + sessionId; }
+        if (data.ok) {
+          sessionId = data.sessionId; setStatus(true);
+          $('sqlOut').textContent = '// 新会话 ' + sessionId;
+          refreshStatus();
+        }
       });
     };
     $('runSourceBtn').onclick = function () {
       $('sourceOut').textContent = '执行中…';
       api('/api/source/run', { sessionId: sessionId, source: $('sourceCode').value }, function (data) {
         $('sourceOut').textContent = format(data.ok ? data.result : data);
+        refreshStatus();
       });
     };
     $('runSqlBtn').onclick = function () {
       $('sqlOut').textContent = '执行中…';
       api('/api/sql', { sessionId: sessionId, sql: $('sqlCode').value }, function (data) {
         $('sqlOut').textContent = data.ok ? formatSqlResults(data.results) : format(data);
+        refreshStatus();
       });
     };
     $('clearSourceOut').onclick = function () { $('sourceOut').textContent = ''; };
@@ -121,6 +138,17 @@
       $('demoResult').textContent = '执行中…';
       api('/api/demo', { sessionId: sessionId, id: sel.dataset.id }, function (data) {
         $('demoResult').textContent = data.ok ? formatDemo(data.result) : format(data);
+        refreshStatus();
+      });
+    };
+    $('refreshRuntimeBtn').onclick = function () { refreshStatus(); };
+    $('loadDirBtn').onclick = function () {
+      var dir = $('runtimeDirSelect').value;
+      if (!dir) { $('dirRunOut').textContent = '请先选择目录'; return; }
+      $('dirRunOut').textContent = '加载并运行中…';
+      api('/api/source/directory', { sessionId: sessionId, dir: dir }, function (data) {
+        $('dirRunOut').textContent = data.ok ? formatDirectoryResult(data.result) : format(data);
+        refreshStatus();
       });
     };
   }
@@ -141,6 +169,18 @@
       var target = sel.id === 'sourceExample' ? 'sourceCode' : 'sqlCode';
       $(target).value = code;
     });
+  }
+
+  function fillDirSelect(items) {
+    var sel = $('runtimeDirSelect');
+    var current = sel.value;
+    sel.innerHTML = '';
+    items.forEach(function (item, i) {
+      var o = document.createElement('option');
+      o.value = item.id; o.textContent = item.title;
+      sel.appendChild(o);
+    });
+    if (current) sel.value = current;
   }
 
   function renderExampleList() {
@@ -200,6 +240,148 @@
     if (Array.isArray(r.output)) return '输出: ' + r.output.join(' | ') + (r.return ? '  返回: ' + r.return : '');
     if (r.rows && r.rows.length) return r.rows.map(function (row) { return JSON.stringify(row); }).join('\n');
     return r.message || r.error || JSON.stringify(r);
+  }
+
+  function startRuntimePolling() {
+    if (runtimeTimer) clearInterval(runtimeTimer);
+    refreshStatus();
+    runtimeTimer = setInterval(refreshStatus, 1000);
+  }
+
+  function refreshStatus() {
+    if (!sessionId || refreshing) return;
+    refreshing = true;
+    api('/api/status?sessionId=' + encodeURIComponent(sessionId), null, function (data) {
+      refreshing = false;
+      if (!data.ok) { setStatus(false, data.error); return; }
+      renderRuntime(data.status || {});
+    });
+  }
+
+  function renderRuntime(status) {
+    var source = status.sourceEngine || {};
+    var sql = status.sqlEngine || {};
+    var dirs = status.directories || {};
+
+    $('runtimeClock').textContent = status.at ? formatTime(status.at) : '--:--:--';
+    $('statusDot').classList.add('on');
+    $('statusText').textContent = '会话 ' + sessionId + ' · 类 ' + (sql.classCount || 0)
+      + ' · 对象 ' + (sql.objectCount || 0) + ' · ' + (source.lastRun || '未运行');
+
+    var last = source.lastRun || '未运行';
+    $('statusSummary').textContent = last + ' · 重载 ' + (source.reloadCount || 0);
+    $('statusSummary').className = 'badge' + (last === 'ERROR' ? ' err' : (last === 'OK' ? ' on' : ''));
+    $('classSummary').textContent = '类 ' + (sql.classCount || 0) + ' · 对象 ' + (sql.objectCount || 0);
+
+    renderDirTree(dirs);
+    renderRuntimeClasses(source, sql);
+    renderRuntimeMetrics(source, sql);
+    renderExecutions(status.executions || []);
+    $('runtimeOutput').textContent = (source.output || []).length
+      ? source.output.join('\n') : '// 暂无输出';
+  }
+
+  function renderDirTree(dirs) {
+    var lines = [];
+    renderTreeRoot('源码加载', dirs.source, lines);
+    renderTreeRoot('运行目录', dirs.runtime, lines);
+    $('dirTree').textContent = lines.length ? lines.join('\n') : '// 暂无目录结构';
+  }
+
+  function renderTreeRoot(label, root, lines) {
+    if (!root) return;
+    lines.push('[' + label + '] ' + (root.name || '') + '  ' + (root.path || ''));
+    appendTreeRows(root.children || [], 1, lines);
+    if (root.error) lines.push('  ! ' + root.error);
+    if (root.truncated) lines.push('  ... 已截断，仅显示前 150 项');
+  }
+
+  function appendTreeRows(children, depth, lines) {
+    children.forEach(function (child) {
+      var tag = child.type === 'dir' ? '[D]' : (child.type === 'source' ? '[S]' : '[F]');
+      var size = child.size ? ' (' + child.size + ' B)' : '';
+      lines.push('  '.repeat(depth) + tag + ' ' + child.name + size);
+      if (child.children) appendTreeRows(child.children, depth + 1, lines);
+    });
+  }
+
+  function renderRuntimeClasses(source, sql) {
+    var html = '';
+    var sourceClasses = source.classNames || [];
+    var sourceFunctions = source.functionNames || [];
+    html += '<div class="muted">源码引擎 · 类 ' + sourceClasses.length + ' · 函数 ' + sourceFunctions.length + '</div>';
+    html += '<div>' + sourceClasses.concat(sourceFunctions).map(function (n) {
+      return '<span class="chip">' + escapeHtml(n) + '</span>';
+    }).join('') + '</div>';
+
+    var classes = sql.classes || [];
+    if (!classes.length) {
+      html += '<div class="muted" style="margin-top:14px">SQL 运行类为空，执行一次建类或源码运行后会显示在这里。</div>';
+    }
+    classes.forEach(function (c) {
+      html += '<div class="class-card">'
+        + '<div class="class-card-head"><b>' + escapeHtml(c.name) + '</b>'
+        + '<span class="badge">v' + escapeHtml(c.version) + ' · ' + escapeHtml(c.methods) + ' 方法</span></div>'
+        + '<div class="field-line">字段: ' + (c.fields || []).map(function (f) {
+            return escapeHtml(f.name) + ':' + escapeHtml(f.type);
+          }).join(', ') + '</div>'
+        + '<div class="field-line">实例: ' + escapeHtml(c.instances) + (c.truncated ? '+（已截断）' : '') + '</div>';
+      (c.objects || []).forEach(function (o) {
+        var values = o.values || {};
+        var pairs = Object.keys(values).map(function (k) {
+          return escapeHtml(k) + '=' + escapeHtml(values[k]);
+        }).join(', ');
+        html += '<div class="object-row"><b>' + escapeHtml(o.oid) + '</b> ' + pairs + '</div>';
+      });
+      html += '</div>';
+    });
+    $('runtimeClasses').innerHTML = html;
+  }
+
+  function renderRuntimeMetrics(source, sql) {
+    var metrics = [
+      ['源码引擎', source.loaded ? '已加载' : '未加载'],
+      ['源码文件', (source.sourceFiles || []).length],
+      ['类 / 函数', (source.classNames || []).length + ' / ' + (source.functionNames || []).length],
+      ['重载次数', source.reloadCount || 0],
+      ['GC 次数', source.gcCount || 0],
+      ['存活对象', source.liveObjects || 0],
+      ['上次运行', source.lastRun || '-'],
+      ['SQL 类 / 对象', (sql.classCount || 0) + ' / ' + (sql.objectCount || 0)],
+      ['WAL 序号', sql.logSeq == null ? '-' : sql.logSeq],
+      ['运行目录', sql.runtimeDir || '-']
+    ];
+    $('runtimeMetrics').innerHTML = metrics.map(function (m) {
+      return '<div class="metric"><b>' + escapeHtml(m[0]) + '</b><span>' + escapeHtml(m[1]) + '</span></div>';
+    }).join('');
+  }
+
+  function renderExecutions(items) {
+    if (!items.length) { $('runtimeExecutions').textContent = '// 暂无执行记录'; return; }
+    $('runtimeExecutions').innerHTML = items.map(function (e) {
+      var cls = e.ok ? 'exec-ok' : 'exec-err';
+      var detail = e.detail ? String(e.detail).slice(0, 300) : '';
+      return '<div class="exec-line ' + cls + '">[' + formatTime(e.at) + '] '
+        + escapeHtml(e.kind) + ' ' + (e.ok ? 'OK' : 'ERR') + '  ' + escapeHtml(e.command)
+        + (detail ? '\n    ' + escapeHtml(detail) : '') + '</div>';
+    }).join('');
+  }
+
+  function formatTime(ms) {
+    if (!ms) return '--:--:--';
+    var d = new Date(ms);
+    function two(n) { return n < 10 ? '0' + n : String(n); }
+    return two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds());
+  }
+
+  function formatDirectoryResult(result) {
+    if (!result) return '';
+    var loaded = result.loaded || {};
+    var executed = result.result || {};
+    return '目录: ' + (loaded.directory || '-') + '\n'
+      + '文件: ' + (loaded.files || []).join(', ') + '\n'
+      + '输出: ' + ((executed.output || []).join(' | ') || '(无)') + '\n'
+      + '返回: ' + (executed.return == null ? '-' : executed.return);
   }
 
   function format(x) {
