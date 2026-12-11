@@ -188,8 +188,15 @@ public class ZDemoService implements DisposableBean {
             c.put("results", h.sql(sql));
             created.add(c);
         }
-        h.log("source", "代码页加载 " + dirId + (wholeDir ? "" : "/" + file)
-                + "，注册类 " + created.size() + " 个");
+        String fileNames = files.stream().map(f -> String.valueOf(f.get("name")))
+                .collect(Collectors.joining(", "));
+        String classNames = created.stream().map(c -> String.valueOf(c.get("class")))
+                .collect(Collectors.joining(", "));
+        String summary = "目录: " + dirId + (wholeDir ? "（整个目录）" : " / " + file) + "\n"
+                + "加载文件: " + fileNames + "\n"
+                + "注册类: " + (classNames.isEmpty() ? "无（纯函数文件）" : classNames) + "\n"
+                + "[OK] " + created.size() + " 个类已注册，可在类列表查看字段/方法/实例/引用";
+        h.logSql("[代码页] 目录加载/创建类 " + dirId, true, summary);
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("dir", dirId);

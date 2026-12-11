@@ -73,11 +73,10 @@
         if (active && active.tagName === 'PRE') active.textContent = '// 视图已清空，等待下一次刷新';
       };
 
+      // SQL 执行结果只进底部「SQL执行」日志，中栏不再保留结果块
       App.$('runRuntimeSqlBtn').onclick = function () {
-        var out = App.$('runtimeSqlOut');
-        out.textContent = '执行中…';
-        App.runSql(App.$('runtimeSqlCode').value, function (data) {
-          out.textContent = data.ok ? App.formatSqlResults(data.results) : App.format(data);
+        App.runSql(App.$('runtimeSqlCode').value, function () {
+          activateLogTab('sqllogs');
           App.refreshStatus();
         });
       };
@@ -102,15 +101,14 @@
         if (cls) openClassEditor(cls);
       };
 
-      // 复制当前类 DDL 到 SQL 编辑器，并切到「SQL 执行」页签
+      // 复制当前类 DDL 到 SQL 编辑器，并切到「SQL 执行」页签与底部日志
       App.$('copyDdlBtn').onclick = function () {
         var cls = findSelectedClass();
         if (!cls) return;
         App.$('runtimeSqlCode').value = cls.ddl || '';
         activateSubTab('#sqlTabs .subtab', '.toplevel-panel[data-toptab="sql"] .subpanel', 'sqlexec');
-        App.$('runtimeSqlOut').textContent = '// 已填入 ' + cls.name
-          + ' 的 DDL，确认后点击「执行」即可在 SQL 层重放';
         activateTopTab('sql');
+        activateLogTab('sqllogs');
       };
 
       bindDock();
@@ -278,25 +276,33 @@
   function loadSelectedSource() {
     var dirId = App.$('codeDirSelect').value;
     var file = App.$('codeFileSelect').value;
-    var out = App.$('codeResult');
-    if (!dirId) { out.textContent = '请先选择目录'; return; }
-    out.textContent = '加载并通过底层创建类逻辑注册中…';
+    var btn = App.$('codeLoadBtn');
+    if (!dirId) { flashButton(btn, '请先选择目录'); return; }
+    var label = btn.textContent;
+    btn.textContent = '加载中…';
     App.api('/api/source/create-class', { sessionId: App.sessionId, dir: dirId, file: file }, function (data) {
-      if (!data.ok) { out.textContent = App.format(data); return; }
-      var r = data.result || {};
-      var created = r.created || [];
-      var lines = [
-        '目录: ' + dirId + (file ? ' / ' + file : '（整个目录）'),
-        '加载文件: ' + ((r.files || []).map(function (f) { return f.name; }).join(', ') || '-'),
-        '注册类: ' + (created.map(function (c) { return c.class; }).join(', ') || '无（纯函数文件）')
-      ];
-      created.forEach(function (c) {
-        var ok = (c.results || []).every(function (x) { return !!x.ok; });
-        lines.push('  [' + (ok ? 'OK' : 'ERR') + '] ' + c.class);
-      });
-      lines.push('可在左侧「类列表」查看字段/方法/实例/引用，DDL 可复制到 SQL 执行。');
-      out.textContent = lines.join('\n');
+      btn.textContent = label;
+      if (!data.ok) { flashButton(btn, '注册失败 · 见 SQL 日志'); return; }
+      // 结果与摘要都由后端写入 SQL 日志，这里只负责刷新并带到可查看的位置
+      activateLogTab('sqllogs');
+      activateTopTab('class');
       App.refreshStatus();
+    });
+  }
+
+  /** 按钮上的瞬时反馈，避免在页面里新增常驻日志块。 */
+  function flashButton(btn, message) {
+    var old = btn.textContent;
+    btn.textContent = message;
+    setTimeout(function () { btn.textContent = old; }, 1800);
+  }
+
+  function activateLogTab(key) {
+    document.querySelectorAll('#logTabs .logtab').forEach(function (t) {
+      t.classList.toggle('active', t.dataset.logtab === key);
+    });
+    document.querySelectorAll('#logDock .log-panel').forEach(function (p) {
+      p.classList.toggle('active', p.dataset.logtab === key);
     });
   }
 
@@ -496,7 +502,10 @@
     App.$('ddlDetail').title = '点击复制 DDL 到剪贴板';
     App.$('ddlDetail').onclick = function () {
       App.copyText(cls.ddl || '', function (ok) {
-        App.$('codeResult').textContent = ok ? 'DDL 已复制到剪贴板' : '复制失败，请手动选择文本';
+        var box = App.$('ddlDetail');
+        var ddl = cls.ddl || '';
+        box.textContent = ok ? '✓ 已复制 DDL 到剪贴板' : '复制失败，请手动选择文本';
+        setTimeout(function () { box.textContent = ddl; }, 1200);
       });
     };
   }
@@ -540,9 +549,13 @@
       return '[' + App.formatTime(l.at) + '] [' + (l.kind || 'info') + '] ' + (l.message || '');
     }), '// 暂无运行日志');
 
+    // SQL 层与目录/建类执行信息全部收敛到这里，含返回行与多行摘要
     setLog('sqlLog', (status.sqlLogs || []).map(function (l) {
-      return '[' + App.formatTime(l.at) + '] [' + (l.ok ? 'OK' : 'ERR') + '] [' + (l.status || 'SQL') + '] '
-        + (l.command || '') + (l.detail ? '  →  ' + l.detail : '') + (l.rows ? '  (' + l.rows + ' 行)' : '');
+      var head = '[' + App.formatTime(l.at) + '] [' + (l.ok ? 'OK' : 'ERR') + '] ['
+        + (l.status || 'SQL') + '] ' + (l.command || '');
+      if (l.detail) head += (l.rows ? '  (' + l.rows + ' 行)' : '') + '\n    ' + indentLines(l.detail);
+      if (l.result) head += '\n' + indentLines(l.result);
+      return head;
     }), '// 暂无 SQL 执行日志');
 
     setLog('execLog', (status.executions || []).map(function (e) {
@@ -558,6 +571,10 @@
       '目标对象: ' + (lastLoop.oid || '-') + '  间隔: 2s',
       '最近消息: ' + (lastLoop.lastMessage || '-')
     ].concat(lastLoop.error ? ['错误: ' + lastLoop.error] : []), '');
+  }
+
+  function indentLines(text) {
+    return String(text).replace(/\n/g, '\n    ');
   }
 
   function setLog(id, lines, emptyText) {

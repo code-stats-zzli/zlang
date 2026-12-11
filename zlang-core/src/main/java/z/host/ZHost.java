@@ -375,7 +375,7 @@ public final class ZHost {
                         + (detail == null ? "" : " " + detail));
     }
 
-    /** 记录一条 SQL 执行日志（成功也记录，含结果摘要），与通用运行日志分开存放。 */
+    /** 记录一条 SQL 执行日志（成功也记录，含返回行摘要），与通用运行日志分开存放。 */
     private void addSqlLog(String stmt, SqlResult r) {
         Map<String, Object> entry = new LinkedHashMap<>();
         entry.put("at", System.currentTimeMillis());
@@ -385,8 +385,37 @@ public final class ZHost {
         entry.put("detail", r.ok() ? (r.message == null ? "" : r.message) : r.error);
         int rows = r.rows == null ? 0 : r.rows.size();
         entry.put("rows", rows);
+        entry.put("result", briefRows(r.rows));
         sqlLogs.add(entry);
         while (sqlLogs.size() > RUNTIME_LOG_CAP) sqlLogs.remove(0);
+    }
+
+    /** 把返回行压成日志文本（最多 8 行），避免大结果集撑爆运行态快照。 */
+    private static String briefRows(List<Map<String, Object>> rows) {
+        if (rows == null || rows.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < rows.size() && i < 8; i++) {
+            if (i > 0) sb.append('\n');
+            sb.append(rows.get(i));
+        }
+        if (rows.size() > 8) sb.append("\n... 共 ").append(rows.size()).append(" 行");
+        return sb.toString();
+    }
+
+    /** 宿主/Web 写入一条 SQL 执行日志（如代码页目录加载/建类摘要），统一进底部 SQL 日志页签。 */
+    public void logSql(String command, boolean ok, String detail) {
+        synchronized (lock) {
+            Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put("at", System.currentTimeMillis());
+            entry.put("command", command);
+            entry.put("ok", ok);
+            entry.put("status", ok ? "OK" : "ERR");
+            entry.put("detail", detail);
+            entry.put("rows", 0);
+            entry.put("result", "");
+            sqlLogs.add(entry);
+            while (sqlLogs.size() > RUNTIME_LOG_CAP) sqlLogs.remove(0);
+        }
     }
 
     /** 宿主或 Web 层写入一条运行日志（不是源码输出）。 */

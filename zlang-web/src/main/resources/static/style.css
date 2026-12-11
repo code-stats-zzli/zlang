@@ -217,7 +217,7 @@ textarea:focus { border-color: var(--accent); }
 }
 .code-ddl { cursor: pointer; }
 .code-ddl:hover { border-color: var(--accent); }
-.code-result { flex: 0 0 auto; max-height: 120px; }
+.code-pane .muted { flex: 0 0 auto; }
 
 .tree-node { display: flex; align-items: center; gap: 6px; padding: 2px 0; border-radius: 5px; white-space: nowrap; }
 .tree-node:hover { background: rgba(91, 140, 255, .08); }
