@@ -11,14 +11,23 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.function.ToIntFunction;
 
 public final class Vm {
     private final Bytecode.ProgramCode program;
     private final Consumer<String> out;
+    /** 内置 count(ClassName) 的数据源；未注入时返回 0。 */
+    private final ToIntFunction<String> instanceCount;
 
     public Vm(Bytecode.ProgramCode program, Consumer<String> out) {
+        this(program, out, null);
+    }
+
+    public Vm(Bytecode.ProgramCode program, Consumer<String> out,
+              ToIntFunction<String> instanceCount) {
         this.program = program;
         this.out = out;
+        this.instanceCount = instanceCount;
     }
 
     public Object runMain(List<Object> args) {
@@ -173,6 +182,12 @@ public final class Vm {
                     out.accept(Values.print(pop(frame)));
                     frame.stack.add(null);
                     break;
+                case INSTANCES: {
+                    String className = (String) ins.a;
+                    int value = instanceCount == null ? 0 : instanceCount.applyAsInt(className);
+                    frame.stack.add(value);
+                    break;
+                }
                 case RETURN:
                     return frame.stack.isEmpty() ? null : pop(frame);
                 case HALT:

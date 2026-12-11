@@ -11,6 +11,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -33,8 +34,12 @@ public final class ZEngine {
     private List<String> loadedSourceNames = new ArrayList<>();
 
     private ZEngine(Consumer<String> output) {
+        this(output, null);
+    }
+
+    private ZEngine(Consumer<String> output, ToIntFunction<String> instanceCount) {
         this.output = output;
-        this.kernel = new EngineKernel(output);
+        this.kernel = new EngineKernel(output, instanceCount);
     }
 
     public static ZEngine create() {
@@ -44,6 +49,15 @@ public final class ZEngine {
     /** 宿主可接管输出，例如写入 DOM 或测试缓冲区。 */
     public static ZEngine withOutput(Consumer<String> sink) {
         return new ZEngine(sink);
+    }
+
+    /**
+     * 同时接管输出与类实例计数源。内置 count(ClassName) 会调用计数源查询数据平面中
+     * 该类的存活实例数，让源码可以据此决定是否继续 new 对象。
+     */
+    public static ZEngine withOutputAndInstanceCount(Consumer<String> sink,
+                                                     ToIntFunction<String> instanceCount) {
+        return new ZEngine(sink, instanceCount);
     }
 
     public LoadResult loadSource(String source) {

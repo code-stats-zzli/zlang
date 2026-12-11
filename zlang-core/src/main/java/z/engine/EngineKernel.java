@@ -10,6 +10,7 @@ import z.runtime.ZObject;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.ToIntFunction;
 
 /**
  * 引擎内核：基于 Z2 单一语言内核，提供源码加载、类型检查、执行与宿主调用。
@@ -19,12 +20,18 @@ import java.util.function.Consumer;
  */
 final class EngineKernel {
     private final Consumer<String> output;
+    private final ToIntFunction<String> instanceCount;
     private Ast.Program program;
     private Interpreter interpreter;
     private ObjectHeap heap;
 
     EngineKernel(Consumer<String> output) {
+        this(output, null);
+    }
+
+    EngineKernel(Consumer<String> output, ToIntFunction<String> instanceCount) {
         this.output = output;
+        this.instanceCount = instanceCount;
     }
 
     /** 原子安装：先解析+校验+构建新解释器，全部成功才替换旧版本。 */
@@ -40,7 +47,7 @@ final class EngineKernel {
         Sema.check(merged);
 
         ObjectHeap nextHeap = new ObjectHeap();
-        Interpreter next = new Interpreter(merged, output, nextHeap);
+        Interpreter next = new Interpreter(merged, output, nextHeap, instanceCount);
         // 全部成功后才原子替换
         program = merged;
         heap = nextHeap;

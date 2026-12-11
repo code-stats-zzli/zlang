@@ -141,7 +141,7 @@ public final class ZHost {
         synchronized (lock) {
             if (source == null || source.trim().isEmpty()) throw new IllegalArgumentException("源码为空");
             try {
-                ZEngine engine = ZEngine.withOutput(this::recordOutput);
+                ZEngine engine = ZEngine.withOutputAndInstanceCount(this::recordOutput, this::instanceCount);
                 LoadResult result = engine.loadSource(catalogSourcePrefix(source), "<host>");
                 zEngine = engine;
                 loadedSource = source;
@@ -291,7 +291,7 @@ public final class ZHost {
                 throw new IllegalArgumentException("源码目录不存在: " + dir);
             }
             try {
-                ZEngine engine = ZEngine.withOutput(this::recordOutput);
+                ZEngine engine = ZEngine.withOutputAndInstanceCount(this::recordOutput, this::instanceCount);
                 LoadResult result = engine.loadDirectory(dir);
                 zEngine = engine;
                 loadedSource = "目录加载: " + dir.toAbsolutePath().normalize();
@@ -325,7 +325,7 @@ public final class ZHost {
 
     private void ensureEngine() {
         if (zEngine == null) {
-            ZEngine engine = ZEngine.withOutput(this::recordOutput);
+            ZEngine engine = ZEngine.withOutputAndInstanceCount(this::recordOutput, this::instanceCount);
             LoadResult result = engine.loadSource(catalogSourcePrefix(DEFAULT_SOURCE), "<default>");
             zEngine = engine;
             loadedSource = DEFAULT_SOURCE;
@@ -555,6 +555,16 @@ public final class ZHost {
             }
         }
         return sqlEngine;
+    }
+
+    /**
+     * 供源码内置 count(ClassName) 调用：返回统一数据平面中该类的实例数。
+     * 计数源是实时查询，因此循环运行每轮都能拿到上一轮已发布的对象总量。
+     */
+    private int instanceCount(String className) {
+        synchronized (lock) {
+            return ensureSqlEngine().store().count(className);
+        }
     }
 
     // ==================== 运行态快照 ====================

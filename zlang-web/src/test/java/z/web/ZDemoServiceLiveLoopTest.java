@@ -141,6 +141,33 @@ class ZDemoServiceLiveLoopTest {
         }
     }
 
+    @SuppressWarnings("unchecked")
+    @Test
+    void liveGraphExampleCapsEachClassAtHundredViaSourceCount() throws Exception {
+        ZDemoService service = new ZDemoService();
+        String sessionId = service.newSession();
+        try {
+            // 反复运行真实 main：示例用 count(类名) 判断，数据平面每类都封顶 100。
+            for (int i = 0; i < 130; i++) {
+                service.runWorkspaceFile(sessionId, "demos/live-graph/main.z");
+            }
+            Map<String, Object> status = service.status(sessionId);
+            Map<String, Object> sql = (Map<String, Object>) status.get("sqlEngine");
+            List<Map<String, Object>> classes = (List<Map<String, Object>>) sql.get("classes");
+            for (Map<String, Object> c : classes) {
+                String name = String.valueOf(c.get("name"));
+                if ("Sensor".equals(name) || "Reading".equals(name) || "Dashboard".equals(name)) {
+                    assertEquals(100, ((Number) c.get("instances")).intValue(),
+                            name + " 应由示例代码在 100 个实例时停止创建: " + c);
+                }
+            }
+            assertEquals(300, ((Number) sql.get("objectCount")).intValue(),
+                    "三个类各封顶 100 个实例: " + sql.get("objectCount"));
+        } finally {
+            service.destroy();
+        }
+    }
+
     private Map<String, Object> waitForCycles(ZDemoService service, String sessionId, int min) throws Exception {
         long deadline = System.currentTimeMillis() + 5000;
         Map<String, Object> loop = service.liveLoopSnapshot(sessionId);

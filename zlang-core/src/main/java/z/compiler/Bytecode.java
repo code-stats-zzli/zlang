@@ -22,7 +22,8 @@ public final class Bytecode {
         BIT_AND, BIT_OR, BIT_XOR, SHL, SHR, USHR,
         JMP, JMP_IF_FALSE, JMP_IF_TRUE,
         CALL, CALL_VIRTUAL, NEW, CONVERT,
-        PRINT, POP, DUP, SWAP, NOP, RETURN, HALT
+        PRINT, POP, DUP, SWAP, NOP, RETURN, HALT,
+        INSTANCES
     }
 
     public static final class Instr implements Serializable {

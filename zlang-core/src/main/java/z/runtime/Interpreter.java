@@ -13,6 +13,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.function.ToIntFunction;
 
 public final class Interpreter {
     private final Ast.Program program;
@@ -20,6 +21,8 @@ public final class Interpreter {
     private final Map<String, Ast.MethodDecl> functions = new HashMap<>();
     private final Consumer<String> out;
     private final ObjectHeap heap;
+    /** 内置 count(ClassName) 的数据源；未注入时退回当前堆内存活对象计数。 */
+    private final ToIntFunction<String> instanceCount;
     /** 活动调用帧的局部环境，作为 GC 根集。 */
     private final Deque<Env> activeEnvs = new ArrayDeque<>();
     /** GC 根集视图：遍历所有活动帧链中的对象引用。 */
@@ -43,14 +46,21 @@ public final class Interpreter {
     };
 
     public Interpreter(Ast.Program program, Consumer<String> out) {
-        this(program, out, null);
+        this(program, out, null, null);
     }
 
     /** 注入对象堆，使解释器分配的对象纳入 GC 管理。 */
     public Interpreter(Ast.Program program, Consumer<String> out, ObjectHeap heap) {
+        this(program, out, heap, null);
+    }
+
+    /** 同时注入对象堆与类实例计数源（供内置 count(ClassName) 使用）。 */
+    public Interpreter(Ast.Program program, Consumer<String> out, ObjectHeap heap,
+                       ToIntFunction<String> instanceCount) {
         this.program = program;
         this.out = out;
         this.heap = heap;
+        this.instanceCount = instanceCount;
         if (heap != null) heap.setRootSource(rootSource);
         for (Ast.ClassDecl c : program.classes) classes.put(c.name, c);
         for (Ast.MethodDecl f : program.functions) functions.put(f.name, f);
@@ -288,6 +298,15 @@ public final class Interpreter {
     }
 
     private Object evalCall(Ast.Call call, Env env) {
+        // count(ClassName)：类名是标识符而非变量，必须在参数求值前处理。
+        if (call.callee instanceof Ast.Var
+                && "count".equals(((Ast.Var) call.callee).name)) {
+            String className = ((Ast.Var) call.args.get(0)).name;
+            int value = instanceCount != null
+                    ? instanceCount.applyAsInt(className)
+                    : countInHeap(className);
+            return value;
+        }
         List<Object> args = new ArrayList<>();
         for (Ast.Expr a : call.args) args.add(eval(a, env));
 
@@ -358,6 +377,16 @@ public final class Interpreter {
     private Object readVar(Ast.Var var, Env env) {
         if (!env.contains(var.name)) throw new IllegalStateException("未定义变量: " + var.name);
         return env.get(var.name);
+    }
+
+    /** 未注入数据平面计数源时，退回统计当前堆内的存活对象。 */
+    private int countInHeap(String className) {
+        if (heap == null) return 0;
+        int n = 0;
+        for (ZObject obj : heap.objects()) {
+            if (obj != null && className.equals(obj.className)) n++;
+        }
+        return n;
     }
 
     private static ZObject asObject(Object value) {

@@ -147,6 +147,8 @@ public static void main() {
 
 已实现：类 / 字段 / 构造器 / 方法 / 访问控制、`if/else`、`for/while/do/break/continue`、三元、复合赋值、强转、位运算、递归、方法链、短路逻辑、对象引用与 GC。
 
+**内置 `count(类名)`**：查询统一数据平面中该类的当前实例数，返回 `int`。参数是类名标识符（如 `count(Sensor)`），源码直跑与编译执行两种模式都支持。循环示例 `demos/live-graph/main.z` 就用它自行判断——每类达到 100 个实例即 `return` 不再 `new`，对象数量由示例代码掌控，而非引擎底层强制拦截。源码直跑时由 `ZHost` 注入数据平面实时计数；独立 `ZEngine` 未注入时退回统计当前堆内存活对象。
+
 ### 3.2 SQL 能做什么
 
 **类与 Schema**

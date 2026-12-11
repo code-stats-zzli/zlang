@@ -40,6 +40,8 @@
 
 SQL 现支持 `RUN CLASS [CALL m(args)]` 批量执行实例方法、`RUN SOURCE $$...$$` 直接跑一段 Z 程序，以及 `$$` 美元块原样承载 Z 源码；`RUN` 是求值命令，不写 WAL。多语句切分统一走 `z.sql.SqlStatements`，不要在各入口重复写分号切分逻辑。
 
+**内置 `count(类名)`**：语言级内置函数（非 SQL 命令），参数是类名标识符，返回数据平面中该类当前实例数。贯穿 `Sema`（识别为 int）、`Interpreter`（`ToIntFunction<String>` 数据源）、`Compiler`/`Vm`（`INSTANCES` 指令）四层；`ZHost` 用 `withOutputAndInstanceCount` 注入 `SqlEngine.store().count(name)` 的实时查询。示例 `demos/live-graph/main.z` 用 `if (count(Sensor) >= 100 ...) return;` 让源码自己封顶对象数。新增类似内置函数时：Sema 开特例、解释器在参数求值前拦截类名参数、编译器发新指令、VM 加分支，并保持源码直跑与编译执行一致。
+
 ---
 
 ## 第一部分：AI 维护项目

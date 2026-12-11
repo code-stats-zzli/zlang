@@ -228,6 +228,18 @@ public final class Sema {
     }
 
     private ZType typeCall(Ast.Call call, TypeEnv env, Ast.ClassDecl owner, boolean isStatic) {
+        if (call.callee instanceof Ast.Var
+                && "count".equals(((Ast.Var) call.callee).name)) {
+            // 内置 count(ClassName)：参数是类名标识符，返回该类当前实例数。
+            if (call.args.size() != 1 || !(call.args.get(0) instanceof Ast.Var)) {
+                throw typeError(call.token, "count 需要 1 个类名参数，如 count(Sensor)");
+            }
+            String className = ((Ast.Var) call.args.get(0)).name;
+            if (!classes.containsKey(className)) {
+                throw typeError(call.token, "count 的类名未定义: " + className);
+            }
+            return ZType.INT;
+        }
         List<ZType> argTypes = new ArrayList<>();
         for (Ast.Expr a : call.args) argTypes.add(typeOf(a, env, owner, isStatic));
 
