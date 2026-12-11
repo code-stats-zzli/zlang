@@ -108,6 +108,12 @@ public class ZDemoController {
         return call(() -> ok("status", service.status(sessionId)));
     }
 
+    /** 关系图快照：完整类 + 全部堆对象 + 引用边（不截断）。 */
+    @GetMapping("/graph")
+    public Map<String, Object> graph(@RequestParam(required = false) String sessionId) {
+        return call(() -> ok("graph", service.graph(sessionId)));
+    }
+
     // ---------- 工具 ----------
 
     private interface Action { Map<String, Object> run() throws Exception; }

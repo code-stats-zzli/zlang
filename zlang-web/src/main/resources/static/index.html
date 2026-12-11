@@ -87,7 +87,7 @@
     <div class="runtime-head">
       <div>
         <h2>实时运行态</h2>
-        <p class="hint">左：类列表 · 中：「类」含数据/字段/方法/引用四页，「SQL」含执行/代码两页 · 底：运行日志/SQL执行/执行记录/循环实例，可拖动、可切换下方/右方。</p>
+        <p class="hint">左：类列表 · 中：类（数据/字段/方法/引用）· SQL · 代码 · 关系图 · 底：运行日志/SQL执行/执行记录/循环实例，可拖动、可切换下方/右方。</p>
       </div>
       <div class="runtime-tools">
         <span class="badge" id="runtimeClock">--:--:--</span>
@@ -115,6 +115,8 @@
           <div class="toplevel-tabs" id="runtimeTopTabs">
             <button type="button" class="toplevel-tab active" data-toptab="class">类</button>
             <button type="button" class="toplevel-tab" data-toptab="sql">SQL</button>
+            <button type="button" class="toplevel-tab" data-toptab="code">代码</button>
+            <button type="button" class="toplevel-tab" data-toptab="graph">关系图</button>
           </div>
 
           <div class="toplevel-panel active" data-toptab="class">
@@ -144,12 +146,7 @@
           </div>
 
           <div class="toplevel-panel" data-toptab="sql">
-            <div class="subtabs" id="sqlTabs">
-              <button type="button" class="subtab active" data-subtab="sqlexec">SQL 执行</button>
-              <button type="button" class="subtab" data-subtab="code">代码</button>
-            </div>
-
-            <div class="subpanel active" id="centerSql" data-subtab="sqlexec">
+            <div class="subpanel active" id="centerSql">
               <div class="col-head">
                 <h2>SQL 命令（运行中可改类）</h2>
                 <div>
@@ -160,13 +157,17 @@
               <textarea id="runtimeSqlCode" class="sql-textarea" spellcheck="false"></textarea>
               <div class="muted">执行结果统一显示在底部日志的「SQL执行」页签。</div>
             </div>
+          </div>
 
-            <div class="subpanel" id="centerCode" data-subtab="code">
+          <div class="toplevel-panel" data-toptab="code">
+            <div class="subpanel active" id="centerCode">
               <div class="code-controls">
                 <select id="codeDirSelect" class="sel"></select>
                 <select id="codeFileSelect" class="sel"></select>
                 <button id="codeViewBtn" class="btn ghost mini">查看文件</button>
                 <button id="codeLoadBtn" class="btn primary mini">加载并创建类</button>
+                <span class="badge" id="codeCurrentClass">未选中类</span>
+                <button id="classDdlBtn" class="btn ghost mini" disabled>当前类 DDL / 修改</button>
               </div>
               <div class="code-split">
                 <div class="code-pane">
@@ -174,12 +175,27 @@
                   <pre id="codeFileView" class="code-file-view">// 选择目录/文件后点击「查看文件」</pre>
                 </div>
               </div>
-              <div class="code-ddl-bar">
-                <span class="badge" id="codeCurrentClass">未选中类</span>
-                <button id="classDdlBtn" class="btn ghost mini" disabled>当前类 DDL / 修改</button>
-                <span class="muted">当前类随文件切换实时更新；点击按钮在弹窗查看 DDL、复制到 SQL 或修改字段/方法。</span>
+              <div class="muted">当前类随文件切换实时更新；点「当前类 DDL / 修改」在弹窗查看/复制/修改。目录加载结果统一显示在底部「SQL执行」日志，仅按完整类加载。</div>
+            </div>
+          </div>
+
+          <div class="toplevel-panel" data-toptab="graph">
+            <div class="subpanel active" id="centerGraph">
+              <div class="graph-head">
+                <div>
+                  <b>堆关系真相图</b>
+                  <span class="muted">从入口类开始按层次指向；实线箭头为引用，虚线为实例归属，悬浮节点看详情。</span>
+                </div>
+                <div>
+                  <span class="badge" id="graphSummary">类 0 · 对象 0 · 边 0</span>
+                  <button id="graphRefreshBtn" class="btn ghost mini">重新渲染</button>
+                </div>
               </div>
-              <div class="muted">目录加载 / 建类结果统一显示在底部日志的「SQL执行」页签。仅按完整类加载，不运行入口或顶层函数。</div>
+              <div class="graph-stage" id="graphStage">
+                <svg id="graphCanvas" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMinYMin meet"></svg>
+                <div id="graphEmpty" class="muted empty">暂无运行类，先在「代码」页加载类或在 SQL 页建类。</div>
+              </div>
+              <div id="graphTip" class="graph-tip" hidden></div>
             </div>
           </div>
         </section>
@@ -239,6 +255,7 @@
 <script src="js/sql-tab.js"></script>
 <script src="js/examples-tab.js"></script>
 <script src="js/runtime-tab.js"></script>
+<script src="js/graph-tab.js"></script>
 <script src="js/about-tab.js"></script>
 <script src="app.js"></script>
 </body>

@@ -236,6 +236,11 @@ public class ZDemoService implements DisposableBean {
         return snapshot;
     }
 
+    /** 「关系图」页：完整类 + 全部堆对象 + 引用边，不截断。 */
+    public Map<String, Object> graph(String sessionId) {
+        return host(sessionId).graphSnapshot();
+    }
+
     // ==================== 循环运行实例 ====================
 
     /** 默认演示：每 2 秒 CALL 一次，100 次后方法内部归零。 */

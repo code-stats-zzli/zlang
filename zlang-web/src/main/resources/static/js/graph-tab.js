@@ -1,0 +1,253 @@
+(function () {
+  'use strict';
+  var App = window.ZApp;
+  var NS = 'http://www.w3.org/2000/svg';
+  var graphData = null;
+  var loading = false;
+
+  App.register('graph', {
+    init: function () {
+      var btn = App.$('graphRefreshBtn');
+      if (btn) btn.onclick = function () { loadGraph(); };
+      // 状态轮询时自动重取；主动点「重新渲染」会立即重新拉取并重画。
+      App.on('status', function () { loadGraph(); });
+      App.on('session', function () { loadGraph(); });
+      App.on('tab', function (name) { if (name === 'runtime') loadGraph(); });
+    }
+  });
+
+  function loadGraph() {
+    if (!App.sessionId || loading) return;
+    loading = true;
+    var canvas = App.$('graphCanvas');
+    if (canvas) canvas.classList.add('rendering');
+    App.api('/api/graph?sessionId=' + encodeURIComponent(App.sessionId), null, function (data) {
+      loading = false;
+      if (canvas) canvas.classList.remove('rendering');
+      if (!data.ok) {
+        setEmpty('关系图加载失败：' + (data.error || '未知错误'));
+        return;
+      }
+      graphData = data.graph || { nodes: [], edges: [] };
+      render();
+    });
+  }
+
+  function setEmpty(text) {
+    var canvas = App.$('graphCanvas');
+    var empty = App.$('graphEmpty');
+    var summary = App.$('graphSummary');
+    if (canvas) canvas.innerHTML = '';
+    if (summary) summary.textContent = '类 0 · 对象 0 · 边 0';
+    if (empty) { empty.hidden = false; empty.textContent = text; }
+  }
+
+  function svg(tag, attrs) {
+    var node = document.createElementNS(NS, tag);
+    Object.keys(attrs || {}).forEach(function (k) { node.setAttribute(k, attrs[k]); });
+    return node;
+  }
+
+  function render() {
+    var canvas = App.$('graphCanvas');
+    var empty = App.$('graphEmpty');
+    if (!canvas) return;
+    var nodes = graphData.nodes || [];
+    var edges = graphData.edges || [];
+    var classes = nodes.filter(function (n) { return n.kind === 'class'; });
+    var objects = nodes.filter(function (n) { return n.kind === 'object'; });
+    var byId = {};
+    nodes.forEach(function (n) { byId[n.id] = n; });
+    if (!classes.length && !objects.length) {
+      setEmpty('暂无运行类，先在「代码」页加载类或在 SQL 页建类。');
+      return;
+    }
+    if (empty) empty.hidden = true;
+
+    var typeEdges = edges.filter(function (e) {
+      return e.kind === 'type' && byId[e.from] && byId[e.to];
+    });
+    var incoming = {};
+    typeEdges.forEach(function (e) { incoming[e.to] = (incoming[e.to] || 0) + 1; });
+
+    // 从没有入边的类（入口类）开始按层次展开；纯环图取第一个类作入口。
+    var roots = classes.filter(function (c) { return !incoming[c.id]; });
+    if (!roots.length && classes.length) roots = [classes[0]];
+    var depth = {};
+    classes.forEach(function (c) { depth[c.id] = 0; });
+    var queue = roots.map(function (c) { return c.id; });
+    var visited = {};
+    while (queue.length) {
+      var id = queue.shift();
+      if (visited[id]) continue;
+      visited[id] = true;
+      typeEdges.forEach(function (e) {
+        if (e.from !== id) return;
+        depth[e.to] = Math.max(depth[e.to] || 0, (depth[id] || 0) + 1);
+        queue.push(e.to);
+      });
+    }
+
+    var groups = {};
+    classes.forEach(function (c) {
+      var d = Math.min(depth[c.id] || 0, Math.max(0, classes.length - 1));
+      (groups[d] = groups[d] || []).push(c);
+    });
+    var levels = Object.keys(groups).map(Number).sort(function (a, b) { return a - b; });
+    var maxLevel = levels.length ? levels[levels.length - 1] : 0;
+    var COL = 196, ROW = 70, NODE_W = 154, NODE_H = 48;
+    var pos = {};
+    var classBottom = 34;
+    levels.forEach(function (d) {
+      groups[d].forEach(function (c, i) {
+        var x = 30 + d * COL;
+        var y = 34 + i * ROW;
+        pos[c.id] = { x: x, y: y, w: NODE_W, h: NODE_H,
+          cx: x + NODE_W / 2, cy: y + NODE_H / 2, bottom: y + NODE_H };
+        classBottom = Math.max(classBottom, y + NODE_H);
+      });
+    });
+
+    var OBJ_W = 126, OBJ_H = 36, OBJ_GAP = 18;
+    var stageWidth = Math.max(680, (maxLevel + 1) * COL + 80);
+    var perRow = Math.max(1, Math.floor((stageWidth - 60) / (OBJ_W + OBJ_GAP)));
+    objects.forEach(function (o, i) {
+      var col = i % perRow;
+      var row = Math.floor(i / perRow);
+      var x = 30 + col * (OBJ_W + OBJ_GAP);
+      var y = classBottom + 86 + row * (OBJ_H + 14);
+      pos[o.id] = { x: x, y: y, w: OBJ_W, h: OBJ_H,
+        cx: x + OBJ_W / 2, cy: y + OBJ_H / 2, bottom: y + OBJ_H };
+    });
+    var objectRows = Math.ceil(objects.length / perRow);
+    var width = Math.max(stageWidth, perRow * (OBJ_W + OBJ_GAP) + 60);
+    var height = Math.max(300, classBottom + 110 + objectRows * (OBJ_H + 14) + 30);
+    canvas.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
+    canvas.setAttribute('width', width);
+    canvas.setAttribute('height', height);
+    canvas.innerHTML = '';
+
+    var defs = svg('defs');
+    var marker = svg('marker', { id: 'graphArrow', viewBox: '0 0 10 10',
+      refX: '9', refY: '5', markerWidth: '6', markerHeight: '6', orient: 'auto-start-reverse' });
+    marker.appendChild(svg('path', { d: 'M 0 0 L 10 5 L 0 10 z', fill: '#94a3b8' }));
+    defs.appendChild(marker);
+    canvas.appendChild(defs);
+
+    // 边先画，节点后画，避免遮挡。
+    edges.forEach(function (e) {
+      var a = pos[e.from], b = pos[e.to];
+      if (!a || !b) return;
+      var cls = 'graph-edge ' + (e.kind || 'type');
+      var d;
+      if (e.kind === 'own') {
+        d = 'M' + a.cx + ',' + a.bottom + ' C' + a.cx + ',' + (a.bottom + 30)
+          + ' ' + b.cx + ',' + (b.y - 30) + ' ' + b.cx + ',' + b.y;
+      } else {
+        var sx = a.x + a.w, sy = a.cy, tx = b.x, ty = b.cy;
+        if (tx > sx + 24) {
+          d = 'M' + sx + ',' + sy + ' C' + (sx + 46) + ',' + sy + ' ' + (tx - 46) + ',' + ty + ' ' + tx + ',' + ty;
+        } else {
+          var bend = Math.max(a.bottom, b.bottom) + 24;
+          d = 'M' + sx + ',' + sy + ' C' + (sx + 60) + ',' + sy + ' ' + (tx - 60) + ',' + bend + ' ' + tx + ',' + ty;
+        }
+      }
+      canvas.appendChild(svg('path', { d: d, class: cls,
+        'marker-end': e.kind === 'own' ? '' : 'url(#graphArrow)' }));
+      if (e.label && e.kind !== 'own') {
+        var label = svg('text', { x: (a.cx + b.cx) / 2, y: (a.cy + b.cy) / 2 - 5,
+          class: 'graph-edge-label', 'text-anchor': 'middle' });
+        label.textContent = e.label;
+        canvas.appendChild(label);
+      }
+    });
+
+    var rootIds = {};
+    roots.forEach(function (c) { rootIds[c.id] = true; });
+    classes.forEach(function (c) {
+      var p = pos[c.id];
+      var g = svg('g', { class: 'graph-node graph-node-class' + (rootIds[c.id] ? ' root' : ''),
+        'data-id': c.id, 'data-kind': 'class' });
+      g.appendChild(svg('rect', { x: p.x, y: p.y, width: p.w, height: p.h, rx: 8, ry: 8 }));
+      var title = svg('text', { x: p.x + 10, y: p.y + 19 });
+      title.textContent = (rootIds[c.id] ? '★ ' : '') + c.label;
+      g.appendChild(title);
+      var sub = svg('text', { x: p.x + 10, y: p.y + 37, class: 'node-sub' });
+      sub.textContent = (c.fields || []).length + '字段 / ' + (c.methods || []).length
+        + '方法 / ' + (c.instances || 0) + '实例';
+      g.appendChild(sub);
+      bindTip(g, c);
+      canvas.appendChild(g);
+    });
+    objects.forEach(function (o) {
+      var p = pos[o.id];
+      var g = svg('g', { class: 'graph-node graph-node-object', 'data-id': o.id, 'data-kind': 'object' });
+      g.appendChild(svg('rect', { x: p.x, y: p.y, width: p.w, height: p.h, rx: 7, ry: 7 }));
+      var title = svg('text', { x: p.x + 8, y: p.y + 16 });
+      title.textContent = o.label + ' · ' + o.className;
+      g.appendChild(title);
+      var vals = o.values || {};
+      var brief = Object.keys(vals).slice(0, 2).map(function (k) { return k + '=' + vals[k]; }).join(' ');
+      var sub = svg('text', { x: p.x + 8, y: p.y + 30, class: 'node-sub' });
+      sub.textContent = brief || '无字段';
+      g.appendChild(sub);
+      bindTip(g, o);
+      canvas.appendChild(g);
+    });
+
+    var summary = App.$('graphSummary');
+    if (summary) summary.textContent = '类 ' + classes.length + ' · 对象 ' + objects.length
+      + ' · 边 ' + edges.length + ' · 已渲染 ' + App.formatTime(Date.now());
+  }
+
+  function bindTip(node, data) {
+    node.addEventListener('mouseenter', function (e) { showTip(data, e); });
+    node.addEventListener('mousemove', moveTip);
+    node.addEventListener('mouseleave', hideTip);
+  }
+
+  function showTip(data, e) {
+    var tip = App.$('graphTip');
+    if (!tip) return;
+    var html = '';
+    if (data.kind === 'class') {
+      html += '<b>class ' + App.escapeHtml(data.name) + '</b> v' + App.escapeHtml(String(data.version || 1)) + '<br>';
+      html += '<div class="tip-row">字段 ' + (data.fields || []).length
+        + ' · 方法 ' + (data.methods || []).length + ' · 堆实例 ' + (data.instances || 0) + '</div>';
+      html += '<div>字段：' + ((data.fields || []).map(App.escapeHtml).join('，') || '无') + '</div>';
+      html += '<div>方法：' + ((data.methods || []).map(App.escapeHtml).join('，') || '无') + '</div>';
+      html += '<pre>' + App.escapeHtml(String(data.ddl || '').slice(0, 800)) + '</pre>';
+    } else {
+      html += '<b>' + App.escapeHtml(data.label) + ' · ' + App.escapeHtml(data.className) + '</b><br>';
+      var vals = data.values || {};
+      html += '<div>字段：</div><pre>' + App.escapeHtml(Object.keys(vals)
+        .map(function (k) { return k + ' = ' + vals[k]; }).join('\n') || '无') + '</pre>';
+      var refs = (graphData.edges || []).filter(function (x) {
+        return x.kind === 'heap' && (x.from === data.id || x.to === data.id);
+      });
+      html += '<div>引用边：' + App.escapeHtml(refs.map(function (x) {
+        return (x.from === data.id ? '→ ' + x.to + ' (' + x.label + ')' : '← ' + x.from + ' (' + x.label + ')');
+      }).join('，') || '无') + '</div>';
+    }
+    tip.innerHTML = html;
+    tip.hidden = false;
+    moveTip(e);
+  }
+
+  function moveTip(e) {
+    var tip = App.$('graphTip');
+    if (!tip || tip.hidden) return;
+    var left = (e.clientX || 0) + 16;
+    var top = (e.clientY || 0) + 16;
+    var rect = tip.getBoundingClientRect();
+    if (left + rect.width > window.innerWidth - 8) left = Math.max(8, window.innerWidth - rect.width - 8);
+    if (top + rect.height > window.innerHeight - 8) top = Math.max(8, window.innerHeight - rect.height - 8);
+    tip.style.left = left + 'px';
+    tip.style.top = top + 'px';
+  }
+
+  function hideTip() {
+    var tip = App.$('graphTip');
+    if (tip) tip.hidden = true;
+  }
+})();

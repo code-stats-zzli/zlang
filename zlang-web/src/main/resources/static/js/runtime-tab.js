@@ -54,10 +54,9 @@
       App.fillSelect(App.$('runtimeSqlExample'), RUNTIME_SQL_EXAMPLES,
         function (item) { return item.code; }, 'runtimeSqlCode');
 
-      // 中栏顶层：类 / SQL；类下四页，SQL 下两页（SQL 执行 / 代码）
+      // 中栏顶层：类 / SQL / 代码 / 关系图；仅「类」下有四个子页
       bindToplevelTabs();
       bindSubTabs('#classTabs .subtab', '.toplevel-panel[data-toptab="class"] .subpanel');
-      bindSubTabs('#sqlTabs .subtab', '.toplevel-panel[data-toptab="sql"] .subpanel');
       // 底部日志：运行日志 / SQL执行 / 执行记录 / 循环实例
       bindTabs('#logTabs .logtab', '#logDock .log-panel', 'logtab');
 
@@ -703,7 +702,6 @@
   /** 弹窗内把 DDL 填入 SQL 编辑器并切到 SQL 执行页，执行信息仍只进底部日志。 */
   function copyDdlToSql(ddl) {
     App.$('runtimeSqlCode').value = ddl || '';
-    activateSubTab('#sqlTabs .subtab', '.toplevel-panel[data-toptab="sql"] .subpanel', 'sqlexec');
     activateTopTab('sql');
     activateLogTab('sqllogs');
     modalClassName = null;

@@ -4,6 +4,8 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -70,6 +72,41 @@ class ZDemoServiceSourceBrowserTest {
             assertTrue(logs.stream().anyMatch(l -> !Boolean.TRUE.equals(l.get("ok"))
                     && String.valueOf(l.get("command")).contains("[代码页] 完整类加载")),
                     String.valueOf(logs));
+        } finally {
+            service.destroy();
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void graphSnapshotContainsAllClassesAndHeapObjects() {
+        ZDemoService service = new ZDemoService();
+        String session = service.newSession();
+        try {
+            service.sql(session, "CREATE OR REPLACE CLASS Node (id int DEFAULT 0);"
+                    + "CREATE OR REPLACE CLASS Edge (toNode Node, weight int DEFAULT 1);"
+                    + "INSERT INTO Node (id) VALUES (1);"
+                    + "INSERT INTO Node (id) VALUES (2);"
+                    + "INSERT INTO Edge (toNode, weight) VALUES (@1, 7);");
+            Map<String, Object> graph = service.graph(session);
+            assertEquals(2, graph.get("classCount"));
+            assertEquals(3, graph.get("objectCount"), "必须返回全部堆对象，不做快照截断");
+            List<Map<String, Object>> nodes = (List<Map<String, Object>>) graph.get("nodes");
+            List<Map<String, Object>> edges = (List<Map<String, Object>>) graph.get("edges");
+            assertEquals(5, nodes.size());
+            assertEquals(2, nodes.stream().filter(n -> "class".equals(n.get("kind"))).count());
+            assertEquals(3, nodes.stream().filter(n -> "object".equals(n.get("kind"))).count());
+            assertTrue(edges.stream().anyMatch(e -> "type".equals(e.get("kind"))
+                    && "class:Edge".equals(e.get("from")) && "class:Node".equals(e.get("to"))),
+                    String.valueOf(edges));
+            Map<String, Object> edgeObj = nodes.stream()
+                    .filter(n -> "Edge".equals(n.get("className"))).findFirst().orElseThrow();
+            Set<String> nodeIds = nodes.stream()
+                    .filter(n -> "Node".equals(n.get("className")))
+                    .map(n -> "oid:" + n.get("oid")).collect(Collectors.toSet());
+            assertTrue(edges.stream().anyMatch(e -> "heap".equals(e.get("kind"))
+                    && ("oid:" + edgeObj.get("oid")).equals(e.get("from"))
+                    && nodeIds.contains(String.valueOf(e.get("to")))), String.valueOf(edges));
         } finally {
             service.destroy();
         }

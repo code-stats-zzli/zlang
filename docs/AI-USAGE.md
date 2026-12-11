@@ -30,7 +30,9 @@
 
 **示例语法约定**：对外“源码运行”示例（Launcher 默认源码、`ZHost.examples()`、Web 前端示例、`examples/v2/*.z`、`demos/dynamic-render/*.z`、`examples/sql/*.sql`、AI 生成的 Z 代码）统一使用类 Java 语法；`fn/var/->` v1 语法仅用于 `examples/*.z` 的历史 golden 回归，后续废弃，不再作为新示例或演示入口。
 
-**Web 代码页约定**：`POST /api/source/create-class` 只按完整类定义加载——从选中文件抽取 `class` 块，逐个走 `CREATE OR REPLACE CLASS ... FROM SOURCE` 注册；不补 `main`、不运行入口、不调用顶层函数。当前类 DDL 不在中栏占独立面板，由「当前类 DDL / 修改」按钮打开弹窗查看/复制/修改，并随文件切换实时更新。
+**Web 运行态约定**：中栏顶层页签固定为 `类 / SQL / 代码 / 关系图`；SQL 只有执行区，代码独立成页。代码页的目录/文件选择、查看、类加载与「当前类 DDL / 修改」按钮在同一控制行；DDL 只在弹窗查看/复制/修改，并随文件切换实时更新。`POST /api/source/create-class` 只按完整类定义加载——从选中文件抽取 `class` 块，逐个走 `CREATE OR REPLACE CLASS ... FROM SOURCE` 注册；不补 `main`、不运行入口、不调用顶层函数。
+
+**Web 关系图约定**：`GET /api/graph?sessionId=` 返回 `nodes`（`kind=class|object`）+ `edges`（`kind=type|own|heap`），实例不做截断。`js/graph-tab.js` 从无入边类作入口按层次布局，实线箭头表示引用、虚线表示实例归属；悬浮节点显示类/对象详情；点「重新渲染」重新拉取并整图重画，禁止只靠局部 DOM 拼贴。
 
 **Web 前端约定**：`static/js/common.js` 只放会话、API、弹窗、格式化与轮询；每个页签一个 `*-tab.js`，通过 `ZApp.register(name, module)` 注册并在 `app.js` 统一初始化；新增页签不要继续把逻辑堆进 `app.js`。运行态页面以 `/api/status` 为唯一状态源，循环实例通过 `/api/live/start` 与 `/api/live/stop` 控制，运行期间的所有改类都走 `/api/sql`。
 

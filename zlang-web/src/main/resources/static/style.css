@@ -202,7 +202,7 @@ textarea:focus { border-color: var(--accent); }
 }
 
 /* 代码页：目录/单文件选择 + 源码查看 + 当前类 DDL 弹窗入口 */
-.code-controls { display: flex; flex-wrap: wrap; gap: 6px; flex: 0 0 auto; }
+.code-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 0 0 auto; }
 .code-controls .sel { margin-right: 0; }
 .code-split { display: flex; flex: 1 1 auto; min-height: 0; }
 .code-pane { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; gap: 6px; }
@@ -215,9 +215,37 @@ textarea:focus { border-color: var(--accent); }
   flex: 1 1 auto; min-height: 120px; max-height: 420px; overflow: auto;
 }
 .code-pane .muted { flex: 0 0 auto; }
-.code-ddl-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 0 0 auto; }
-.code-ddl-bar .badge { flex: 0 0 auto; }
-.code-ddl-bar .muted { flex: 1 1 240px; }
+
+/* 关系图：类 + 全量堆对象 + 引用边 */
+.graph-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; flex: 0 0 auto; }
+.graph-head > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.graph-stage {
+  position: relative; flex: 1 1 auto; min-height: 260px; overflow: auto;
+  background: #0b1020; border: 1px solid var(--border); border-radius: 8px; padding: 8px;
+}
+#graphCanvas { display: block; width: 100%; height: 100%; min-width: 640px; min-height: 260px; }
+#graphCanvas.rendering { opacity: .45; transition: opacity .18s ease; }
+.graph-node { cursor: pointer; }
+.graph-node rect { stroke-width: 1.5; }
+.graph-node-class rect { fill: #172346; stroke: #5b8cff; }
+.graph-node-class.root rect { stroke: #ffb454; stroke-width: 2.5; }
+.graph-node-object rect { fill: #14231f; stroke: #3fb98b; }
+.graph-node text { font-family: Consolas, "Courier New", monospace; font-size: 11px; fill: var(--text); pointer-events: none; }
+.graph-node .node-sub { fill: var(--muted); font-size: 9px; }
+.graph-edge { fill: none; stroke: #64748b; stroke-width: 1.4; }
+.graph-edge.type { stroke: #5b8cff; }
+.graph-edge.heap { stroke: #e879a6; }
+.graph-edge.own { stroke: #3fb98b; stroke-dasharray: 4 3; opacity: .65; }
+.graph-edge-label { font-size: 9px; fill: var(--muted); pointer-events: none; }
+.graph-tip {
+  position: fixed; z-index: 50; max-width: 360px; max-height: 320px; overflow: auto;
+  background: #111a33; color: var(--text); border: 1px solid var(--accent);
+  border-radius: 8px; padding: 10px 12px; font-size: 11px; line-height: 1.6;
+  box-shadow: 0 10px 30px rgba(0,0,0,.4); pointer-events: none;
+}
+.graph-tip b { color: var(--accent-2); }
+.graph-tip .tip-row { color: var(--muted); }
+.graph-tip pre { margin: 4px 0 0; white-space: pre-wrap; word-break: break-word; font-family: Consolas, "Courier New", monospace; font-size: 10px; }
 
 .tree-node { display: flex; align-items: center; gap: 6px; padding: 2px 0; border-radius: 5px; white-space: nowrap; }
 .tree-node:hover { background: rgba(91, 140, 255, .08); }

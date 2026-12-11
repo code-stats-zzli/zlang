@@ -502,6 +502,109 @@ public final class ZHost {
         }
     }
 
+    /**
+     * 完整堆关系图快照：类节点 + 全部对象节点 + 类型引用边 + 实例归属边 + 对象引用边。
+     * 与 runtimeSnapshot 不同，这里不对实例/日志做截断，供「关系图」一次性渲染真相图。
+     */
+    public Map<String, Object> graphSnapshot() {
+        synchronized (lock) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            List<Map<String, Object>> nodes = new ArrayList<>();
+            List<Map<String, Object>> edges = new ArrayList<>();
+            if (sqlEngine == null) {
+                m.put("at", System.currentTimeMillis());
+                m.put("nodes", nodes);
+                m.put("edges", edges);
+                m.put("classCount", 0);
+                m.put("objectCount", 0);
+                return m;
+            }
+            Catalog catalog = sqlEngine.catalog();
+            ObjectStore store = sqlEngine.store();
+
+            for (String name : catalog.names()) {
+                ClassDef def = catalog.get(name);
+                List<String> fields = new ArrayList<>();
+                for (ClassDef.FieldDef f : def.fields) fields.add(f.name + " : " + displayType(f.type));
+                List<String> methods = new ArrayList<>();
+                for (ClassDef.MethodDef d : def.methods) methods.add(d.name + d.descriptor);
+
+                Map<String, Object> n = new LinkedHashMap<>();
+                n.put("id", "class:" + name);
+                n.put("kind", "class");
+                n.put("label", name);
+                n.put("name", name);
+                n.put("version", def.version);
+                n.put("fields", fields);
+                n.put("methods", methods);
+                n.put("instances", store.ofClass(name).size());
+                n.put("ddl", SchemaSource.renderClassDdl(def));
+                nodes.add(n);
+
+                for (ClassDef.FieldDef f : def.fields) {
+                    if (f.type.isReference() && f.type.className != null) {
+                        Map<String, Object> e = new LinkedHashMap<>();
+                        e.put("id", "type:" + name + ":" + f.name);
+                        e.put("kind", "type");
+                        e.put("from", "class:" + name);
+                        e.put("to", "class:" + f.type.className);
+                        e.put("label", f.name);
+                        edges.add(e);
+                    }
+                }
+            }
+
+            int objectCount = 0;
+            for (String name : catalog.names()) {
+                for (ZObject obj : store.ofClass(name)) {
+                    objectCount++;
+                    String oid = "@" + obj.oid;
+                    Map<String, String> values = new LinkedHashMap<>();
+                    for (Map.Entry<String, Object> entry : obj.fields.entrySet()) {
+                        Object value = entry.getValue();
+                        if (value instanceof ZObject) {
+                            ZObject ref = (ZObject) value;
+                            values.put(entry.getKey(), "@" + ref.oid);
+                            Map<String, Object> e = new LinkedHashMap<>();
+                            e.put("id", "ref:" + oid + ":" + entry.getKey());
+                            e.put("kind", "heap");
+                            e.put("from", "oid:" + oid);
+                            e.put("to", "oid:@" + ref.oid);
+                            e.put("label", entry.getKey());
+                            e.put("targetClass", ref.className);
+                            edges.add(e);
+                        } else {
+                            values.put(entry.getKey(), Values.print(value));
+                        }
+                    }
+                    Map<String, Object> on = new LinkedHashMap<>();
+                    on.put("id", "oid:" + oid);
+                    on.put("kind", "object");
+                    on.put("label", oid);
+                    on.put("oid", oid);
+                    on.put("className", name);
+                    on.put("values", values);
+                    nodes.add(on);
+
+                    Map<String, Object> own = new LinkedHashMap<>();
+                    own.put("id", "own:" + oid);
+                    own.put("kind", "own");
+                    own.put("from", "class:" + name);
+                    own.put("to", "oid:" + oid);
+                    own.put("label", "实例");
+                    edges.add(own);
+                }
+            }
+
+            m.put("at", System.currentTimeMillis());
+            m.put("nodes", nodes);
+            m.put("edges", edges);
+            m.put("classCount", catalog.size());
+            m.put("objectCount", objectCount);
+            return m;
+        }
+    }
+
     private Map<String, Object> sourceEngineStatus() {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("loaded", zEngine != null);
