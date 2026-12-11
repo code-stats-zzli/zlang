@@ -13,19 +13,30 @@
 
 ## 项目一句话
 
-Z2 = Java 风格静态类型语言内核（八大数据类型 + 编译执行 + 源码直跑） + SQL 实时数据平面（类/对象 CRUD + 持久化运行目录）。
+Z2 = Java 风格静态类型语言内核（八大数据类型 + 编译执行 + 源码直跑） + 统一数据引擎 z.db（SQL 实时数据平面 + 关系表，均可持久化）。Spring Boot 父子多模块：`zlang-core` 内核 + `zlang-web` HTML/JS 演示。
+
+## 模块结构（Spring Boot 父子项目）
+
+```text
+pom.xml          父聚合：Spring Boot 2.7.18 依赖管理，modules = zlang-core, zlang-web
+zlang-core/      语言内核 + 统一数据引擎；jar = zlang-core/target/z.jar（java -jar 入口 z.Launcher）
+zlang-web/       Spring Boot REST API + static/index.html|app.js|style.css 演示界面
+examples/ tests/ demos/  测试资源留在仓库根，core 的 surefire workingDirectory 指向根
+```
 
 ## 不可违反的边界
 
 ```text
-lang      不得依赖 runtime / compiler / engine / sql / store
+lang      不得依赖 runtime / compiler / engine / db
 bytecode  不得依赖任何业务包
-runtime   不得依赖 compiler / engine / sql / console / store
-compiler  不得依赖 runtime / engine / sql / console / store
-sql       不得依赖 compiler / console / bootstrap
-store     不得依赖 sql / console / bootstrap
-shared    不得依赖任何业务包
-bootstrap / host 是允许组合多个下层模块的目录
+runtime   不得依赖 compiler / engine / db
+compiler  不得依赖 runtime / engine / db
+db.data.sql    不得依赖 compiler / db.engine / host / web
+db.data.store  不得依赖 db.data.sql / db.engine / host / web
+db.data.engine 是数据面板编排层，可依赖 lang / runtime / db.data.*
+host       只做宿主编排（源码引擎 + 数据面板），不写语言/SQL/存储规则
+web        只做 HTTP 边界，调用 host / db 门面，不写业务逻辑；不得被 core 依赖
+shared     不得依赖任何业务包
 ```
 
 ## 工作方式
@@ -37,7 +48,7 @@ bootstrap / host 是允许组合多个下层模块的目录
 - 禁止为了让测试通过而改 golden 期望值。
 - 禁止失败命令写入 `commands.log`。
 - 禁止绕过 TypeChecker 生成或执行 Z 方法体。
-- 禁止删除旧入口：`z.compiler.Main`、`z.runtime.Main`、`z.engine.Main`、`z.Launcher`。
+- 禁止删除旧入口：`z.compiler.Main`、`z.runtime.Main`、`z.engine.Main`、`z.Launcher`、`z.sql.Main`（薄适配，转发到 `z.db.data.sql.ZsqlMain`）。
 - 新功能必须补同目录单元测试；涉及语言/字节码必须补双模式一致性测试。
 
 ## 每次改动后必须验证
