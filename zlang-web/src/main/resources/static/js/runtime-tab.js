@@ -68,7 +68,7 @@
       // 中栏顶层：类 / SQL / 代码 / 关系图；仅「类」下有四个子页
       bindToplevelTabs();
       bindSubTabs('#classTabs .subtab', '.toplevel-panel[data-toptab="class"] .subpanel');
-      // 底部日志：运行日志（含执行记录）/ SQL执行 / 查询结果 / 循环实例
+      // 底部：运行日志（含执行记录/循环实例）/ SQL执行 / 查询结果 / 类列表
       bindTabs('#logTabs .logtab', '#logDock .log-panel', 'logtab');
 
       App.on('status', renderStatus);
@@ -83,6 +83,7 @@
         logCleared = true;
         var active = document.querySelector('#logDock .log-panel.active');
         if (!active) return;
+        if (active.id === 'classListPanel') return; // 类列表是实时数据，不参与日志清空
         if (active.tagName === 'PRE') active.textContent = '// 视图已清空，等待下一次刷新';
         else active.innerHTML = '<div class="muted empty">查询结果已清空</div>';
       };
@@ -282,6 +283,8 @@
         return;
       }
       workspaceTree = data.workspace;
+      var badge = App.$('workspaceBadge');
+      if (badge) badge.textContent = (workspaceTree.files || []).length + ' 个 .z';
       renderWorkspaceTree();
     });
   }
@@ -319,13 +322,14 @@
     text.className = 'tree-label kind-' + (target.isFile ? 'source' : 'dir');
     text.textContent = label;
     text.title = target.path || '项目根';
-    text.onclick = function () { pickCodeTarget(target); };
+    text.onclick = function () { pickCodeTarget(target, true); };
     row.appendChild(text);
     host.appendChild(row);
   }
 
-  function pickCodeTarget(target) {
+  function pickCodeTarget(target, fromClick) {
     codeTarget = target;
+    if (fromClick) activateTopTab('code'); // 树在左侧，点选后切到代码页展示内容
     showCodeTarget();
     highlightCodeTree();
   }
@@ -546,6 +550,7 @@
       e.stopPropagation();
       if (node.selectClass) {
         selectedClass = node.selectClass;
+        activateTopTab('class');
         renderClassTree();
         renderClassPanels(findSelectedClass());
       } else if (!node.leaf) {
@@ -597,7 +602,7 @@
       App.$('fieldBadge').textContent = '0 个字段';
       App.$('methodBadge').textContent = '0 个方法';
       App.$('refBadge').textContent = '0 条引用';
-      App.$('classDetail').innerHTML = '<div class="muted empty">请从左侧「类列表」选择一个类。</div>';
+      App.$('classDetail').innerHTML = '<div class="muted empty">请从底部「类列表」选择一个类。</div>';
       App.$('fieldsDetail').innerHTML = '<div class="muted empty">未选中类</div>';
       App.$('methodsDetail').innerHTML = '<div class="muted empty">未选中类</div>';
       App.$('refsDetail').innerHTML = '<div class="muted empty">未选中类</div>';
@@ -676,7 +681,7 @@
       : (loop.cycles ? '已停止 · ' + label + ' · ' + loop.cycles + ' 次' : '未启动');
   }
 
-  // ---------- 底部日志：运行日志（含执行记录）/ SQL执行 / 查询结果 / 循环实例 ----------
+  // ---------- 底部日志：运行日志（含执行记录/循环实例）/ SQL执行 / 查询结果 / 类列表 ----------
   function renderAllLogs(status) {
     if (logCleared) return;
     var runtimeLines = (status.logs || []).map(function (l) {
@@ -691,6 +696,10 @@
       runtimeLines.push('── 执行记录（与运行日志合并） ──');
       runtimeLines = runtimeLines.concat(execLines);
     }
+    // 「循环实例」页签已改为「类列表」；循环状态并入运行日志，避免丢失运行态信息。
+    if (runtimeLines.length) runtimeLines.push('');
+    runtimeLines.push('── 循环实例（与运行日志合并） ──');
+    runtimeLines = runtimeLines.concat(loopLogLines());
     setLog('runtimeLog', runtimeLines, '// 暂无运行日志');
 
     // SQL 层与目录/建类执行信息全部收敛到这里，含返回行与多行摘要
@@ -702,6 +711,9 @@
       return head;
     }), '// 暂无 SQL 执行日志');
 
+  }
+
+  function loopLogLines() {
     var loopBody = lastLoop.mode === 'workspace'
       ? ('工作目录源码 ' + (lastLoop.path || '-') + ' · 主类 ' + (lastLoop.mainClass || 'main()'))
       : (lastLoop.mode === 'example'
@@ -717,7 +729,7 @@
       '目标对象: ' + (lastLoop.oid || '-') + '  间隔: ' + ((lastLoop.intervalMs || 2000) / 1000) + 's',
       '最近消息: ' + (lastLoop.lastMessage || '-')
     ];
-    setLog('loopLog', loopLines.concat(lastLoop.error ? ['错误: ' + lastLoop.error] : []), '');
+    return loopLines.concat(lastLoop.error ? ['错误: ' + lastLoop.error] : []);
   }
 
   function indentLines(text) {

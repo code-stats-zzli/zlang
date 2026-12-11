@@ -49,10 +49,23 @@ scriptFiles.forEach(function (f) {
 // 新增运行控制与代码页结构的静态契约
 ['runTargetSelect', 'runMainClass', 'runOnceBtn', 'liveLoopBtn', 'codeWorkspaceTree', 'codeFileView',
   'sqlDocCats', 'sqlDocList', 'sqlDocSummary', 'sqlDocCopyAllBtn', 'runtimeSqlCode',
-  'queryResultPanel', 'sqlResultTable']
+  'queryResultPanel', 'sqlResultTable', 'workspaceBadge', 'classListPanel', 'classTree', 'classSummary']
   .forEach(function (id) { ok(htmlIds.has(id), 'index.html 缺少控件: ' + id); });
 ok(html.indexOf('data-logtab="results"') >= 0, '底部应有查询结果页签');
 ok(html.indexOf('data-logtab="executions"') < 0, '执行记录应与运行日志合并，不再单独成页签');
+ok(html.indexOf('data-logtab="classes"') >= 0, '底部最右侧应为类列表页签');
+ok(html.indexOf('data-logtab="loop"') < 0, '循环实例不应再单独占底部页签');
+ok(html.indexOf('id="loopLog"') < 0, '循环实例日志面板应移除');
+const leftAside = /<aside class="runtime-left">([\s\S]*?)<\/aside>/.exec(html);
+ok(!!leftAside && leftAside[1].indexOf('id="codeWorkspaceTree"') >= 0,
+  '工作目录源码树应默认显示在左侧类列表位置');
+ok(!!leftAside && leftAside[1].indexOf('id="classTree"') < 0,
+  '左侧不应再保留整块类列表');
+const codeSection = html.slice(html.indexOf('<div class="toplevel-panel" data-toptab="code">'), html.indexOf('<div class="toplevel-panel" data-toptab="graph">'));
+ok(codeSection.indexOf('id="codeWorkspaceTree"') < 0, '代码页内不应再重复渲染左侧目录树');
+ok(codeSection.indexOf('id="codeFileView"') >= 0, '代码页应保留文件预览');
+const classPanel = /<div class="log-panel class-list-panel" data-logtab="classes" id="classListPanel">([\s\S]*?)<\/div>\s*<\/div>/;
+ok(classPanel.test(html), '底部类列表面板应存在');
 ok(html.indexOf('data-toptab="sqldoc"') >= 0, '关系图之后应有 SQL命令页签');
 ok(html.indexOf('js/sql-doc-tab.js') >= 0, '应加载 SQL 命令手册脚本');
 const runtimeCode = scriptCodes['runtime-tab.js'];
@@ -61,10 +74,14 @@ const runtimeCode = scriptCodes['runtime-tab.js'];
   'body.path = selectedRunTarget.id', "scope: 'workspace'",
   'codeWorkspaceTree', 'runSelectedOnce', 'loadRunTargets',
   'option.title = t.title || t.id', 'f.className || baseName(f.path)',
-  "'queryResultPanel'", 'App.queryRows(results).length', '执行记录（与运行日志合并）'
+  "'queryResultPanel'", 'App.queryRows(results).length', '执行记录（与运行日志合并）',
+  '循环实例（与运行日志合并）', 'loopLogLines()', "activateTopTab('class')",
+  "App.$('classTree')", "App.$('workspaceBadge')", "active.id === 'classListPanel'"
 ].forEach(function (token) {
   ok(runtimeCode.indexOf(token) >= 0, 'runtime-tab.js 缺少运行/代码页/查询结果契约: ' + token);
 });
+ok(runtimeCode.indexOf("setLog('loopLog'") < 0, '循环实例不应再写入独立日志面板');
+ok(runtimeCode.indexOf('请从底部「类列表」选择一个类') >= 0, '类面板空提示应指向底部类列表');
 ['sensor.z', 'reading.z', 'dashboard.z', 'main.z'].forEach(function (name) {
   const file = path.join(root, 'demos', 'live-graph', name);
   ok(fs.existsSync(file), '实时对象示例应包含 ' + name);

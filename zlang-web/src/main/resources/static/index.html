@@ -88,7 +88,7 @@
     <div class="runtime-head">
       <div>
         <h2>实时运行态</h2>
-        <p class="hint">左：类列表 · 中：类（数据/字段/方法/引用）· SQL · 代码 · 关系图 · SQL命令 · 底：运行日志（含执行记录）/SQL执行/查询结果/循环实例，可拖动、可切换下方/右方。</p>
+        <p class="hint">左：工作目录源码树（默认显示）· 中：类（数据/字段/方法/引用）· SQL · 代码 · 关系图 · SQL命令 · 底：运行日志（含执行记录/循环实例）/SQL执行/查询结果/类列表，可拖动、可切换下方/右方。</p>
       </div>
       <div class="runtime-tools">
         <span class="badge" id="runtimeClock">--:--:--</span>
@@ -109,11 +109,11 @@
         <aside class="runtime-left">
           <div class="tree-card tree-card-main">
             <div class="col-head">
-              <h3>类列表</h3>
-              <span class="badge" id="classSummary">类 0 · 对象 0</span>
+              <h3>工作目录 · 源码</h3>
+              <span class="badge" id="workspaceBadge">.z 文件</span>
             </div>
-            <div id="classTree" class="tree-view"><div class="muted">暂无运行类</div></div>
-            <div class="muted tree-tip">单击类选中 · 双击类打开编辑弹窗</div>
+            <div id="codeWorkspaceTree" class="tree-view"><div class="muted">加载中…</div></div>
+            <div class="muted tree-tip">单击文件/目录 → 右侧显示源码并设为当前加载目标；悬浮显示完整路径。</div>
           </div>
         </aside>
 
@@ -179,13 +179,10 @@
                   <button id="classDdlBtn" class="btn ghost mini" disabled>当前类 DDL / 修改</button>
                 </div>
               </div>
-              <div class="code-workbench">
-                <aside id="codeWorkspaceTree" class="code-tree"><div class="muted">加载中…</div></aside>
-                <div class="code-pane">
-                  <div class="code-pane-head"><b>文件内容 / 目录内容</b><span class="badge" id="codeFileBadge">未选择</span></div>
-                  <pre id="codeFileView" class="code-file-view">// 从左侧选择文件或目录</pre>
-                  <div class="muted">仅按完整类加载；加载摘要统一显示在底部「SQL执行」日志。</div>
-                </div>
+              <div class="code-pane">
+                <div class="code-pane-head"><b>文件内容 / 目录内容</b><span class="badge" id="codeFileBadge">未选择</span></div>
+                <pre id="codeFileView" class="code-file-view">// 从左侧「工作目录」树选择文件或目录</pre>
+                <div class="muted">左侧目录树默认显示在类列表位置，选中文件/目录后自动显示内容并设为当前加载目标；仅按完整类加载，摘要统一显示在底部「SQL执行」日志。</div>
               </div>
             </div>
           </div>
@@ -242,7 +239,7 @@
             <button type="button" class="logtab active" data-logtab="logs">运行日志</button>
             <button type="button" class="logtab" data-logtab="sqllogs">SQL执行</button>
             <button type="button" class="logtab" data-logtab="results">查询结果</button>
-            <button type="button" class="logtab" data-logtab="loop">循环实例</button>
+            <button type="button" class="logtab" data-logtab="classes">类列表</button>
           </div>
           <div class="dock-actions">
             <span id="loopState" class="badge">未启动</span>
@@ -253,7 +250,14 @@
         <pre class="log-panel active" data-logtab="logs" id="runtimeLog">// 暂无运行日志</pre>
         <pre class="log-panel" data-logtab="sqllogs" id="sqlLog">// 暂无 SQL 执行日志</pre>
         <div class="log-panel query-result" data-logtab="results" id="queryResultPanel"><div class="muted empty">暂无查询结果，执行 SELECT 后显示表格</div></div>
-        <pre class="log-panel" data-logtab="loop" id="loopLog">// 循环实例状态</pre>
+        <div class="log-panel class-list-panel" data-logtab="classes" id="classListPanel">
+          <div class="col-head">
+            <h3>类列表</h3>
+            <span class="badge" id="classSummary">类 0 · 对象 0</span>
+          </div>
+          <div id="classTree" class="tree-view"><div class="muted">暂无运行类</div></div>
+          <div class="muted tree-tip">单击类选中 · 双击类打开编辑弹窗</div>
+        </div>
       </div>
     </div>
   </section>
