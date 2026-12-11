@@ -1,12 +1,10 @@
 package z.console;
 
 import z.lang.Parser;
-import z.lang.ZType;
-import z.lang.Sema;
 import z.lang.ast.Ast;
 import z.runtime.Interpreter;
-import z.runtime.ZObject;
 import z.runtime.Values;
+import z.runtime.ZObject;
 import z.sql.SqlAst;
 import z.sql.SqlParser;
 import z.store.Catalog;
@@ -16,11 +14,7 @@ import z.store.RuntimeDirectory;
 
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.function.Consumer;
 
 /**
@@ -32,6 +26,7 @@ import java.util.function.Consumer;
  *   <li>每次 DDL 后把全部类渲染成 Z2 源码，交给 Parser + Sema 校验，失败则回滚。</li>
  *   <li>命令在事务副本上执行，成功后写 WAL 再原子安装，失败命令不入日志。</li>
  *   <li>CALL 复用 Z2 Interpreter 执行实例方法，直接修改对象字段。</li>
+ *   <li>RUN 是执行入口：单实例 CALL 之外的「批量跑类」与「跑一段程序」。</li>
  * </ul>
  */
 public final class SqlEngine {
@@ -154,6 +149,7 @@ public final class SqlEngine {
         if (cmd instanceof SqlAst.Update) return update((SqlAst.Update) cmd, cat, st);
         if (cmd instanceof SqlAst.Delete) return delete((SqlAst.Delete) cmd, cat, st);
         if (cmd instanceof SqlAst.Call) return call((SqlAst.Call) cmd, cat, st);
+        if (cmd instanceof SqlAst.Run) return run((SqlAst.Run) cmd, cat, st);
         throw new IllegalArgumentException("不支持的命令: " + cmd.getClass().getSimpleName());
     }
 
@@ -176,7 +172,8 @@ public final class SqlEngine {
             }
         }
         def.version = cmd.replace && cat.has(cmd.name) ? cat.get(cmd.name).version + 1 : Math.max(1, def.version);
-        validateAll(cat, def);
+        // OR REPLACE 时必须告诉校验器「旧定义会被替换」，否则同名两个类一起渲染会报重复定义。
+        validateAll(cat, def, cmd.replace && cat.has(cmd.name) ? cat.get(cmd.name) : null);
         cat.put(def);
         return SqlResult.ok(cmd.normalized, "CREATED " + def.name + " version=" + def.version);
     }
@@ -279,11 +276,25 @@ public final class SqlEngine {
             }
             case ADD_METHOD: {
                 if (next.method(cmd.name) != null) throw new IllegalArgumentException("方法已存在: " + cmd.name);
-                Ast.Program probe = Parser.parse("public class __Probe { " + cmd.methodSource + " }\npublic static void main() {}");
+                // 探针必须带上已有字段与已有方法：新方法体里几乎必然用 this.<字段> 或调旧方法，
+                // 只拿一个空壳类去校验会误报「没有字段」。
+                StringBuilder probeSrc = new StringBuilder();
+                probeSrc.append("public class ").append(def.name).append(" {\n");
+                for (ClassDef.FieldDef f : def.fields) {
+                    probeSrc.append("  private ").append(f.type).append(' ').append(f.name);
+                    if (f.defaultValue != null) {
+                        probeSrc.append(" = ").append(SchemaSource.literal(f.type, f.defaultValue));
+                    }
+                    probeSrc.append(";\n");
+                }
+                for (ClassDef.MethodDef exist : def.methods) {
+                    probeSrc.append("  ").append(exist.source).append('\n');
+                }
+                probeSrc.append("  ").append(cmd.methodSource).append("\n}\n");
+                Ast.Program probe = Parser.parse(probeSrc + "public static void main() {}");
                 SemaCheck.check(probe);
-                ClassDef.MethodDef md = buildFromSource(def.name,
-                        "public class " + def.name + " { " + cmd.methodSource + " }")
-                        .methods.get(0);
+                ClassDef rebuilt = buildFromSource(def.name, probeSrc.toString());
+                ClassDef.MethodDef md = rebuilt.methods.get(rebuilt.methods.size() - 1);
                 next.methods.add(md);
                 break;
             }
@@ -459,6 +470,89 @@ public final class SqlEngine {
         row.put("result", Values.print(result));
         row.put("OID", "@" + obj.oid);
         return SqlResult.ok(cmd.normalized, "CALL " + cmd.method + " -> " + Values.print(result), row);
+    }
+
+    // ---------- 运行态：RUN ----------
+
+    /**
+     * RUN 是「执行」而不是「存储」：
+     * 类在 Catalog 里只是结构，方法体只有在 RUN/CALL 时才被渲染成 Z 源码交给 Interpreter。
+     */
+    private SqlResult run(SqlAst.Run cmd, Catalog cat, ObjectStore st) {
+        if (cmd.kind == SqlAst.Run.Kind.SOURCE) {
+            Ast.Program program = Parser.parse(cmd.source);
+            SemaCheck.check(program);
+            List<String> printed = new ArrayList<>();
+            Interpreter interpreter = new Interpreter(program, line -> {
+                printed.add(line);
+                if (out != null) out.accept(line);
+            });
+            Object result = interpreter.runMain(new ArrayList<>());
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("return", Values.print(result));
+            row.put("output", printed.isEmpty() ? "" : String.join(" | ", printed));
+            String msg = "RUN SOURCE -> 输出 " + printed.size() + " 行"
+                    + (result == null ? "" : "，返回 " + Values.print(result));
+            return SqlResult.ok(cmd.normalized, msg, row);
+        }
+
+        ClassDef def = cat.get(cmd.className);
+        if (def == null) throw new IllegalArgumentException("类不存在: " + cmd.className);
+        if (def.methods.isEmpty()) {
+            throw new IllegalArgumentException("类 " + cmd.className
+                    + " 只有字段、没有方法，无法运行。用 ALTER CLASS " + cmd.className
+                    + " ADD METHOD <名> AS $$ ... $$ 加方法后再 RUN");
+        }
+        String method = cmd.method == null ? def.methods.get(0).name : cmd.method;
+        ClassDef.MethodDef md = def.method(method);
+        if (md == null) {
+            throw new IllegalArgumentException("类 " + cmd.className + " 没有方法: " + method
+                    + "（现有: " + methodNames(def) + "）");
+        }
+
+        List<ZObject> objects = st.ofClass(cmd.className);
+        if (objects.isEmpty()) {
+            throw new IllegalArgumentException("类 " + cmd.className + " 还没有实例，先 INSERT 再 RUN");
+        }
+
+        // 一次渲染、一次校验、一个解释器：所有实例共享同一份已编译程序
+        Ast.Program program = Parser.parse(SchemaSource.renderProgram(cat.all()));
+        SemaCheck.check(program);
+        Interpreter interpreter = new Interpreter(program, out);
+
+        List<Object> args = new ArrayList<>();
+        for (Object arg : cmd.args) args.add(resolveLiteral(arg, st));
+
+        List<Map<String, Object>> rows = new ArrayList<>();
+        int okCount = 0;
+        int failCount = 0;
+        for (ZObject obj : objects) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("OID", "@" + obj.oid);
+            try {
+                Object result = interpreter.callMethod(obj, method, args);
+                row.put("status", "OK");
+                row.put("result", Values.print(result));
+                okCount++;
+            } catch (RuntimeException e) {
+                row.put("status", "ERROR");
+                row.put("error", e.getMessage());
+                failCount++;
+            }
+            rows.add(row);
+        }
+        return SqlResult.rows(cmd.normalized, rows,
+                "RUN " + cmd.className + "." + method + " -> 实例 " + objects.size()
+                        + "，成功 " + okCount + "，失败 " + failCount);
+    }
+
+    private static String methodNames(ClassDef def) {
+        StringBuilder sb = new StringBuilder();
+        for (ClassDef.MethodDef m : def.methods) {
+            if (sb.length() > 0) sb.append(", ");
+            sb.append(m.name).append(m.descriptor == null ? "" : m.descriptor);
+        }
+        return sb.toString();
     }
 
     // ---------- WHERE 求值 ----------

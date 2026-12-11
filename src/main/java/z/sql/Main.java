@@ -3,6 +3,7 @@ package z.sql;
 import z.console.Repl;
 import z.console.SqlEngine;
 import z.console.SqlResult;
+import z.sql.SqlStatements;
 
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -39,9 +40,13 @@ public final class Main {
         if (file != null) {
             repl.runFile(file);
         } else if (inline != null) {
-            SqlResult result = engine.sql(inline);
-            System.out.println(result.render());
-            if (!result.ok()) System.exit(2);
+            boolean failed = false;
+            for (String statement : SqlStatements.split(inline)) {
+                SqlResult result = engine.sql(statement);
+                System.out.println(result.render());
+                if (!result.ok()) failed = true;
+            }
+            if (failed) System.exit(2);
         } else {
             repl.run(Repl.stdin());
         }

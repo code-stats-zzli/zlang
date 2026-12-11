@@ -6,6 +6,7 @@ import z.console.SqlResult;
 import z.engine.ZEngine;
 import z.engine.api.LoadResult;
 import z.lang.ZType;
+import z.sql.SqlStatements;
 import z.runtime.ZObject;
 import z.store.ClassDef;
 
@@ -93,64 +94,12 @@ public final class EngineSqlDebugMain {
         new Repl(sql).run(Repl.stdin());
     }
 
-    /** 执行 --sql 传入的一条或多条命令；按分号切分，忽略字符串/注释中的分号。 */
+    /** 执行 --sql 传入的一条或多条命令；切分规则与 SQL 控制台共用。 */
     private static void executeInlineSql(SqlEngine sql, String text) {
-        for (String command : splitCommands(text)) {
+        for (String command : SqlStatements.split(text)) {
             if (command.isEmpty()) continue;
             System.out.println(sql.sql(command).render());
         }
-    }
-
-    /** SQL 命令切分器：支持双引号字符串、单引号字符、行注释和块注释。 */
-    private static List<String> splitCommands(String text) {
-        List<String> commands = new ArrayList<>();
-        StringBuilder current = new StringBuilder();
-        boolean inString = false;
-        boolean inChar = false;
-        boolean inLine = false;
-        boolean inBlock = false;
-        boolean escape = false;
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (inLine) {
-                if (c == '\n') { inLine = false; current.append(' '); }
-                continue;
-            }
-            if (inBlock) {
-                if (c == '*' && i + 1 < text.length() && text.charAt(i + 1) == '/') {
-                    inBlock = false;
-                    i++;
-                    current.append(' ');
-                }
-                continue;
-            }
-            if (escape) {
-                current.append(c);
-                escape = false;
-                continue;
-            }
-            if (inString || inChar) {
-                current.append(c);
-                if (c == '\\') escape = true;
-                else if (inString && c == '"') inString = false;
-                else if (inChar && c == '\'') inChar = false;
-                continue;
-            }
-            if (c == '/' && i + 1 < text.length()) {
-                if (text.charAt(i + 1) == '/') { inLine = true; i++; current.append(' '); continue; }
-                if (text.charAt(i + 1) == '*') { inBlock = true; i++; current.append(' '); continue; }
-            }
-            if (c == '"') { inString = true; current.append(c); continue; }
-            if (c == '\'') { inChar = true; current.append(c); continue; }
-            if (c == ';') {
-                commands.add(current.toString().trim());
-                current.setLength(0);
-                continue;
-            }
-            current.append(c);
-        }
-        if (current.toString().trim().length() > 0) commands.add(current.toString().trim());
-        return commands;
     }
 
     /** 加载单个源码文件、运行 main，并抽取其中的类源码交给 SQL Catalog。 */

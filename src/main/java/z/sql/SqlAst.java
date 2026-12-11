@@ -96,6 +96,27 @@ public final class SqlAst {
         }
     }
 
+    /**
+     * RUN：真正执行（而不是存储）。
+     * <ul>
+     *   <li>RUN CLASS X [CALL m(args)]：遍历该类全部实例，逐个调用方法</li>
+     *   <li>RUN SOURCE $$...$$：把一段 Z 源码当程序跑（含 main）</li>
+     * </ul>
+     * RUN 是求值命令，不写入命令日志——否则每次打开运行目录都会重放所有历史执行。
+     */
+    public static final class Run extends Command {
+        public enum Kind { CLASS, SOURCE }
+        public final Kind kind;
+        public final String className;
+        public final String method;
+        public final List<Object> args;
+        public final String source;
+        public Run(Kind kind, String className, String method, List<Object> args, String source) {
+            this.kind = kind; this.className = className; this.method = method;
+            this.args = args; this.source = source;
+        }
+    }
+
     public static final class Begin extends Command {}
     public static final class Commit extends Command {}
     public static final class Rollback extends Command {}

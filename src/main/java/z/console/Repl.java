@@ -8,6 +8,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
+import z.sql.SqlStatements;
+
 /** SQL 控制台：逐行读命令，支持 --file 批处理；多行命令以分号结束累积。 */
 public final class Repl {
     private final SqlEngine engine;
@@ -23,25 +25,26 @@ public final class Repl {
         while ((line = reader.readLine()) != null) {
             String trimmed = line.trim();
             if (trimmed.isEmpty() || trimmed.startsWith("--")) continue;
-            buffer.append(trimmed).append(' ');
-            if (!trimmed.endsWith(";")) continue;
-            String command = buffer.toString().trim();
+            buffer.append(trimmed).append('\n');
+            if (!SqlStatements.isComplete(buffer.toString())) continue;
+            String batch = buffer.toString();
             buffer.setLength(0);
-            if (command.equalsIgnoreCase("EXIT;") || command.equalsIgnoreCase("EXIT")) {
+            for (String command : SqlStatements.split(batch)) {
+                if (command.equalsIgnoreCase("EXIT")) {
+                    System.out.println(engine.sql(command).render());
+                    return;
+                }
                 System.out.println(engine.sql(command).render());
-                return;
             }
-            System.out.println(engine.sql(command).render());
         }
     }
 
     public void runFile(Path file) throws IOException {
-        List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
-        for (String line : lines) {
-            String trimmed = line.trim();
-            if (trimmed.isEmpty() || trimmed.startsWith("--")) continue;
-            System.out.println("> " + trimmed);
-            System.out.println(engine.sql(trimmed).render());
+        String text = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
+        List<String> commands = SqlStatements.split(text);
+        for (String command : commands) {
+            System.out.println("> " + command);
+            System.out.println(engine.sql(command).render());
         }
     }
 

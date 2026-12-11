@@ -25,14 +25,14 @@ compiler  不得依赖 runtime / engine / sql / console / store
 sql       不得依赖 compiler / console / bootstrap
 store     不得依赖 sql / console / bootstrap
 shared    不得依赖任何业务包
-bootstrap 是唯一允许组合所有模块的目录
+bootstrap / host 是允许组合多个下层模块的目录
 ```
 
 ## 工作方式
 
 - 先规格，后接口，后测试，后实现。
 - 一次只改一个主要功能边界。
-- 跨目录调用只走 `api/` 接口。
+- 跨目录调用只走 `api/` 接口；`host/` 只做宿主编排，不写语言、SQL 或存储规则。
 - 禁止通用 `Util/Manager/Helper` 垃圾桶。
 - 禁止为了让测试通过而改 golden 期望值。
 - 禁止失败命令写入 `commands.log`。

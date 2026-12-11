@@ -1,10 +1,6 @@
 package z.sql;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
+import java.util.*;
 
 import static z.sql.SqlToken.Type.*;
 
@@ -17,7 +13,7 @@ public final class SqlLexer {
                 "CREATE", "OR", "REPLACE", "CLASS", "FROM", "SOURCE", "ALTER", "ADD", "DROP", "MODIFY",
                 "FIELD", "METHOD", "TO", "DEFAULT", "USING", "SHOW", "CLASSES", "DESCRIBE", "INSERT",
                 "INTO", "VALUES", "RETURN", "SELECT", "UPDATE", "SET", "DELETE", "WHERE", "AND", "OR",
-                "NOT", "NULL", "IS", "CALL", "BEGIN", "COMMIT", "ROLLBACK", "CHECKPOINT", "COMMANDS",
+                "NOT", "NULL", "IS", "CALL", "RUN", "BEGIN", "COMMIT", "ROLLBACK", "CHECKPOINT", "COMMANDS",
                 "STATUS", "EXIT", "ASC", "DESC", "LIMIT", "ORDER", "BY", "TRUE", "FALSE"
         };
         for (String w : words) KEYWORDS.put(w, SqlToken.Type.valueOf(w.equals("OR") ? "OSSQL_OR" : w));
@@ -74,6 +70,9 @@ public final class SqlLexer {
             return new SqlToken(OID, num, Long.parseLong(num), sl, sc);
         }
 
+        if (c == '$' && pos + 1 < src.length() && src.charAt(pos + 1) == '$') {
+            return dollarBlock(sl, sc);
+        }
         if (c == '"') return stringLiteral(sl, sc);
         if (c == '\'') return charLiteral(sl, sc);
 
@@ -125,8 +124,25 @@ public final class SqlLexer {
         return new SqlToken(single, String.valueOf(c), null, sl, sc);
     }
 
-    private SqlToken stringLiteral(int sl, int sc) {
-        advance(); // 开引号
+    /**
+     * 美元引用块 $$...$$：源码原样传递，不解释反斜杠，可包含引号、分号、换行。
+     * 这是把 Z 源码（类/方法）嵌进 SQL 的唯一可靠方式——字符串字面量做不到。
+     */
+    private SqlToken dollarBlock(int sl, int sc) {
+        advance(); advance(); // 吃掉开头 $$
+        int start = pos;
+        while (pos + 1 < src.length()) {
+            if (src.charAt(pos) == '$' && src.charAt(pos + 1) == '$') {
+                String body = src.substring(start, pos);
+                advance(); advance();
+                return new SqlToken(STRING, body, body, sl, sc);
+            }
+            advance();
+        }
+        throw err("美元引用块未闭合（缺少结尾 $$）", sl, sc);
+    }
+
+    private SqlToken stringLiteral(int sl, int sc) {        advance(); // 开引号
         StringBuilder sb = new StringBuilder();
         while (pos < src.length()) {
             char c = src.charAt(pos);

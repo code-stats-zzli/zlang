@@ -41,6 +41,7 @@ public final class SqlParser {
         else if (match(UPDATE)) cmd = parseUpdate();
         else if (match(DELETE)) cmd = parseDelete();
         else if (match(CALL)) cmd = parseCall();
+        else if (match(RUN)) cmd = parseRun();
         else if (match(BEGIN)) cmd = new SqlAst.Begin();
         else if (match(COMMIT)) cmd = new SqlAst.Commit();
         else if (match(ROLLBACK)) cmd = new SqlAst.Rollback();
@@ -59,7 +60,7 @@ public final class SqlParser {
             replace = true;
         }
         expect(CLASS);
-        String name = expect(IDENT).text;
+        String name = identifier("类名");
         if (match(FROM)) {
             expect(SOURCE);
             String source = expect(STRING).text;
@@ -68,7 +69,7 @@ public final class SqlParser {
         expect(LPAREN);
         List<SqlAst.FieldSpec> fields = new ArrayList<>();
         do {
-            String fieldName = expect(IDENT).text;
+            String fieldName = identifier("名称");
             ZType type = parseType();
             Object defaultValue = null;
             if (match(DEFAULT)) defaultValue = parseLiteral();
@@ -80,10 +81,10 @@ public final class SqlParser {
 
     private Command parseAlter() {
         expect(CLASS);
-        String className = expect(IDENT).text;
+        String className = identifier("类名");
         if (match(ADD)) {
             if (match(FIELD)) {
-                String name = expect(IDENT).text;
+                String name = identifier("名称");
                 ZType type = parseType();
                 Object defaultValue = null;
                 if (match(DEFAULT)) defaultValue = parseLiteral();
@@ -91,7 +92,7 @@ public final class SqlParser {
                         name, type, defaultValue, null);
             }
             if (match(METHOD)) {
-                String name = expect(IDENT).text;
+                String name = identifier("方法名");
                 expect(IDENT); // AS
                 String source = expect(STRING).text;
                 return new SqlAst.AlterClass(className, SqlAst.AlterClass.Action.ADD_METHOD,
@@ -102,17 +103,17 @@ public final class SqlParser {
         if (match(DROP)) {
             if (match(FIELD)) {
                 return new SqlAst.AlterClass(className, SqlAst.AlterClass.Action.DROP_FIELD,
-                        expect(IDENT).text, null, null, null);
+                        identifier("名称"), null, null, null);
             }
             if (match(METHOD)) {
                 return new SqlAst.AlterClass(className, SqlAst.AlterClass.Action.DROP_METHOD,
-                        expect(IDENT).text, null, null, null);
+                        identifier("名称"), null, null, null);
             }
             throw error(peek(), "ALTER DROP 仅支持 FIELD 或 METHOD");
         }
         if (match(MODIFY)) {
             expect(FIELD);
-            String name = expect(IDENT).text;
+            String name = identifier("名称");
             expect(FROM);
             parseType(); // 旧类型仅做语法占位，校验时以实际 schema 为准
             expect(TO);
@@ -125,12 +126,12 @@ public final class SqlParser {
 
     private Command parseDrop() {
         expect(CLASS);
-        return new SqlAst.DropClass(expect(IDENT).text);
+        return new SqlAst.DropClass(identifier("类名"));
     }
 
     private String parseClassKeywordName() {
         expect(CLASS);
-        return expect(IDENT).text;
+        return identifier("类名");
     }
 
     private Command parseShow() {
@@ -142,10 +143,10 @@ public final class SqlParser {
 
     private Command parseInsert() {
         expect(INTO);
-        String className = expect(IDENT).text;
+        String className = identifier("类名");
         expect(LPAREN);
         List<String> columns = new ArrayList<>();
-        do { columns.add(expect(IDENT).text); } while (match(COMMA));
+        do { columns.add(identifier("列名")); } while (match(COMMA));
         expect(RPAREN);
         expect(VALUES);
         expect(LPAREN);
@@ -172,23 +173,23 @@ public final class SqlParser {
                     advance();
                     columns.add("OID");
                 } else {
-                    columns.add(expect(IDENT).text);
+                    columns.add(identifier("名称"));
                 }
             } while (match(COMMA));
         }
         expect(FROM);
-        String className = expect(IDENT).text;
+        String className = identifier("名称");
         SqlAst.Expr where = null;
         if (match(WHERE)) where = parseWhere();
         return new SqlAst.Select(className, columns, where);
     }
 
     private Command parseUpdate() {
-        String className = expect(IDENT).text;
+        String className = identifier("名称");
         expect(SET);
         List<SqlAst.Assignment> assignments = new ArrayList<>();
         do {
-            String field = expect(IDENT).text;
+            String field = identifier("名称");
             expect(EQ);
             assignments.add(new SqlAst.Assignment(field, parseLiteral()));
         } while (match(COMMA));
@@ -208,7 +209,7 @@ public final class SqlParser {
     private Command parseCall() {
         long oid = ((Number) expect(OID).literal).longValue();
         expect(DOT);
-        String method = expect(IDENT).text;
+        String method = identifier("方法名");
         expect(LPAREN);
         List<Object> args = new ArrayList<>();
         if (!is(RPAREN)) {
@@ -216,6 +217,27 @@ public final class SqlParser {
         }
         expect(RPAREN);
         return new SqlAst.Call(oid, method, args);
+    }
+
+    private Command parseRun() {
+        if (match(SOURCE)) {
+            String source = expect(STRING).text;
+            return new SqlAst.Run(SqlAst.Run.Kind.SOURCE, null, null, new ArrayList<>(), source);
+        }
+        expect(CLASS);
+        String className = identifier("类名");
+        String method = null;
+        List<Object> args = new ArrayList<>();
+        if (match(CALL)) {
+            method = identifier("方法名");
+            if (match(LPAREN)) {
+                if (!is(RPAREN)) {
+                    do { args.add(parseLiteral()); } while (match(COMMA));
+                }
+                expect(RPAREN);
+            }
+        }
+        return new SqlAst.Run(SqlAst.Run.Kind.CLASS, className, method, args, null);
     }
 
     private SqlAst.Expr parseWhere() {
@@ -309,6 +331,16 @@ public final class SqlParser {
                 if (t.type == IDENT) return ZType.ref(t.text);
                 throw error(t, "未知类型: " + t.text);
         }
+    }
+
+    /** 名字位置允许关键字被当标识符（方法/字段常叫 add、set、from 等）。 */
+    private String identifier(String what) {
+        SqlToken t = peek();
+        boolean nameLike = t.text != null && !t.text.isEmpty()
+                && (Character.isLetter(t.text.charAt(0)) || t.text.charAt(0) == '_');
+        if (t.type != IDENT && !nameLike) throw error(t, "期望 " + what + "，实际 " + t.type);
+        advance();
+        return t.text;
     }
 
     private boolean match(SqlToken.Type type) {

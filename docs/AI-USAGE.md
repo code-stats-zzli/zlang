@@ -20,11 +20,14 @@
 | SQL 解析 | `z.sql.*`（SqlLexer/SqlParser/SqlAst/SqlToken/Main） | 已实现 |
 | SQL 存储 | `z.store.*`（ClassDef/Catalog/ObjectStore/CommandLog/Snapshot/RuntimeDirectory/Json/Values） | 已实现 |
 | SQL 编排 | `z.console.*`（SqlEngine/SqlResult/SchemaSource/Repl） | 已实现 |
+| 宿主门面 | `z.host.ZHost`（ZEngine + SqlEngine + 运行态快照，不依赖 Spring/Jackson） | 已实现（SQL 类对源码可见） |
 | 入口 | `z.Launcher`、`z.SourceMain`、`z.compiler.Main`、`z.runtime.Main`、`z.vm.Main`、`z.engine.Main`、`z.sql.Main` | 全部可用 |
 | 归档 | `z.legacy.*`（v1 前端 + 历史单测） | 只读归档，不被生产代码依赖 |
 | `bootstrap.ModeRouter` | 无对应实现；入口由各 `Main` + `Launcher` 承担 | 设计态，未实现 |
 
 `SqlEngine` 已承担设计文档中 `CommandExecutor` 的职责（校验→事务副本→执行→WAL→原子安装）。新增能力时优先扩展真实类，不要新建设计态包。给语言加语法/类型时只改 `z.lang`/`z.vm`，不要碰 `z.legacy`。
+
+SQL 现支持 `RUN CLASS [CALL m(args)]` 批量执行实例方法、`RUN SOURCE $$...$$` 直接跑一段 Z 程序，以及 `$$` 美元块原样承载 Z 源码；`RUN` 是求值命令，不写 WAL。多语句切分统一走 `z.sql.SqlStatements`，不要在各入口重复写分号切分逻辑。
 
 ---
 
