@@ -32,7 +32,7 @@
 
 **Web 运行态约定**：中栏顶层页签固定为 `类 / SQL / 代码 / 关系图`；SQL 只有执行区，代码独立成页。代码页来源可为「示例目录」或「工作目录」（`GET /api/workspace/tree`，项目根下所有 `.z`，排除 `target`/`build`/隐藏目录），可选项目根、子目录或单个 `.z`；目录/文件选择、查看、类加载与「当前类 DDL / 修改」按钮在同一控制行，两个下拉按合理比例占宽。`POST /api/source/create-class` 的 `scope=workspace` 时 `dir` 是相对项目根的安全路径（`POST /api/workspace/file` 读取单文件内容，越界拒绝），两种来源都只按完整类定义加载——从选中文件抽取 `class` 块，逐个走 `CREATE OR REPLACE CLASS ... FROM SOURCE` 注册；不补 `main`、不运行入口、不调用顶层函数。DDL 弹窗按 `类 / 字段 / 方法` 三个独立区块显示各自内容与 DDL；SQL 运行示例覆盖删除实例（`DELETE FROM ... WHERE OID = @n`）、实例不存在与语法错误，失败进底部 SQL 日志。
 
-**Web 关系图约定**：`GET /api/graph?sessionId=` 返回 `nodes`（`kind=class|object`）+ `edges`（`kind=type|own|heap`），实例不做截断。`js/graph-tab.js` 从无入边类作入口按层次布局，实线箭头表示引用、虚线表示实例归属；悬浮节点显示类/对象详情；点「重新渲染」重新拉取并整图重画，禁止只靠局部 DOM 拼贴。
+**Web 关系图约定**：`GET /api/graph?sessionId=` 返回 `nodes`（`kind=class|object`）+ `edges`（`kind=type|own|heap`），实例不做截断。`js/graph-tab.js` 从无入边类作入口按层次布局，实线箭头表示引用、虚线表示实例归属；悬浮节点显示类/对象详情；全部图元挂在 `graphViewport` 变换组下，按住 `graphStage` 拖动平移，滚轮/按钮按指针锚点缩放并更新 `graphZoomLabel`，「复位」回到 100% 与原点；「全屏」切换 `graphStage.fullscreen`，`Esc` 或离开运行态自动退出；点「重新渲染」重新拉取并整图重画，保留当前视图变换，禁止只靠局部 DOM 拼贴。交互回归脚本：`tests/graph-interaction-check.js`（`node tests/graph-interaction-check.js`）。
 
 **Web 前端约定**：`static/js/common.js` 只放会话、API、弹窗、格式化与轮询；每个页签一个 `*-tab.js`，通过 `ZApp.register(name, module)` 注册并在 `app.js` 统一初始化；新增页签不要继续把逻辑堆进 `app.js`。运行态页面以 `/api/status` 为唯一状态源，循环实例通过 `/api/live/start` 与 `/api/live/stop` 控制，运行期间的所有改类都走 `/api/sql`。
 

@@ -188,10 +188,15 @@
               <div class="graph-head">
                 <div>
                   <b>堆关系真相图</b>
-                  <span class="muted">从入口类开始按层次指向；实线箭头为引用，虚线为实例归属，悬浮节点看详情。</span>
+                  <span class="muted">从入口类开始按层次指向；实线箭头为引用，虚线为实例归属。拖动画布平移，滚轮/按钮缩放，悬浮节点看详情。</span>
                 </div>
-                <div>
+                <div class="graph-tools">
                   <span class="badge" id="graphSummary">类 0 · 对象 0 · 边 0</span>
+                  <button id="graphZoomOutBtn" class="btn ghost mini" title="缩小">−</button>
+                  <span class="badge" id="graphZoomLabel">100%</span>
+                  <button id="graphZoomInBtn" class="btn ghost mini" title="放大">＋</button>
+                  <button id="graphZoomResetBtn" class="btn ghost mini" title="复位比例与位置">复位</button>
+                  <button id="graphFullscreenBtn" class="btn ghost mini" title="全屏展示 / 退出全屏（Esc）">全屏</button>
                   <button id="graphRefreshBtn" class="btn ghost mini">重新渲染</button>
                 </div>
               </div>

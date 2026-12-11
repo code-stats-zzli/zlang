@@ -4,17 +4,52 @@
   var NS = 'http://www.w3.org/2000/svg';
   var graphData = null;
   var loading = false;
+  var scale = 1;
+  var panX = 0;
+  var panY = 0;
+  var MIN_SCALE = 0.35;
+  var MAX_SCALE = 4;
+  var drag = null;
 
   App.register('graph', {
     init: function () {
-      var btn = App.$('graphRefreshBtn');
-      if (btn) btn.onclick = function () { loadGraph(); };
+      bindClick('graphRefreshBtn', function () { loadGraph(); });
+      bindClick('graphZoomInBtn', function () { zoomBy(1.2); });
+      bindClick('graphZoomOutBtn', function () { zoomBy(1 / 1.2); });
+      bindClick('graphZoomResetBtn', resetView);
+      bindClick('graphFullscreenBtn', function () {
+        setFullscreen(!isFullscreen(App.$('graphStage')));
+      });
+
+      var stage = App.$('graphStage');
+      if (stage) {
+        stage.addEventListener('mousedown', onDragStart);
+        stage.addEventListener('wheel', onWheel, { passive: false });
+      }
+      document.addEventListener('mousemove', onDragMove);
+      document.addEventListener('mouseup', onDragEnd);
+      document.addEventListener('keydown', function (e) {
+        if ((e.key === 'Escape' || e.keyCode === 27) && isFullscreen(App.$('graphStage'))) {
+          setFullscreen(false);
+        }
+      });
+      if (window.addEventListener) window.addEventListener('resize', updateViewBox);
+
       // 状态轮询时自动重取；主动点「重新渲染」会立即重新拉取并重画。
       App.on('status', function () { loadGraph(); });
       App.on('session', function () { loadGraph(); });
-      App.on('tab', function (name) { if (name === 'runtime') loadGraph(); });
+      App.on('tab', function (name) {
+        if (name !== 'runtime') setFullscreen(false);
+        if (name === 'runtime') loadGraph();
+      });
+      applyTransform();
     }
   });
+
+  function bindClick(id, fn) {
+    var el = App.$(id);
+    if (el) el.onclick = fn;
+  }
 
   function loadGraph() {
     if (!App.sessionId || loading) return;
@@ -120,19 +155,18 @@
         cx: x + OBJ_W / 2, cy: y + OBJ_H / 2, bottom: y + OBJ_H };
     });
     var objectRows = Math.ceil(objects.length / perRow);
-    var width = Math.max(stageWidth, perRow * (OBJ_W + OBJ_GAP) + 60);
-    var height = Math.max(300, classBottom + 110 + objectRows * (OBJ_H + 14) + 30);
-    canvas.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
-    canvas.setAttribute('width', width);
-    canvas.setAttribute('height', height);
+    updateViewBox();
     canvas.innerHTML = '';
+    var viewport = svg('g', { id: 'graphViewport' });
+    canvas.appendChild(viewport);
+    applyTransform();
 
     var defs = svg('defs');
     var marker = svg('marker', { id: 'graphArrow', viewBox: '0 0 10 10',
       refX: '9', refY: '5', markerWidth: '6', markerHeight: '6', orient: 'auto-start-reverse' });
     marker.appendChild(svg('path', { d: 'M 0 0 L 10 5 L 0 10 z', fill: '#94a3b8' }));
     defs.appendChild(marker);
-    canvas.appendChild(defs);
+    viewport.appendChild(defs);
 
     // 边先画，节点后画，避免遮挡。
     edges.forEach(function (e) {
@@ -152,13 +186,13 @@
           d = 'M' + sx + ',' + sy + ' C' + (sx + 60) + ',' + sy + ' ' + (tx - 60) + ',' + bend + ' ' + tx + ',' + ty;
         }
       }
-      canvas.appendChild(svg('path', { d: d, class: cls,
+      viewport.appendChild(svg('path', { d: d, class: cls,
         'marker-end': e.kind === 'own' ? '' : 'url(#graphArrow)' }));
       if (e.label && e.kind !== 'own') {
         var label = svg('text', { x: (a.cx + b.cx) / 2, y: (a.cy + b.cy) / 2 - 5,
           class: 'graph-edge-label', 'text-anchor': 'middle' });
         label.textContent = e.label;
-        canvas.appendChild(label);
+        viewport.appendChild(label);
       }
     });
 
@@ -177,7 +211,7 @@
         + '方法 / ' + (c.instances || 0) + '实例';
       g.appendChild(sub);
       bindTip(g, c);
-      canvas.appendChild(g);
+      viewport.appendChild(g);
     });
     objects.forEach(function (o) {
       var p = pos[o.id];
@@ -192,12 +226,101 @@
       sub.textContent = brief || '无字段';
       g.appendChild(sub);
       bindTip(g, o);
-      canvas.appendChild(g);
+      viewport.appendChild(g);
     });
 
     var summary = App.$('graphSummary');
     if (summary) summary.textContent = '类 ' + classes.length + ' · 对象 ' + objects.length
       + ' · 边 ' + edges.length + ' · 已渲染 ' + App.formatTime(Date.now());
+  }
+
+  function viewportNode() { return App.$('graphViewport'); }
+
+  function n(v) { return Math.round(v * 100) / 100; }
+
+  /** viewBox 始终跟随舞台像素尺寸，保证拖动/缩放的鼠标坐标与图坐标一一对应。 */
+  function updateViewBox() {
+    var canvas = App.$('graphCanvas');
+    var stage = App.$('graphStage');
+    if (!canvas || !stage) return;
+    var viewW = Math.max(640, stage.clientWidth || 0);
+    var viewH = Math.max(260, stage.clientHeight || 0);
+    canvas.setAttribute('viewBox', '0 0 ' + viewW + ' ' + viewH);
+  }
+
+  function applyTransform() {
+    var g = viewportNode();
+    if (g) g.setAttribute('transform',
+      'translate(' + n(panX) + ',' + n(panY) + ') scale(' + n(scale) + ')');
+    var label = App.$('graphZoomLabel');
+    if (label) label.textContent = Math.round(scale * 100) + '%';
+  }
+
+  /** 以鼠标位置（或画布中心）为锚点缩放，保证放大后指针仍指向同一处。 */
+  function zoomBy(factor, clientX, clientY) {
+    var stage = App.$('graphStage');
+    var rect = stage && stage.getBoundingClientRect ? stage.getBoundingClientRect() : null;
+    var cx = clientX == null ? ((rect && rect.width) || 640) / 2 : clientX - (rect ? (rect.left || 0) : 0);
+    var cy = clientY == null ? ((rect && rect.height) || 420) / 2 : clientY - (rect ? (rect.top || 0) : 0);
+    var next = Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale * factor));
+    if (n(next) === n(scale)) return;
+    var wx = (cx - panX) / scale;
+    var wy = (cy - panY) / scale;
+    panX = cx - wx * next;
+    panY = cy - wy * next;
+    scale = next;
+    applyTransform();
+  }
+
+  function resetView() {
+    scale = 1;
+    panX = 0;
+    panY = 0;
+    applyTransform();
+  }
+
+  function isFullscreen(stage) {
+    return !!stage && !!stage.classList && stage.classList.contains('fullscreen');
+  }
+
+  function setFullscreen(on) {
+    var stage = App.$('graphStage');
+    var btn = App.$('graphFullscreenBtn');
+    if (!stage) return;
+    stage.classList.toggle('fullscreen', !!on);
+    if (btn) btn.textContent = on ? '退出全屏' : '全屏';
+    updateViewBox();
+    hideTip();
+  }
+
+  function onDragStart(e) {
+    if (e.button !== undefined && e.button !== 0) return;
+    drag = { x: e.clientX || 0, y: e.clientY || 0, panX: panX, panY: panY };
+    var stage = App.$('graphStage');
+    if (stage) stage.classList.add('dragging');
+    hideTip();
+    if (e.preventDefault) e.preventDefault();
+  }
+
+  function onDragMove(e) {
+    if (!drag) return;
+    panX = drag.panX + ((e.clientX || 0) - drag.x);
+    panY = drag.panY + ((e.clientY || 0) - drag.y);
+    applyTransform();
+  }
+
+  function onDragEnd() {
+    if (!drag) return;
+    drag = null;
+    var stage = App.$('graphStage');
+    if (stage) stage.classList.remove('dragging');
+  }
+
+  function onWheel(e) {
+    if (e.deltaY === undefined && e.wheelDelta === undefined) return;
+    if (e.preventDefault) e.preventDefault();
+    var delta = e.deltaY != null ? e.deltaY : -e.wheelDelta;
+    zoomBy(delta < 0 ? 1.12 : 1 / 1.12, e.clientX, e.clientY);
   }
 
   function bindTip(node, data) {
