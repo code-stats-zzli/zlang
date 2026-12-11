@@ -61,8 +61,25 @@ public class ZDemoController {
     /** 「代码」页签：选中目录或单文件，走底层加载 + CREATE CLASS 逻辑创建类。 */
     @PostMapping("/source/create-class")
     public Map<String, Object> createClass(@RequestBody Map<String, Object> body) {
-        return call(() -> ok("result", service.createClassesFromSource(
-                str(body, "sessionId"), str(body, "dir"), str(body, "file"))));
+        String sessionId = str(body, "sessionId");
+        String dir = str(body, "dir");
+        String file = str(body, "file");
+        String scope = str(body, "scope");
+        return call(() -> ok("result", "workspace".equals(scope)
+                ? service.createClassesFromWorkspace(sessionId, dir, file)
+                : service.createClassesFromSource(sessionId, dir, file)));
+    }
+
+    /** 「代码」页签的工作目录树：项目根下的目录与 .z 文件（含内容）。 */
+    @GetMapping("/workspace/tree")
+    public Map<String, Object> workspaceTree() {
+        return call(() -> ok("workspace", service.workspaceTree()));
+    }
+
+    /** 「代码」页签：读取工作目录单个 .z 文件内容。 */
+    @PostMapping("/workspace/file")
+    public Map<String, Object> workspaceFile(@RequestBody Map<String, Object> body) {
+        return call(() -> ok("file", service.workspaceFile(str(body, "path"))));
     }
 
     /** 加载源码并调用顶层函数。 */

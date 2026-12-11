@@ -162,8 +162,12 @@
           <div class="toplevel-panel" data-toptab="code">
             <div class="subpanel active" id="centerCode">
               <div class="code-controls">
-                <select id="codeDirSelect" class="sel"></select>
-                <select id="codeFileSelect" class="sel"></select>
+                <select id="codeScopeSelect" class="sel code-scope" title="选择源码来源">
+                  <option value="demo">示例目录</option>
+                  <option value="workspace">工作目录</option>
+                </select>
+                <select id="codeDirSelect" class="sel code-dir" title="选择目录"></select>
+                <select id="codeFileSelect" class="sel code-file" title="选择文件或整个目录"></select>
                 <button id="codeViewBtn" class="btn ghost mini">查看文件</button>
                 <button id="codeLoadBtn" class="btn primary mini">加载并创建类</button>
                 <span class="badge" id="codeCurrentClass">未选中类</span>

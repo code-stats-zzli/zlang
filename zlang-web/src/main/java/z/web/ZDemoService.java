@@ -10,10 +10,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -32,6 +36,10 @@ public class ZDemoService implements DisposableBean {
         DEMO_DIRS.put("v2-directory", "examples/v2/directory-demo");
         DEMO_DIRS.put("dynamic-render", "demos/dynamic-render");
     }
+
+    /** 工作目录浏览时忽略的构建/工具目录，避免把依赖和产物暴露给演示接口。 */
+    private static final Set<String> WORKSPACE_EXCLUDED_DIRS = new HashSet<>(Arrays.asList(
+            ".git", ".idea", ".workbuddy", ".mvn", "target", "build", "node_modules", ".zrun"));
 
     private static final String LOOP_CLASS = "TickCounter";
     private static final long LOOP_INTERVAL_MS = 2000L;
@@ -135,12 +143,31 @@ public class ZDemoService implements DisposableBean {
      * 不补 main、不执行入口、不调用任何顶层函数（不做方法级运行）。
      */
     public Map<String, Object> createClassesFromSource(String sessionId, String dirId, String file) throws Exception {
-        Path dir = demoDir(dirId);
+        return createClassesUnder(sessionId, demoDir(dirId), dirId, file);
+    }
+
+    /**
+     * 「代码」页签的工作目录版本：dirPath 是相对项目根的安全路径，可以是目录或单个 .z 文件。
+     * 与白名单示例走完全相同的底层类加载逻辑，不做函数级运行。
+     */
+    public Map<String, Object> createClassesFromWorkspace(String sessionId, String dirPath, String file) throws Exception {
+        Path target = workspacePath(dirPath);
+        if (Files.isRegularFile(target)) {
+            if (!target.toString().endsWith(".z")) throw new IllegalArgumentException("工作目录文件必须是 .z 源码: " + dirPath);
+            return createClassesUnder(sessionId, target.getParent(), dirPath, target.getFileName().toString());
+        }
+        if (!Files.isDirectory(target)) throw new IllegalArgumentException("工作目录路径不存在: " + dirPath);
+        return createClassesUnder(sessionId, target, dirPath, file);
+    }
+
+    /** 把目录下的完整 class 块注册到运行态；dirLabel 只用于日志与回显。 */
+    private Map<String, Object> createClassesUnder(String sessionId, Path dir, String dirLabel, String file) throws Exception {
         List<Path> selected = new ArrayList<>();
         if (file != null && !file.trim().isEmpty()) {
             Path single = dir.resolve(file).normalize();
-            if (!single.startsWith(dir) || !Files.isRegularFile(single)) {
-                throw new IllegalArgumentException("文件不在白名单目录内: " + file);
+            Path base = dir.toAbsolutePath().normalize();
+            if (!single.toAbsolutePath().normalize().startsWith(base) || !Files.isRegularFile(single)) {
+                throw new IllegalArgumentException("文件不在指定目录内: " + file);
             }
             selected.add(single);
         } else {
@@ -189,7 +216,7 @@ public class ZDemoService implements DisposableBean {
         String classNames = created.stream().map(c -> String.valueOf(c.get("class")))
                 .collect(Collectors.joining(", "));
         String scope = wholeDir ? "（整个目录）" : " / " + file;
-        String head = "目录: " + dirId + scope + "\n加载文件: " + fileNames + "\n";
+        String head = "目录: " + dirLabel + scope + "\n加载文件: " + fileNames + "\n";
         boolean allOk = registered > 0 && registered == created.size();
         String summary;
         if (created.isEmpty()) {
@@ -199,7 +226,7 @@ public class ZDemoService implements DisposableBean {
                     + (allOk ? "[OK] " : "[ERR] ") + registered + "/" + created.size()
                     + " 个完整类已注册（仅类加载，不运行 main / 顶层函数）";
         }
-        h.logSql("[代码页] 完整类加载 " + dirId, allOk, summary);
+        h.logSql("[代码页] 完整类加载 " + dirLabel, allOk, summary);
 
         Map<String, Object> loaded = new LinkedHashMap<>();
         loaded.put("mode", "class-only");
@@ -207,13 +234,98 @@ public class ZDemoService implements DisposableBean {
         loaded.put("classes", created.size());
         loaded.put("note", "仅注册完整类定义，不执行 main 或顶层函数");
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("dir", dirId);
+        out.put("dir", dirLabel);
         out.put("file", wholeDir ? null : file);
         out.put("files", files);
         out.put("loaded", loaded);
         out.put("created", created);
         out.put("message", summary);
         return out;
+    }
+
+    /**
+     * 工作目录树：列出项目根下的直接子目录和各级 .z 文件（含内容），
+     * 供代码页选择目录或单文件。始终限制在项目根内并跳过构建/工具目录。
+     */
+    public Map<String, Object> workspaceTree() {
+        Path root = projectRoot().toAbsolutePath().normalize();
+        List<Map<String, Object>> dirs = new ArrayList<>();
+        List<Map<String, Object>> files = new ArrayList<>();
+        try (Stream<Path> stream = Files.walk(root)) {
+            List<Path> paths = stream.filter(Files::isRegularFile)
+                    .filter(p -> p.toString().endsWith(".z"))
+                    .filter(p -> !excludedByParent(root, p))
+                    .sorted(Comparator.comparing(Path::toString))
+                    .collect(Collectors.toList());
+            Set<String> seenDirs = new HashSet<>();
+            for (Path path : paths) {
+                Map<String, Object> f = new LinkedHashMap<>();
+                f.put("path", relativeToRoot(root, path));
+                f.put("size", Files.size(path));
+                f.put("content", readSource(path));
+                files.add(f);
+                Path parent = path.getParent();
+                while (parent != null && !parent.equals(root) && parent.startsWith(root)) {
+                    String rel = relativeToRoot(root, parent);
+                    if (seenDirs.add(rel)) {
+                        Map<String, Object> d = new LinkedHashMap<>();
+                        d.put("path", rel);
+                        dirs.add(d);
+                    }
+                    parent = parent.getParent();
+                }
+            }
+        } catch (Exception e) {
+            throw new IllegalStateException("读取工作目录失败", e);
+        }
+        dirs.sort(Comparator.comparing(d -> String.valueOf(d.get("path"))));
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("root", root.toString());
+        out.put("directories", dirs);
+        out.put("files", files);
+        return out;
+    }
+
+    /** 读取工作目录下某个 .z 文件的内容（安全路径）。 */
+    public Map<String, Object> workspaceFile(String relPath) {
+        Path path = workspacePath(relPath);
+        if (!Files.isRegularFile(path) || !path.toString().endsWith(".z")) {
+            throw new IllegalArgumentException("不是 .z 源码文件: " + relPath);
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("path", relPath);
+        try {
+            out.put("content", readSource(path));
+        } catch (Exception e) {
+            throw new IllegalStateException("读取源码失败", e);
+        }
+        return out;
+    }
+
+    /** 把相对项目根的路径解析为绝对路径，拒绝 .. 越界。 */
+    private static Path workspacePath(String relPath) {
+        Path root = projectRoot().toAbsolutePath().normalize();
+        if (relPath == null || relPath.trim().isEmpty()) return root;
+        Path target = root.resolve(relPath).normalize();
+        if (!target.startsWith(root) || excludedByParent(root, target)) {
+            throw new IllegalArgumentException("路径超出工作目录: " + relPath);
+        }
+        return target;
+    }
+
+    private static boolean excludedByParent(Path root, Path target) {
+        Path cur = target;
+        while (cur != null && !cur.equals(root) && cur.startsWith(root)) {
+            String name = cur.getFileName().toString();
+            if (WORKSPACE_EXCLUDED_DIRS.contains(name)) return true;
+            if (name.startsWith(".")) return true;
+            cur = cur.getParent();
+        }
+        return false;
+    }
+
+    private static String relativeToRoot(Path root, Path path) {
+        return root.relativize(path).toString().replace('\\', '/');
     }
 
     private static String readSource(Path path) throws Exception {

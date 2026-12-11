@@ -30,7 +30,7 @@
 
 **示例语法约定**：对外“源码运行”示例（Launcher 默认源码、`ZHost.examples()`、Web 前端示例、`examples/v2/*.z`、`demos/dynamic-render/*.z`、`examples/sql/*.sql`、AI 生成的 Z 代码）统一使用类 Java 语法；`fn/var/->` v1 语法仅用于 `examples/*.z` 的历史 golden 回归，后续废弃，不再作为新示例或演示入口。
 
-**Web 运行态约定**：中栏顶层页签固定为 `类 / SQL / 代码 / 关系图`；SQL 只有执行区，代码独立成页。代码页的目录/文件选择、查看、类加载与「当前类 DDL / 修改」按钮在同一控制行；DDL 只在弹窗查看/复制/修改，并随文件切换实时更新。`POST /api/source/create-class` 只按完整类定义加载——从选中文件抽取 `class` 块，逐个走 `CREATE OR REPLACE CLASS ... FROM SOURCE` 注册；不补 `main`、不运行入口、不调用顶层函数。
+**Web 运行态约定**：中栏顶层页签固定为 `类 / SQL / 代码 / 关系图`；SQL 只有执行区，代码独立成页。代码页来源可为「示例目录」或「工作目录」（`GET /api/workspace/tree`，项目根下所有 `.z`，排除 `target`/`build`/隐藏目录），可选项目根、子目录或单个 `.z`；目录/文件选择、查看、类加载与「当前类 DDL / 修改」按钮在同一控制行，两个下拉按合理比例占宽。`POST /api/source/create-class` 的 `scope=workspace` 时 `dir` 是相对项目根的安全路径（`POST /api/workspace/file` 读取单文件内容，越界拒绝），两种来源都只按完整类定义加载——从选中文件抽取 `class` 块，逐个走 `CREATE OR REPLACE CLASS ... FROM SOURCE` 注册；不补 `main`、不运行入口、不调用顶层函数。DDL 弹窗按 `类 / 字段 / 方法` 三个独立区块显示各自内容与 DDL；SQL 运行示例覆盖删除实例（`DELETE FROM ... WHERE OID = @n`）、实例不存在与语法错误，失败进底部 SQL 日志。
 
 **Web 关系图约定**：`GET /api/graph?sessionId=` 返回 `nodes`（`kind=class|object`）+ `edges`（`kind=type|own|heap`），实例不做截断。`js/graph-tab.js` 从无入边类作入口按层次布局，实线箭头表示引用、虚线表示实例归属；悬浮节点显示类/对象详情；点「重新渲染」重新拉取并整图重画，禁止只靠局部 DOM 拼贴。
 

@@ -201,9 +201,15 @@ textarea:focus { border-color: var(--accent); }
   border-radius: 8px; padding: 6px 8px; font-size: 12px; min-height: 80px;
 }
 
-/* 代码页：目录/单文件选择 + 源码查看 + 当前类 DDL 弹窗入口 */
+/* 代码页：来源/目录/单文件选择 + 源码查看 + 当前类 DDL 弹窗入口 */
 .code-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 0 0 auto; }
 .code-controls .sel { margin-right: 0; }
+.code-controls .code-scope { flex: 0 0 104px; width: 104px; min-width: 104px; }
+.code-controls .code-dir { flex: 1 1 200px; width: 30%; min-width: 150px; }
+.code-controls .code-file { flex: 1 1 180px; width: 26%; min-width: 140px; }
+/* 各面板里的通用下拉框也按比例占宽，避免又细又长 */
+.col-head > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.col-head .sel { flex: 1 1 180px; width: clamp(150px, 22vw, 320px); min-width: 130px; margin-right: 0; }
 .code-split { display: flex; flex: 1 1 auto; min-height: 0; }
 .code-pane { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; gap: 6px; }
 .code-pane-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; }
@@ -354,3 +360,27 @@ textarea:focus { border-color: var(--accent); }
 @media (max-width: 800px) { .form-row { grid-template-columns: 1fr; } }
 .modal-actions-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0; }
 .modal-actions-inline b { color: var(--muted); font-size: 12px; margin-right: 4px; }
+
+/* 类编辑弹窗：类 / 字段 / 方法三个独立区块，各自的 DDL 与内容分开显示 */
+.modal-sections { display: flex; flex-direction: column; gap: 10px; }
+.section-tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--border); }
+.section-tab {
+  background: none; border: none; border-bottom: 2px solid transparent; color: var(--muted);
+  padding: 7px 14px; cursor: pointer; font-size: 13px;
+}
+.section-tab:hover { color: var(--text); }
+.section-tab.active { color: var(--accent-2); border-bottom-color: var(--accent-2); }
+.section-panel { display: none; flex-direction: column; gap: 8px; padding-top: 10px; }
+.section-panel.active { display: flex; }
+.section-panel .muted { line-height: 1.5; }
+.ddl-line {
+  margin: 0; padding: 8px 10px; background: #0b1020; border: 1px solid var(--border); border-radius: 6px;
+  font-family: Consolas, "Courier New", monospace; font-size: 11px; line-height: 1.5;
+  white-space: pre-wrap; word-break: break-word; cursor: pointer;
+}
+.ddl-line:hover { border-color: var(--accent); }
+.item-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.item-btn { border: 1px solid var(--border); background: var(--panel-2); color: var(--text); border-radius: 6px; padding: 5px 10px; font-size: 12px; cursor: pointer; }
+.item-btn:hover { border-color: var(--accent); }
+.item-btn.active { border-color: var(--accent-2); color: var(--accent-2); }
+.method-view { margin: 0; padding: 8px 10px; background: #0b1020; border: 1px solid var(--border); border-radius: 6px; white-space: pre-wrap; word-break: break-word; font-family: Consolas, "Courier New", monospace; font-size: 11px; line-height: 1.5; max-height: 180px; overflow: auto; }

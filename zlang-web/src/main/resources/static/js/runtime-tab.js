@@ -10,6 +10,7 @@
   var treeState = { classes: {} };
   var logCleared = false;
   var sourceBrowser = [];
+  var workspaceTree = null;
   var modalClassName = null;
 
   var FALLBACK_BROWSER = [
@@ -44,7 +45,20 @@
 'INSERT INTO Node (id) VALUES (1);\n' +
 'INSERT INTO Node (id) VALUES (2);\n' +
 'INSERT INTO Edge (fromNode, toNode, weight) VALUES (@1, @2, 7);\n' +
-'SELECT OID, fromNode, toNode, weight FROM Edge;' }
+'SELECT OID, fromNode, toNode, weight FROM Edge;' },
+    { id: 'rt-delete-instance', title: '删除实例 · DELETE', code:
+'CREATE OR REPLACE CLASS TrashBin (n int DEFAULT 0);\n' +
+'INSERT INTO TrashBin (n) VALUES (1);\n' +
+'INSERT INTO TrashBin (n) VALUES (2);\n' +
+'SELECT OID, n FROM TrashBin;\n' +
+'DELETE FROM TrashBin WHERE OID = @1;\n' +
+'SELECT OID, n FROM TrashBin;' },
+    { id: 'rt-error-missing', title: '错误示例 · 实例不存在', code:
+'-- CALL 一个不存在的 OID，错误会显示在底部「SQL执行」日志\n' +
+'CALL @999999.step();' },
+    { id: 'rt-syntax-error', title: '错误示例 · 语法错误', code:
+'-- 故意写错语法，错误会显示在底部「SQL执行」日志\n' +
+'SELECT FROM ;' }
   ];
 
   var TYPES = ['byte', 'short', 'int', 'long', 'float', 'double', 'char', 'boolean'];
@@ -81,7 +95,12 @@
         });
       };
 
-      // 代码页：目录/单文件查看 + 仅按类完整加载
+      // 代码页：示例目录 / 工作目录 两种来源，选目录或单文件查看 + 仅按类完整加载
+      App.$('codeScopeSelect').onchange = function () {
+        sourceBrowser = [];
+        workspaceTree = null;
+        loadSourceBrowser();
+      };
       App.$('codeDirSelect').onchange = function () { fillCodeFileSelect(); syncFileClass(); };
       App.$('codeFileSelect').onchange = syncFileClass;
       App.$('codeViewBtn').onclick = viewSelectedSource;
@@ -190,8 +209,24 @@
     shell.classList.add('dock-bottom');
   }
 
-  // ---------- 代码页：白名单目录 + 单文件 ----------
+  // ---------- 代码页：示例目录 / 工作目录 + 单文件 ----------
+  function codeScope() {
+    var sel = App.$('codeScopeSelect');
+    return sel && sel.value === 'workspace' ? 'workspace' : 'demo';
+  }
+
   function loadSourceBrowser() {
+    if (codeScope() === 'workspace') {
+      App.api('/api/workspace/tree', null, function (data) {
+        if (data.ok && data.workspace) {
+          workspaceTree = data.workspace;
+          fillCodeDirSelect(normalizeWorkspaceDirs(data.workspace));
+        } else {
+          fillCodeDirSelect([]);
+        }
+      });
+      return;
+    }
     App.api('/api/source/tree', null, function (data) {
       if (data.ok && Array.isArray(data.directories) && data.directories.length) {
         fillCodeDirSelect(data.directories);
@@ -199,6 +234,29 @@
         fillCodeDirSelect(FALLBACK_BROWSER);
       }
     });
+  }
+
+  /** 工作目录扁平清单整理为「目录 -> 直属 .z 文件」；每个 .z 也单独作为可选文件项。 */
+  function normalizeWorkspaceDirs(ws) {
+    var files = ws.files || [];
+    var dirPaths = (ws.directories || []).map(function (d) { return d.path; });
+    var dirs = [{ id: '', title: '（项目根 · 全部 .z）', path: '', files: [] }];
+    dirPaths.forEach(function (p) {
+      dirs.push({ id: p, title: '目录 · ' + p, path: p, files: [] });
+    });
+    files.forEach(function (f) {
+      var parts = f.path.split('/');
+      var name = parts.pop();
+      var parent = parts.join('/');
+      var entry = { name: name, path: f.path, content: f.content || '', size: f.size };
+      dirs[0].files.push({ name: f.path, path: f.path, content: f.content || '', size: f.size });
+      for (var i = 0; i < dirs.length; i++) {
+        if (dirs[i].id === parent) { dirs[i].files.push(entry); break; }
+      }
+      dirs.push({ id: f.path, title: '文件 · ' + f.path, path: f.path, files: [entry] });
+    });
+    dirs.forEach(function (d) { d.files.sort(function (a, b) { return a.name.localeCompare(b.name); }); });
+    return dirs;
   }
 
   function fillCodeDirSelect(items) {
@@ -316,7 +374,7 @@
     var files = selectedSourceFiles();
     var file = App.$('codeFileSelect').value;
     var text = files.map(function (f) {
-      return '// ===== ' + f.name + ' =====\n' + (f.content || '');
+      return '// ===== ' + (f.path || f.name) + ' =====\n' + (f.content || '');
     }).join('\n\n');
     App.$('codeFileView').textContent = text || '// 没有可显示的源码文件';
     App.$('codeFileBadge').textContent = file || ('整个目录 · ' + files.length + ' 文件');
@@ -325,11 +383,12 @@
   function loadSelectedSource() {
     var dirId = App.$('codeDirSelect').value;
     var file = App.$('codeFileSelect').value;
+    var scope = codeScope();
     var btn = App.$('codeLoadBtn');
-    if (!dirId) { flashButton(btn, '请先选择目录'); return; }
+    if (!dirId && !file) { flashButton(btn, '请选择目录或文件'); return; }
     var label = btn.textContent;
     btn.textContent = '加载中…';
-    App.api('/api/source/create-class', { sessionId: App.sessionId, dir: dirId, file: file }, function (data) {
+    App.api('/api/source/create-class', { sessionId: App.sessionId, scope: scope, dir: dirId, file: file }, function (data) {
       btn.textContent = label;
       if (!data.ok) { flashButton(btn, '注册失败 · 见 SQL 日志'); return; }
       var created = (data.result && data.result.created) || [];
@@ -619,47 +678,140 @@
     out.scrollTop = out.scrollHeight;
   }
 
-  // ---------- 类编辑弹窗 ----------
+  // ---------- 类编辑弹窗：类 / 字段 / 方法各自独立内容与 DDL ----------
   function openClassEditor(cls) {
     if (!cls) return;
     modalClassName = cls.name;
-    var content = document.createElement('div');
-    content.className = 'modal-grid';
+    var fields = cls.fields || [];
+    var methods = cls.methods || [];
     var typeOptions = TYPES.concat(classNames().filter(function (n) { return TYPES.indexOf(n) < 0; }));
+    var content = document.createElement('div');
+    content.className = 'modal-grid modal-sections';
+
     content.innerHTML = ''
-      + '<label>可执行 DDL（改完点「应用 DDL」）'
+      + '<div class="section-tabs" id="modalSectionTabs">'
+      + '<button type="button" class="section-tab active" data-section="class">类</button>'
+      + '<button type="button" class="section-tab" data-section="fields">字段</button>'
+      + '<button type="button" class="section-tab" data-section="methods">方法</button>'
+      + '</div>'
+      + '<div class="section-panel active" data-section="class">'
+      + '<div class="detail-head"><b>类 · ' + App.escapeHtml(cls.name) + '</b>'
+      + '<span class="badge">版本 ' + App.escapeHtml(cls.version == null ? '-' : cls.version) + '</span></div>'
+      + '<label>类 DDL（可执行，改完点「应用 DDL」）'
       + '<textarea id="classDdlText" class="modal-code">' + App.escapeHtml(cls.ddl || '') + '</textarea></label>'
-      + '<label>渲染源码（只读）<textarea id="classSourceText" class="modal-code" readonly>'
+      + '<label>类源码（只读）<textarea id="classSourceText" class="modal-code" readonly>'
       + App.escapeHtml(cls.source || '') + '</textarea></label>'
+      + '<div class="muted">类级 DDL 用 <code>CREATE OR REPLACE CLASS ... FROM SOURCE $$...$$</code> 整体重建类定义。</div>'
+      + '</div>'
+      + '<div class="section-panel" data-section="fields">'
+      + '<div class="detail-head"><b>字段</b><span class="badge">' + fields.length + ' 个字段</span></div>'
+      + '<div class="item-list">' + (fields.length ? fields.map(function (f) {
+          return '<button type="button" class="item-btn" data-field="' + App.escapeHtml(f.name) + '">'
+            + App.escapeHtml(f.name) + ' : ' + App.escapeHtml(f.type) + '</button>';
+        }).join('') : '<span class="muted">暂无字段</span>') + '</div>'
+      + '<div id="fieldDetail" class="section-detail"></div>'
       + '<div class="form-row">'
       + '<label>新增字段<input id="newFieldName" type="text" placeholder="字段名"></label>'
       + '<label>类型<select id="newFieldType">' + options(typeOptions) + '</select></label>'
       + '<label>默认值<input id="newFieldDefault" type="text" placeholder="0 / true / 留空"></label>'
       + '</div>'
       + '<div class="form-row">'
-      + '<label>修改字段<select id="modifyFieldName">' + options((cls.fields || []).map(function (f) { return f.name; })) + '</select></label>'
+      + '<label>修改字段<select id="modifyFieldName">' + options(fields.map(function (f) { return f.name; })) + '</select></label>'
       + '<label>新类型<select id="modifyFieldType">' + options(typeOptions) + '</select></label>'
       + '</div>'
+      + '<div class="modal-actions-inline">'
+      + '<button type="button" class="btn ghost mini" id="addFieldBtn">新增字段</button>'
+      + '<button type="button" class="btn ghost mini" id="modifyFieldBtn">修改字段类型</button>'
+      + '<button type="button" class="btn ghost mini" id="dropFieldBtn">删除选中字段</button>'
+      + '</div>'
+      + '</div>'
+      + '<div class="section-panel" data-section="methods">'
+      + '<div class="detail-head"><b>方法</b><span class="badge">' + methods.length + ' 个方法</span></div>'
+      + '<div class="item-list">' + (methods.length ? methods.map(function (m) {
+          return '<button type="button" class="item-btn" data-method="' + App.escapeHtml(m.name) + '">'
+            + App.escapeHtml(m.name) + '()</button>';
+        }).join('') : '<span class="muted">暂无方法</span>') + '</div>'
+      + '<div id="methodDetail" class="section-detail"></div>'
       + '<label>新增方法名<input id="newMethodName" type="text" placeholder="例如 mark"></label>'
       + '<label>方法源码<textarea id="newMethodSource" class="modal-code">public int mark() { return 1; }</textarea></label>'
-      + '<div class="modal-actions-inline"><b>已有字段</b>'
-      + (cls.fields || []).map(function (f) {
-          return '<button type="button" class="btn ghost mini" data-drop-field="' + App.escapeHtml(f.name) + '">删除 ' + App.escapeHtml(f.name) + '</button>';
-        }).join('') + '</div>'
-      + '<div class="modal-actions-inline"><b>已有方法</b>'
-      + (cls.methods || []).map(function (m) {
-          return '<button type="button" class="btn ghost mini" data-drop-method="' + App.escapeHtml(m.name) + '">删除 ' + App.escapeHtml(m.name) + '</button>';
-        }).join('') + '</div>'
+      + '<div class="modal-actions-inline">'
+      + '<button type="button" class="btn ghost mini" id="addMethodBtn">新增方法</button>'
+      + '<button type="button" class="btn ghost mini" id="dropMethodBtn">删除选中方法</button>'
+      + '</div>'
+      + '</div>'
       + '<pre id="classModalResult" class="mini-out">// 等待操作</pre>';
 
-    content.querySelectorAll('[data-drop-field]').forEach(function (button) {
-      button.onclick = function () {
-        applySql('ALTER CLASS ' + cls.name + ' DROP FIELD ' + button.dataset.dropField + ';', '字段已删除');
+    // 区块切换：每个区块只显示自己的内容与 DDL
+    content.querySelectorAll('.section-tab').forEach(function (tab) {
+      tab.onclick = function () {
+        content.querySelectorAll('.section-tab').forEach(function (t) { t.classList.remove('active'); });
+        content.querySelectorAll('.section-panel').forEach(function (p) { p.classList.remove('active'); });
+        tab.classList.add('active');
+        var panel = content.querySelector('.section-panel[data-section="' + tab.dataset.section + '"]');
+        if (panel) panel.classList.add('active');
       };
     });
-    content.querySelectorAll('[data-drop-method]').forEach(function (button) {
+
+    var selectedField = fields.length ? fields[0].name : null;
+    var selectedMethod = methods.length ? methods[0].name : null;
+
+    function ddlLine(text) {
+      return '<pre class="ddl-line" title="点击填入 SQL 编辑器">' + App.escapeHtml(text) + '</pre>';
+    }
+
+    function renderFieldDetail() {
+      var host = App.$('fieldDetail');
+      if (!host) return;
+      var field = fields.filter(function (f) { return f.name === selectedField; })[0];
+      if (!field) { host.innerHTML = '<div class="muted">选择一个字段查看字段内容与 DDL</div>'; return; }
+      var addDdl = 'ALTER CLASS ' + cls.name + ' ADD FIELD ' + field.name + ' ' + field.type
+        + (field.default ? ' DEFAULT ' + field.default : '') + ';';
+      var modifyDdl = 'ALTER CLASS ' + cls.name + ' MODIFY FIELD ' + field.name + ' FROM '
+        + field.type + ' TO ' + field.type + ';';
+      var dropDdl = 'ALTER CLASS ' + cls.name + ' DROP FIELD ' + field.name + ';';
+      host.innerHTML = '<div class="detail-head"><b>' + App.escapeHtml(field.name) + '</b>'
+        + '<span class="badge">槽位 ' + App.escapeHtml(field.slot) + '</span></div>'
+        + '<div class="muted">类型 ' + App.escapeHtml(field.type) + ' · 默认值 '
+        + App.escapeHtml(field.default) + ' · 引用 '
+        + App.escapeHtml(field.reference || '无') + '</div>'
+        + '<b>字段 DDL</b>' + ddlLine(addDdl) + ddlLine(modifyDdl) + ddlLine(dropDdl);
+      host.querySelectorAll('.ddl-line').forEach(function (line) {
+        line.onclick = function () { copyDdlToSql(line.textContent); };
+      });
+      App.$('modifyFieldName').value = field.name;
+    }
+
+    function renderMethodDetail() {
+      var host = App.$('methodDetail');
+      if (!host) return;
+      var method = methods.filter(function (m) { return m.name === selectedMethod; })[0];
+      if (!method) { host.innerHTML = '<div class="muted">选择一个方法查看方法源码与 DDL</div>'; return; }
+      var addDdl = 'ALTER CLASS ' + cls.name + ' ADD METHOD ' + method.name + ' AS $$'
+        + (method.source || '') + '$$;';
+      var dropDdl = 'ALTER CLASS ' + cls.name + ' DROP METHOD ' + method.name + ';';
+      host.innerHTML = '<div class="detail-head"><b>' + App.escapeHtml(method.name) + '()</b>'
+        + '<span class="badge">' + App.escapeHtml(method.descriptor || '') + '</span></div>'
+        + '<b>方法源码</b><pre class="method-view">' + App.escapeHtml(method.source || '') + '</pre>'
+        + '<b>方法 DDL</b>' + ddlLine(addDdl) + ddlLine(dropDdl);
+      host.querySelectorAll('.ddl-line').forEach(function (line) {
+        line.onclick = function () { copyDdlToSql(line.textContent); };
+      });
+    }
+
+    content.querySelectorAll('[data-field]').forEach(function (button) {
       button.onclick = function () {
-        applySql('ALTER CLASS ' + cls.name + ' DROP METHOD ' + button.dataset.dropMethod + ';', '方法已删除');
+        selectedField = button.dataset.field;
+        content.querySelectorAll('[data-field]').forEach(function (b) { b.classList.remove('active'); });
+        button.classList.add('active');
+        renderFieldDetail();
+      };
+    });
+    content.querySelectorAll('[data-method]').forEach(function (button) {
+      button.onclick = function () {
+        selectedMethod = button.dataset.method;
+        content.querySelectorAll('[data-method]').forEach(function (b) { b.classList.remove('active'); });
+        button.classList.add('active');
+        renderMethodDetail();
       };
     });
 
@@ -671,32 +823,44 @@
       { label: '应用 DDL', primary: true, onClick: function () {
         applySql(App.$('classDdlText').value, 'DDL 已应用');
       } },
-      { label: '新增字段', onClick: function () {
-        var name = App.$('newFieldName').value.trim();
-        if (!name) return modalError('请填写字段名');
-        var type = App.$('newFieldType').value;
-        var def = App.$('newFieldDefault').value.trim();
-        var sql = 'ALTER CLASS ' + cls.name + ' ADD FIELD ' + name + ' ' + type
-          + (def ? ' DEFAULT ' + def : '') + ';';
-        applySql(sql, '字段已新增');
-      } },
-      { label: '修改字段类型', onClick: function () {
-        var field = cls.fields.filter(function (f) { return f.name === App.$('modifyFieldName').value; })[0];
-        if (!field) return modalError('请选择字段');
-        var next = App.$('modifyFieldType').value;
-        var sql = 'ALTER CLASS ' + cls.name + ' MODIFY FIELD ' + field.name
-          + ' FROM ' + field.type + ' TO ' + next + ';';
-        applySql(sql, '字段类型已修改');
-      } },
-      { label: '新增方法', onClick: function () {
-        var name = App.$('newMethodName').value.trim();
-        var source = App.$('newMethodSource').value.trim();
-        if (!name || !source) return modalError('请填写方法名与方法源码');
-        var sql = 'ALTER CLASS ' + cls.name + ' ADD METHOD ' + name + ' AS $$' + source + '$$;';
-        applySql(sql, '方法已新增');
-      } },
       { label: '关闭', onClick: function () { modalClassName = null; App.closeModal(); } }
     ]);
+
+    if (selectedField) renderFieldDetail();
+    if (selectedMethod) renderMethodDetail();
+    var firstField = content.querySelector('[data-field]');
+    if (firstField) firstField.classList.add('active');
+    var firstMethod = content.querySelector('[data-method]');
+    if (firstMethod) firstMethod.classList.add('active');
+
+    App.$('addFieldBtn').onclick = function () {
+      var name = App.$('newFieldName').value.trim();
+      if (!name) return modalError('请填写字段名');
+      var type = App.$('newFieldType').value;
+      var def = App.$('newFieldDefault').value.trim();
+      applySql('ALTER CLASS ' + cls.name + ' ADD FIELD ' + name + ' ' + type
+        + (def ? ' DEFAULT ' + def : '') + ';', '字段已新增');
+    };
+    App.$('modifyFieldBtn').onclick = function () {
+      var field = fields.filter(function (f) { return f.name === selectedField; })[0];
+      if (!field) return modalError('请选择字段');
+      applySql('ALTER CLASS ' + cls.name + ' MODIFY FIELD ' + field.name
+        + ' FROM ' + field.type + ' TO ' + App.$('modifyFieldType').value + ';', '字段类型已修改');
+    };
+    App.$('dropFieldBtn').onclick = function () {
+      if (!selectedField) return modalError('请选择字段');
+      applySql('ALTER CLASS ' + cls.name + ' DROP FIELD ' + selectedField + ';', '字段已删除');
+    };
+    App.$('addMethodBtn').onclick = function () {
+      var name = App.$('newMethodName').value.trim();
+      var source = App.$('newMethodSource').value.trim();
+      if (!name || !source) return modalError('请填写方法名与方法源码');
+      applySql('ALTER CLASS ' + cls.name + ' ADD METHOD ' + name + ' AS $$' + source + '$$;', '方法已新增');
+    };
+    App.$('dropMethodBtn').onclick = function () {
+      if (!selectedMethod) return modalError('请选择方法');
+      applySql('ALTER CLASS ' + cls.name + ' DROP METHOD ' + selectedMethod + ';', '方法已删除');
+    };
   }
 
   /** 弹窗内把 DDL 填入 SQL 编辑器并切到 SQL 执行页，执行信息仍只进底部日志。 */
