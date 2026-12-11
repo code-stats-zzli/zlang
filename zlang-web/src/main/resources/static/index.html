@@ -92,7 +92,12 @@
       <div class="runtime-tools">
         <span class="badge" id="runtimeClock">--:--:--</span>
         <span class="badge" id="statusSummary">循环未启动</span>
-        <button id="liveLoopBtn" class="btn primary">▶ 执行循环实例</button>
+        <div class="run-controls">
+          <select id="runTargetSelect" class="sel run-target" title="替换运行示例"></select>
+          <span class="badge" id="runMainClass">示例 · 未选择</span>
+          <button id="runOnceBtn" class="btn ghost mini">单次运行</button>
+          <button id="liveLoopBtn" class="btn primary mini">▶ 循环运行</button>
+        </div>
         <button id="dockToggleBtn" class="btn ghost">停靠：下方</button>
         <button id="refreshRuntimeBtn" class="btn ghost">立即刷新</button>
       </div>
@@ -161,25 +166,25 @@
 
           <div class="toplevel-panel" data-toptab="code">
             <div class="subpanel active" id="centerCode">
-              <div class="code-controls">
-                <select id="codeScopeSelect" class="sel code-scope" title="选择源码来源">
-                  <option value="demo">示例目录</option>
-                  <option value="workspace">工作目录</option>
-                </select>
-                <select id="codeDirSelect" class="sel code-dir" title="选择目录"></select>
-                <select id="codeFileSelect" class="sel code-file" title="选择文件或整个目录"></select>
-                <button id="codeViewBtn" class="btn ghost mini">查看文件</button>
-                <button id="codeLoadBtn" class="btn primary mini">加载并创建类</button>
-                <span class="badge" id="codeCurrentClass">未选中类</span>
-                <button id="classDdlBtn" class="btn ghost mini" disabled>当前类 DDL / 修改</button>
-              </div>
-              <div class="code-split">
-                <div class="code-pane">
-                  <div class="code-pane-head"><b>源码文件内容</b><span class="badge" id="codeFileBadge">未选择</span></div>
-                  <pre id="codeFileView" class="code-file-view">// 选择目录/文件后点击「查看文件」</pre>
+              <div class="code-head">
+                <div>
+                  <b>工作目录</b>
+                  <span class="muted">左侧选文件或目录，右侧自动显示并设为当前加载目标。</span>
+                </div>
+                <div>
+                  <span class="badge" id="codeCurrentClass">未选中类</span>
+                  <button id="codeLoadBtn" class="btn primary mini">加载并创建类</button>
+                  <button id="classDdlBtn" class="btn ghost mini" disabled>当前类 DDL / 修改</button>
                 </div>
               </div>
-              <div class="muted">当前类随文件切换实时更新；点「当前类 DDL / 修改」在弹窗查看/复制/修改。目录加载结果统一显示在底部「SQL执行」日志，仅按完整类加载。</div>
+              <div class="code-workbench">
+                <aside id="codeWorkspaceTree" class="code-tree"><div class="muted">加载中…</div></aside>
+                <div class="code-pane">
+                  <div class="code-pane-head"><b>文件内容 / 目录内容</b><span class="badge" id="codeFileBadge">未选择</span></div>
+                  <pre id="codeFileView" class="code-file-view">// 从左侧选择文件或目录</pre>
+                  <div class="muted">仅按完整类加载；加载摘要统一显示在底部「SQL执行」日志。</div>
+                </div>
+              </div>
             </div>
           </div>
 

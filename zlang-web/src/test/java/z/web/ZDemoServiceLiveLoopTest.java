@@ -7,6 +7,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Web 运行实例测试：循环执行可停止，且运行期间仍可执行 SQL 改类。 */
@@ -42,6 +43,35 @@ class ZDemoServiceLiveLoopTest {
 
             Map<String, Object> stopped = service.stopLiveLoop(sessionId);
             assertFalse(Boolean.TRUE.equals(stopped.get("running")), String.valueOf(stopped));
+        } finally {
+            service.destroy();
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void exampleDirectoryRunsOnceAndAsLoopBody() throws Exception {
+        ZDemoService service = new ZDemoService();
+        String sessionId = service.newSession();
+        try {
+            List<Map<String, Object>> dirs = service.directories();
+            Map<String, Object> target = dirs.get(0);
+            assertEquals("v2-directory", target.get("id"));
+            assertNotNull(target.get("mainClass"), "示例目录应带运行主类");
+
+            Map<String, Object> once = service.runDirectory(sessionId, "v2-directory");
+            assertEquals("v2-directory", once.get("id"));
+            assertNotNull(once.get("result"), "单次运行应返回真实执行结果");
+
+            Map<String, Object> started = service.startExampleLoop(sessionId, "v2-directory", 20L, 2);
+            assertEquals("example", started.get("mode"));
+            assertEquals("v2-directory", started.get("dirId"));
+            assertNotNull(started.get("target"), "循环快照应显示示例主类");
+
+            Map<String, Object> loop = waitForCycles(service, sessionId, 2);
+            assertEquals("example", loop.get("mode"));
+            assertTrue(((Number) loop.get("cycles")).intValue() >= 2, String.valueOf(loop));
+            service.stopLiveLoop(sessionId);
         } finally {
             service.destroy();
         }

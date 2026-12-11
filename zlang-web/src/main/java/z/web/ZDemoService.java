@@ -19,6 +19,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
@@ -44,6 +46,8 @@ public class ZDemoService implements DisposableBean {
     private static final String LOOP_CLASS = "TickCounter";
     private static final long LOOP_INTERVAL_MS = 2000L;
     private static final int LOOP_RESET_AT = 100;
+    private static final Pattern CLASS_PATTERN = Pattern.compile("\\bclass\\s+([A-Za-z_$][\\w$]*)");
+    private static final Pattern NEW_PATTERN = Pattern.compile("\\bnew\\s+([A-Za-z_$][\\w$]*)\\s*\\(");
 
     private final ConcurrentHashMap<String, ZHost> sessions = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, LoopState> loops = new ConcurrentHashMap<>();
@@ -96,6 +100,7 @@ public class ZDemoService implements DisposableBean {
             item.put("id", e.getKey());
             item.put("title", demoTitle(e.getKey()));
             item.put("path", e.getValue());
+            item.put("mainClass", mainClassOf(e.getValue()));
             list.add(item);
         }
         return list;
@@ -112,6 +117,7 @@ public class ZDemoService implements DisposableBean {
             item.put("id", e.getKey());
             item.put("title", demoTitle(e.getKey()));
             item.put("path", e.getValue());
+            item.put("mainClass", mainClassOf(e.getValue()));
             List<Map<String, Object>> files = new ArrayList<>();
             Path dir = projectRoot().resolve(e.getValue()).toAbsolutePath().normalize();
             if (Files.isDirectory(dir)) {
@@ -382,6 +388,10 @@ public class ZDemoService implements DisposableBean {
             state.resetAt = resetAt;
             state.intervalMs = intervalMs;
             state.stopAfter = stopAfter;
+            state.mode = "method";
+            state.dirId = null;
+            state.mainClass = LOOP_CLASS;
+            state.targetLabel = "循环实例 · TickCounter.step()";
             ZHost h = host(sessionId);
             try {
                 state.oid = ensureLoopTarget(h, resetAt);
@@ -395,6 +405,46 @@ public class ZDemoService implements DisposableBean {
             }
             Thread thread = new Thread(() -> runLoop(h, state),
                     "zlang-live-loop-" + loopIds.getAndIncrement());
+            thread.setDaemon(true);
+            state.thread = thread;
+            thread.start();
+            return snapshot(state);
+        }
+    }
+
+    /**
+     * 示例循环体：每轮加载并运行选中的示例目录（等价于「单次运行」的循环版），
+     * 运行主类由 mainClassOf 推断并随快照返回，供界面直接显示。
+     */
+    public Map<String, Object> startExampleLoop(String sessionId, String dirId,
+                                                long intervalMs, int stopAfter) {
+        String key = sessionKey(sessionId);
+        LoopState state = loops.computeIfAbsent(key, k -> new LoopState());
+        synchronized (state) {
+            if (state.running) {
+                state.lastMessage = "循环已在运行，请先停止或替换运行示例";
+                return snapshot(state);
+            }
+            String target = demoTitle(dirId);
+            state.running = true;
+            state.error = null;
+            state.cycles = 0;
+            state.current = 0;
+            state.startedAt = System.currentTimeMillis();
+            state.stoppedAt = 0;
+            state.resetAt = 0;
+            state.intervalMs = intervalMs;
+            state.stopAfter = stopAfter;
+            state.mode = "example";
+            state.dirId = dirId;
+            state.mainClass = mainClassOf(DEMO_DIRS.get(dirId));
+            state.targetLabel = target + (state.mainClass == null ? "" : " · " + state.mainClass);
+            state.oid = null;
+            ZHost h = host(sessionId);
+            state.lastMessage = "示例循环已启动 · " + state.targetLabel;
+            h.log("loop", state.lastMessage);
+            Thread thread = new Thread(() -> runLoop(h, state),
+                    "zlang-example-loop-" + loopIds.getAndIncrement());
             thread.setDaemon(true);
             state.thread = thread;
             thread.start();
@@ -449,15 +499,36 @@ public class ZDemoService implements DisposableBean {
         return oid;
     }
 
+    /** 单轮运行示例目录：加载全部源码并执行 main，与「单次运行」按钮共用同一路径。 */
+    private Map<String, Object> runExampleOnce(ZHost h, String dirId) {
+        Path dir = demoDir(dirId);
+        try {
+            h.loadDirectory(dir);
+        } catch (Exception e) {
+            throw new IllegalStateException("加载示例目录失败: " + dir, e);
+        }
+        return h.run();
+    }
+
     private void runLoop(ZHost h, LoopState state) {
         try {
             while (state.running) {
-                List<Map<String, Object>> results = h.sql("CALL " + state.oid + ".step();");
-                String value = firstResult(results);
-                synchronized (state) {
-                    state.cycles++;
-                    state.current = parseInt(value, state.current + 1);
-                    state.lastMessage = "第 " + state.cycles + " 次执行，tick=" + state.current;
+                if ("example".equals(state.mode)) {
+                    Map<String, Object> executed = runExampleOnce(h, state.dirId);
+                    synchronized (state) {
+                        state.cycles++;
+                        state.current = (int) state.cycles;
+                        state.lastMessage = "第 " + state.cycles + " 次运行示例 · " + state.targetLabel
+                                + (executed.get("output") == null ? "" : " · " + executed.get("output"));
+                    }
+                } else {
+                    List<Map<String, Object>> results = h.sql("CALL " + state.oid + ".step();");
+                    String value = firstResult(results);
+                    synchronized (state) {
+                        state.cycles++;
+                        state.current = parseInt(value, state.current + 1);
+                        state.lastMessage = "第 " + state.cycles + " 次执行，tick=" + state.current;
+                    }
                 }
                 h.log("loop", state.lastMessage);
                 boolean stop = state.stopAfter > 0 && state.cycles >= state.stopAfter;
@@ -519,7 +590,11 @@ public class ZDemoService implements DisposableBean {
 
     private Map<String, Object> snapshot(LoopState state) {
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("className", LOOP_CLASS);
+        m.put("mode", state.mode);
+        m.put("className", state.mainClass == null ? LOOP_CLASS : state.mainClass);
+        m.put("mainClass", state.mainClass);
+        m.put("dirId", state.dirId);
+        m.put("target", state.targetLabel);
         m.put("running", state.running);
         m.put("cycles", state.cycles);
         m.put("current", state.current);
@@ -535,7 +610,11 @@ public class ZDemoService implements DisposableBean {
 
     private Map<String, Object> emptyLoopSnapshot() {
         Map<String, Object> m = new LinkedHashMap<>();
+        m.put("mode", "method");
         m.put("className", LOOP_CLASS);
+        m.put("mainClass", LOOP_CLASS);
+        m.put("dirId", null);
+        m.put("target", "循环实例 · TickCounter.step()");
         m.put("running", false);
         m.put("cycles", 0);
         m.put("current", 0);
@@ -559,6 +638,10 @@ public class ZDemoService implements DisposableBean {
 
     private static final class LoopState {
         volatile boolean running;
+        volatile String mode = "method";
+        volatile String dirId;
+        volatile String mainClass = LOOP_CLASS;
+        volatile String targetLabel = "循环实例 · TickCounter.step()";
         volatile Thread thread;
         volatile long cycles;
         volatile int current;
@@ -604,6 +687,35 @@ public class ZDemoService implements DisposableBean {
         Path dir = projectRoot().resolve(relative).toAbsolutePath().normalize();
         if (!Files.isDirectory(dir)) throw new IllegalArgumentException("示例目录不存在: " + dir);
         return dir;
+    }
+
+    /** 扫描示例目录，推断「运行主类」：优先取 main 中 new 出的类，否则取首个声明的类。 */
+    private static String mainClassOf(String relativeDir) {
+        Path dir = projectRoot().resolve(relativeDir).toAbsolutePath().normalize();
+        if (!Files.isDirectory(dir)) return null;
+        List<String> classes = new ArrayList<>();
+        String mainSource = null;
+        try (Stream<Path> stream = Files.walk(dir)) {
+            List<Path> paths = stream.filter(Files::isRegularFile)
+                    .filter(p -> p.toString().endsWith(".z"))
+                    .sorted(Comparator.comparing(Path::toString))
+                    .collect(Collectors.toList());
+            for (Path path : paths) {
+                String text = readSource(path);
+                Matcher cm = CLASS_PATTERN.matcher(text);
+                while (cm.find()) {
+                    if (!classes.contains(cm.group(1))) classes.add(cm.group(1));
+                }
+                if (mainSource == null && text.contains("main")) mainSource = text;
+            }
+        } catch (Exception ignored) {
+            // 与 sourceBrowser 一致：文件不可读时仍返回已识别的类名。
+        }
+        if (mainSource != null) {
+            Matcher nm = NEW_PATTERN.matcher(mainSource);
+            if (nm.find()) return nm.group(1);
+        }
+        return classes.isEmpty() ? null : classes.get(0);
     }
 
     private static String demoTitle(String id) {

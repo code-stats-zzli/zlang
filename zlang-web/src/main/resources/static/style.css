@@ -201,16 +201,22 @@ textarea:focus { border-color: var(--accent); }
   border-radius: 8px; padding: 6px 8px; font-size: 12px; min-height: 80px;
 }
 
-/* 代码页：来源/目录/单文件选择 + 源码查看 + 当前类 DDL 弹窗入口 */
-.code-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 0 0 auto; }
-.code-controls .sel { margin-right: 0; }
-.code-controls .code-scope { flex: 0 0 104px; width: 104px; min-width: 104px; }
-.code-controls .code-dir { flex: 1 1 200px; width: 30%; min-width: 150px; }
-.code-controls .code-file { flex: 1 1 180px; width: 26%; min-width: 140px; }
+/* 代码页：默认工作目录树 + 右侧自动预览（后续加载代码入口） */
+.code-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; flex: 0 0 auto; }
+.code-head > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.code-head b { font-size: 13px; }
+.run-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.run-controls .run-target { flex: 1 1 190px; width: clamp(160px, 18vw, 280px); min-width: 150px; margin-right: 0; }
 /* 各面板里的通用下拉框也按比例占宽，避免又细又长 */
 .col-head > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .col-head .sel { flex: 1 1 180px; width: clamp(150px, 22vw, 320px); min-width: 130px; margin-right: 0; }
-.code-split { display: flex; flex: 1 1 auto; min-height: 0; }
+.code-workbench { display: grid; grid-template-columns: minmax(190px, 24%) minmax(0, 1fr); gap: 10px; flex: 1 1 auto; min-height: 0; }
+@media (max-width: 1100px) { .code-workbench { grid-template-columns: 200px minmax(0, 1fr); } }
+.code-tree {
+  overflow: auto; background: var(--panel-2); border: 1px solid var(--border);
+  border-radius: 8px; padding: 8px 10px; min-height: 120px;
+}
+.code-tree .tree-label.selected { color: var(--accent); font-weight: 600; }
 .code-pane { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; gap: 6px; }
 .code-pane-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; }
 .code-pane-head b { font-size: 13px; }
@@ -239,6 +245,7 @@ textarea:focus { border-color: var(--accent); }
 #graphCanvas { display: block; width: 100%; height: 100%; min-width: 640px; min-height: 260px; }
 #graphCanvas.rendering { opacity: .45; transition: opacity .18s ease; }
 .graph-node { cursor: pointer; }
+.graph-node.dragging { cursor: grabbing; opacity: .85; }
 .graph-node rect { stroke-width: 1.5; }
 .graph-node-class rect { fill: #172346; stroke: #5b8cff; }
 .graph-node-class.root rect { stroke: #ffb454; stroke-width: 2.5; }

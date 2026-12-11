@@ -9,14 +9,11 @@
   var lastLoop = null;
   var treeState = { classes: {} };
   var logCleared = false;
-  var sourceBrowser = [];
+  var runTargets = [];
+  var selectedRunTarget = null;
+  var codeTarget = null;
   var workspaceTree = null;
   var modalClassName = null;
-
-  var FALLBACK_BROWSER = [
-    { id: 'v2-directory', title: '多文件目录 · Java 语法', files: [] },
-    { id: 'dynamic-render', title: '动态渲染 · 热重载演示', files: [] }
-  ];
 
   var RUNTIME_SQL_EXAMPLES = [
     { id: 'rt-loop', title: '循环实例 · TickCounter', code:
@@ -78,7 +75,8 @@
 
       App.$('refreshRuntimeBtn').onclick = function () {
         logCleared = false;
-        loadSourceBrowser();
+        loadRunTargets();
+        loadWorkspaceTree();
         App.refreshStatus();
       };
       App.$('clearLogBtn').onclick = function () {
@@ -95,26 +93,24 @@
         });
       };
 
-      // 代码页：示例目录 / 工作目录 两种来源，选目录或单文件查看 + 仅按类完整加载
-      App.$('codeScopeSelect').onchange = function () {
-        sourceBrowser = [];
-        workspaceTree = null;
-        loadSourceBrowser();
-      };
-      App.$('codeDirSelect').onchange = function () { fillCodeFileSelect(); syncFileClass(); };
-      App.$('codeFileSelect').onchange = syncFileClass;
-      App.$('codeViewBtn').onclick = viewSelectedSource;
-      App.$('codeLoadBtn').onclick = loadSelectedSource;
-      loadSourceBrowser();
-
+      // 顶层运行控制：默认指向示例目录，可替换运行示例，支持单次与循环两种模式
+      App.$('runTargetSelect').onchange = selectRunTarget;
+      App.$('runOnceBtn').onclick = runSelectedOnce;
       App.$('liveLoopBtn').onclick = function () {
         var running = lastLoop && lastLoop.running;
         var path = running ? '/api/live/stop' : '/api/live/start';
-        App.api(path, { sessionId: App.sessionId }, function (data) {
+        var body = { sessionId: App.sessionId };
+        if (!running && selectedRunTarget) body.dir = selectedRunTarget.id;
+        App.api(path, body, function (data) {
           if (!data.ok) App.$('loopState').textContent = data.error || '操作失败';
           App.refreshStatus();
         });
       };
+      loadRunTargets();
+
+      // 代码页：默认工作目录树 + 右侧自动预览，只按完整类加载
+      App.$('codeLoadBtn').onclick = loadSelectedSource;
+      loadWorkspaceTree();
 
       // 当前类 DDL 不再占独立面板，统一由弹窗查看/复制/修改
       App.$('classDdlBtn').onclick = function () {
@@ -209,86 +205,138 @@
     shell.classList.add('dock-bottom');
   }
 
-  // ---------- 代码页：示例目录 / 工作目录 + 单文件 ----------
-  function codeScope() {
-    var sel = App.$('codeScopeSelect');
-    return sel && sel.value === 'workspace' ? 'workspace' : 'demo';
-  }
-
-  function loadSourceBrowser() {
-    if (codeScope() === 'workspace') {
-      App.api('/api/workspace/tree', null, function (data) {
-        if (data.ok && data.workspace) {
-          workspaceTree = data.workspace;
-          fillCodeDirSelect(normalizeWorkspaceDirs(data.workspace));
-        } else {
-          fillCodeDirSelect([]);
-        }
+  // ---------- 顶层运行控制：示例目录 / 运行主类 / 单次与循环 ----------
+  function loadRunTargets() {
+    App.api('/api/directories', null, function (data) {
+      if (!data.ok || !Array.isArray(data.directories) || !data.directories.length) {
+        App.$('runMainClass').textContent = '示例 · 不可用';
+        return;
+      }
+      runTargets = data.directories;
+      var sel = App.$('runTargetSelect');
+      sel.innerHTML = '';
+      runTargets.forEach(function (t) {
+        var option = document.createElement('option');
+        option.value = t.id;
+        option.textContent = (t.title || t.id) + (t.mainClass ? ' · ' + t.mainClass : '');
+        sel.appendChild(option);
       });
-      return;
-    }
-    App.api('/api/source/tree', null, function (data) {
-      if (data.ok && Array.isArray(data.directories) && data.directories.length) {
-        fillCodeDirSelect(data.directories);
-      } else {
-        fillCodeDirSelect(FALLBACK_BROWSER);
+      if (!selectedRunTarget) selectedRunTarget = runTargets[0];
+      sel.value = selectedRunTarget.id;
+      showRunTarget();
+    });
+  }
+
+  function selectRunTarget() {
+    var id = App.$('runTargetSelect').value;
+    selectedRunTarget = runTargets.filter(function (t) { return t.id === id; })[0] || null;
+    showRunTarget();
+  }
+
+  function showRunTarget() {
+    var badge = App.$('runMainClass');
+    if (!badge) return;
+    badge.textContent = selectedRunTarget
+      ? '主类 · ' + (selectedRunTarget.mainClass || '未识别')
+      : '示例 · 未选择';
+  }
+
+  function runSelectedOnce() {
+    if (!selectedRunTarget) { flashButton(App.$('runOnceBtn'), '请选择运行示例'); return; }
+    var target = selectedRunTarget;
+    var btn = App.$('runOnceBtn');
+    var label = btn.textContent;
+    btn.textContent = '运行中…';
+    App.api('/api/source/directory', { sessionId: App.sessionId, dir: target.id }, function (data) {
+      btn.textContent = label;
+      if (!data.ok) { flashButton(btn, '运行失败 · 见运行日志'); return; }
+      App.$('runMainClass').textContent = '已运行 · ' + (target.mainClass || target.title);
+      activateLogTab('logs');
+      App.refreshStatus();
+    });
+  }
+
+  // ---------- 代码页：默认工作目录树 + 右侧自动预览 ----------
+  function loadWorkspaceTree() {
+    App.api('/api/workspace/tree', null, function (data) {
+      var host = App.$('codeWorkspaceTree');
+      if (!host) return;
+      if (!data.ok || !data.workspace) {
+        host.textContent = '工作目录加载失败';
+        return;
       }
+      workspaceTree = data.workspace;
+      renderWorkspaceTree();
     });
   }
 
-  /** 工作目录扁平清单整理为「目录 -> 直属 .z 文件」；每个 .z 也单独作为可选文件项。 */
-  function normalizeWorkspaceDirs(ws) {
-    var files = ws.files || [];
-    var dirPaths = (ws.directories || []).map(function (d) { return d.path; });
-    var dirs = [{ id: '', title: '（项目根 · 全部 .z）', path: '', files: [] }];
-    dirPaths.forEach(function (p) {
-      dirs.push({ id: p, title: '目录 · ' + p, path: p, files: [] });
+  function renderWorkspaceTree() {
+    var host = App.$('codeWorkspaceTree');
+    if (!host) return;
+    host.innerHTML = '';
+    var files = workspaceTree.files || [];
+    var dirs = workspaceTree.directories || [];
+    appendTreeRow(host, '（项目根 · 全部 .z）', 0, { path: '', isFile: false, files: files, name: '项目根' });
+    dirs.forEach(function (d) {
+      var prefix = d.path + '/';
+      var own = files.filter(function (f) { return f.path.indexOf(prefix) === 0; });
+      appendTreeRow(host, d.path, 1, { path: d.path, isFile: false, files: own, name: d.path });
+      own.forEach(function (f) {
+        appendTreeRow(host, f.path.split('/').pop(), 2, {
+          path: f.path, isFile: true, files: [f], name: f.path
+        });
+      });
     });
-    files.forEach(function (f) {
-      var parts = f.path.split('/');
-      var name = parts.pop();
-      var parent = parts.join('/');
-      var entry = { name: name, path: f.path, content: f.content || '', size: f.size };
-      dirs[0].files.push({ name: f.path, path: f.path, content: f.content || '', size: f.size });
-      for (var i = 0; i < dirs.length; i++) {
-        if (dirs[i].id === parent) { dirs[i].files.push(entry); break; }
-      }
-      dirs.push({ id: f.path, title: '文件 · ' + f.path, path: f.path, files: [entry] });
-    });
-    dirs.forEach(function (d) { d.files.sort(function (a, b) { return a.name.localeCompare(b.name); }); });
-    return dirs;
+    if (!codeTarget) pickCodeTarget({ path: '', isFile: false, files: files, name: '项目根' });
   }
 
-  function fillCodeDirSelect(items) {
-    sourceBrowser = items || [];
-    var sel = App.$('codeDirSelect');
-    if (!sel) return;
-    var current = sel.value;
-    sel.innerHTML = '';
-    sourceBrowser.forEach(function (item) {
-      var option = document.createElement('option');
-      option.value = item.id;
-      option.textContent = item.title;
-      sel.appendChild(option);
-    });
-    if (current && sourceBrowser.some(function (i) { return i.id === current; })) sel.value = current;
-    fillCodeFileSelect();
+  function appendTreeRow(host, label, depth, target) {
+    var row = document.createElement('div');
+    row.className = 'tree-node';
+    row.style.setProperty('--depth', String(depth));
+    var caret = document.createElement('span');
+    caret.className = 'tree-caret' + (target.isFile ? ' leaf' : '');
+    caret.textContent = target.isFile ? '·' : '▸';
+    row.appendChild(caret);
+    var text = document.createElement('span');
+    text.className = 'tree-label kind-' + (target.isFile ? 'source' : 'dir');
+    text.textContent = label;
+    text.title = target.path || '项目根';
+    text.onclick = function () { pickCodeTarget(target); };
+    row.appendChild(text);
+    host.appendChild(row);
   }
 
-  function currentBrowserDir() {
-    var id = App.$('codeDirSelect') ? App.$('codeDirSelect').value : null;
-    for (var i = 0; i < sourceBrowser.length; i++) {
-      if (sourceBrowser[i].id === id) return sourceBrowser[i];
-    }
-    return null;
+  function pickCodeTarget(target) {
+    codeTarget = target;
+    showCodeTarget();
+    highlightCodeTree();
+  }
+
+  function highlightCodeTree() {
+    var rows = document.querySelectorAll('#codeWorkspaceTree .tree-label');
+    rows.forEach(function (el) {
+      el.classList.toggle('selected', !!codeTarget && el.title === (codeTarget.path || '项目根'));
+    });
+  }
+
+  function showCodeTarget() {
+    var view = App.$('codeFileView');
+    var badge = App.$('codeFileBadge');
+    if (!view || !badge) return;
+    var files = selectedSourceFiles();
+    var text = files.map(function (f) {
+      return '// ===== ' + (f.path || f.name) + ' =====\n' + (f.content || '');
+    }).join('\n\n');
+    view.textContent = text || '// 当前目标没有 .z 文件';
+    badge.textContent = !codeTarget ? '未选择'
+      : (codeTarget.isFile ? codeTarget.name
+        : '目录 · ' + (codeTarget.path || '项目根') + ' · ' + files.length + ' 文件');
+    syncFileClass();
   }
 
   function selectedSourceFiles() {
-    var dir = currentBrowserDir();
-    if (!dir) return [];
-    var file = App.$('codeFileSelect') ? App.$('codeFileSelect').value : '';
-    if (!file) return dir.files || [];
-    return (dir.files || []).filter(function (f) { return f.name === file; });
+    return codeTarget ? (codeTarget.files || []) : [];
   }
 
   /** 当前文件（或整个目录）里的完整类名，供「当前类 DDL」入口实时跟随。 */
@@ -347,54 +395,24 @@
     if (src) src.value = cls.source || '';
   }
 
-  function fillCodeFileSelect() {
-    var dir = currentBrowserDir();
-    var sel = App.$('codeFileSelect');
-    if (!sel) return;
-    var current = sel.value;
-    sel.innerHTML = '';
-    var all = document.createElement('option');
-    all.value = '';
-    all.textContent = '（整个目录）';
-    sel.appendChild(all);
-    (dir && dir.files ? dir.files : []).forEach(function (f) {
-      var option = document.createElement('option');
-      option.value = f.name;
-      option.textContent = f.name;
-      sel.appendChild(option);
-    });
-    if (current && (current === '' || (dir && dir.files || []).some(function (f) { return f.name === current; }))) {
-      sel.value = current;
-    }
-    App.$('codeFileBadge').textContent = dir ? ((dir.files || []).length + ' 个文件') : '未选择';
-    syncFileClass();
-  }
-
-  function viewSelectedSource() {
-    var files = selectedSourceFiles();
-    var file = App.$('codeFileSelect').value;
-    var text = files.map(function (f) {
-      return '// ===== ' + (f.path || f.name) + ' =====\n' + (f.content || '');
-    }).join('\n\n');
-    App.$('codeFileView').textContent = text || '// 没有可显示的源码文件';
-    App.$('codeFileBadge').textContent = file || ('整个目录 · ' + files.length + ' 文件');
-  }
-
   function loadSelectedSource() {
-    var dirId = App.$('codeDirSelect').value;
-    var file = App.$('codeFileSelect').value;
-    var scope = codeScope();
     var btn = App.$('codeLoadBtn');
-    if (!dirId && !file) { flashButton(btn, '请选择目录或文件'); return; }
+    if (!codeTarget) { flashButton(btn, '请选择文件或目录'); return; }
+    var file = codeTarget.isFile && codeTarget.files.length ? codeTarget.files[0].name : '';
     var label = btn.textContent;
     btn.textContent = '加载中…';
-    App.api('/api/source/create-class', { sessionId: App.sessionId, scope: scope, dir: dirId, file: file }, function (data) {
+    App.api('/api/source/create-class', {
+      sessionId: App.sessionId,
+      scope: 'workspace',
+      dir: codeTarget.path,
+      file: file
+    }, function (data) {
       btn.textContent = label;
       if (!data.ok) { flashButton(btn, '注册失败 · 见 SQL 日志'); return; }
       var created = (data.result && data.result.created) || [];
       if (!created.length) flashButton(btn, '未发现完整类 · 见 SQL 日志');
       // 结果与摘要都由后端写入 SQL 日志，这里只负责同步当前类并刷新
-      syncFileClass();
+      showCodeTarget();
       activateLogTab('sqllogs');
       if (created.length) activateTopTab('class');
       App.refreshStatus();
@@ -427,9 +445,10 @@
     App.$('runtimeClock').textContent = status.at ? App.formatTime(status.at) : '--:--:--';
     App.$('statusText').textContent = '会话 ' + (App.sessionId || '') + ' · 类 ' + lastSql.classCount
       + ' · 对象 ' + lastSql.objectCount + ' · ' + (lastSource.lastRun || '未运行');
+    var loopTarget = lastLoop.mode === 'example' ? (lastLoop.target || '示例循环') : 'TickCounter.step()';
     App.$('statusSummary').textContent = lastLoop.running
-      ? '循环执行中 · 第 ' + lastLoop.cycles + ' 次'
-      : (lastLoop.cycles ? '循环已停止 · ' + lastLoop.cycles + ' 次' : '循环未启动');
+      ? '循环执行中 · ' + loopTarget + ' · 第 ' + lastLoop.cycles + ' 次'
+      : (lastLoop.cycles ? '循环已停止 · ' + loopTarget + ' · ' + lastLoop.cycles + ' 次' : '循环未启动');
     App.$('statusSummary').className = 'badge' + (lastLoop.running ? ' on' : '');
     App.$('classSummary').textContent = '类 ' + (lastSql.classCount || 0) + ' · 对象 ' + (lastSql.objectCount || 0);
 
@@ -624,16 +643,17 @@
 
   function renderLoop(loop) {
     var btn = App.$('liveLoopBtn');
+    var label = loop.mode === 'example' ? (loop.target || '示例循环') : 'TickCounter.step()';
     if (loop.running) {
-      btn.textContent = '⏸ 执行中 · 点击停止';
-      btn.className = 'btn danger';
+      btn.textContent = '⏸ 停止循环';
+      btn.className = 'btn danger mini';
     } else {
-      btn.textContent = '▶ 执行循环实例';
-      btn.className = 'btn primary';
+      btn.textContent = '▶ 循环运行';
+      btn.className = 'btn primary mini';
     }
     App.$('loopState').textContent = loop.running
-      ? '第 ' + loop.cycles + ' 次 · tick ' + loop.current
-      : (loop.cycles ? '已停止 · ' + loop.cycles + ' 次' : '未启动');
+      ? label + ' · 第 ' + loop.cycles + ' 次'
+      : (loop.cycles ? '已停止 · ' + label + ' · ' + loop.cycles + ' 次' : '未启动');
   }
 
   // ---------- 底部四个日志页签 ----------
@@ -657,14 +677,19 @@
         + (e.command || '') + (e.detail ? '  →  ' + e.detail : '');
     }), '// 暂无执行记录');
 
-    setLog('loopLog', [
-      '循环实例 · TickCounter.step()',
+    var loopLines = [
+      '循环体: ' + (lastLoop.mode === 'example'
+        ? ('示例目录 ' + (lastLoop.dirId || '-') + ' · 主类 ' + (lastLoop.mainClass || '-'))
+        : '实例方法 TickCounter.step()'),
+      '目标: ' + (lastLoop.target || 'TickCounter.step()'),
       '状态: ' + (lastLoop.running ? '执行中' : (lastLoop.cycles ? '已停止' : '未启动')),
-      '次数: ' + (lastLoop.cycles || 0) + ' / 到 ' + (lastLoop.resetAt || 100) + ' 后归零',
-      '当前 tick: ' + (lastLoop.current == null ? '-' : lastLoop.current),
-      '目标对象: ' + (lastLoop.oid || '-') + '  间隔: 2s',
+      '次数: ' + (lastLoop.cycles || 0) + (lastLoop.mode === 'example'
+        ? '（循环运行示例 main）' : ' / 到 ' + (lastLoop.resetAt || 100) + ' 后归零'),
+      '当前: ' + (lastLoop.current == null ? '-' : lastLoop.current),
+      '目标对象: ' + (lastLoop.oid || '-') + '  间隔: ' + ((lastLoop.intervalMs || 2000) / 1000) + 's',
       '最近消息: ' + (lastLoop.lastMessage || '-')
-    ].concat(lastLoop.error ? ['错误: ' + lastLoop.error] : []), '');
+    ];
+    setLog('loopLog', loopLines.concat(lastLoop.error ? ['错误: ' + lastLoop.error] : []), '');
   }
 
   function indentLines(text) {

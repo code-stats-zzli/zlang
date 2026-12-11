@@ -107,10 +107,17 @@ public class ZDemoController {
         return call(() -> ok("result", service.runDemo(str(body, "sessionId"), str(body, "id"))));
     }
 
-    /** 启动循环运行实例：每 2 秒执行一次，100 次后归零。 */
+    /**
+     * 启动循环运行：带 dir 时把选中示例目录当作循环体，重复「加载 + 运行 main」；
+     * 不带 dir 时保留原 TickCounter.step() 实例循环。
+     */
     @PostMapping("/live/start")
     public Map<String, Object> startLive(@RequestBody Map<String, Object> body) {
-        return call(() -> ok("liveLoop", service.startLiveLoop(str(body, "sessionId"))));
+        String sessionId = str(body, "sessionId");
+        String dir = str(body, "dir");
+        return call(() -> ok("liveLoop", dir == null || dir.trim().isEmpty()
+                ? service.startLiveLoop(sessionId)
+                : service.startExampleLoop(sessionId, dir, 2000L, 0)));
     }
 
     /** 停止循环运行实例。 */

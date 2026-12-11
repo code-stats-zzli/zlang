@@ -10,6 +10,10 @@
   var MIN_SCALE = 0.35;
   var MAX_SCALE = 4;
   var drag = null;
+  var nodeDrag = null;
+  var nodeOffsets = {};
+  var graphLayout = null;
+  var edgeViews = [];
 
   App.register('graph', {
     init: function () {
@@ -155,6 +159,8 @@
         cx: x + OBJ_W / 2, cy: y + OBJ_H / 2, bottom: y + OBJ_H };
     });
     var objectRows = Math.ceil(objects.length / perRow);
+    graphLayout = { pos: pos };
+    edgeViews = [];
     updateViewBox();
     canvas.innerHTML = '';
     var viewport = svg('g', { id: 'graphViewport' });
@@ -168,31 +174,21 @@
     defs.appendChild(marker);
     viewport.appendChild(defs);
 
-    // 边先画，节点后画，避免遮挡。
+    // 边先画，节点后画，避免遮挡；保存边视图以便节点拖动时实时重连线。
     edges.forEach(function (e) {
-      var a = pos[e.from], b = pos[e.to];
+      var a = effectivePos(e.from), b = effectivePos(e.to);
       if (!a || !b) return;
       var cls = 'graph-edge ' + (e.kind || 'type');
-      var d;
-      if (e.kind === 'own') {
-        d = 'M' + a.cx + ',' + a.bottom + ' C' + a.cx + ',' + (a.bottom + 30)
-          + ' ' + b.cx + ',' + (b.y - 30) + ' ' + b.cx + ',' + b.y;
-      } else {
-        var sx = a.x + a.w, sy = a.cy, tx = b.x, ty = b.cy;
-        if (tx > sx + 24) {
-          d = 'M' + sx + ',' + sy + ' C' + (sx + 46) + ',' + sy + ' ' + (tx - 46) + ',' + ty + ' ' + tx + ',' + ty;
-        } else {
-          var bend = Math.max(a.bottom, b.bottom) + 24;
-          d = 'M' + sx + ',' + sy + ' C' + (sx + 60) + ',' + sy + ' ' + (tx - 60) + ',' + bend + ' ' + tx + ',' + ty;
-        }
-      }
-      viewport.appendChild(svg('path', { d: d, class: cls,
-        'marker-end': e.kind === 'own' ? '' : 'url(#graphArrow)' }));
+      var path = svg('path', { d: edgePath(e, a, b), class: cls,
+        'marker-end': e.kind === 'own' ? '' : 'url(#graphArrow)' });
+      viewport.appendChild(path);
+      edgeViews.push({ el: path, edge: e, label: null });
       if (e.label && e.kind !== 'own') {
         var label = svg('text', { x: (a.cx + b.cx) / 2, y: (a.cy + b.cy) / 2 - 5,
           class: 'graph-edge-label', 'text-anchor': 'middle' });
         label.textContent = e.label;
         viewport.appendChild(label);
+        edgeViews[edgeViews.length - 1].label = label;
       }
     });
 
@@ -200,8 +196,11 @@
     roots.forEach(function (c) { rootIds[c.id] = true; });
     classes.forEach(function (c) {
       var p = pos[c.id];
+      var off = nodeOffsets[c.id] || { dx: 0, dy: 0 };
       var g = svg('g', { class: 'graph-node graph-node-class' + (rootIds[c.id] ? ' root' : ''),
-        'data-id': c.id, 'data-kind': 'class' });
+        'data-id': c.id, 'data-kind': 'class',
+        transform: 'translate(' + n(off.dx) + ',' + n(off.dy) + ')' });
+      g.addEventListener('mousedown', function (e) { onNodeDragStart(e, c.id, g); });
       g.appendChild(svg('rect', { x: p.x, y: p.y, width: p.w, height: p.h, rx: 8, ry: 8 }));
       var title = svg('text', { x: p.x + 10, y: p.y + 19 });
       title.textContent = (rootIds[c.id] ? '★ ' : '') + c.label;
@@ -232,6 +231,51 @@
     var summary = App.$('graphSummary');
     if (summary) summary.textContent = '类 ' + classes.length + ' · 对象 ' + objects.length
       + ' · 边 ' + edges.length + ' · 已渲染 ' + App.formatTime(Date.now());
+  }
+
+  /** 类节点可单独拖动，偏移量按节点 id 保存，重新渲染后仍生效。 */
+  function effectivePos(id) {
+    var p = graphLayout && graphLayout.pos ? graphLayout.pos[id] : null;
+    if (!p) return null;
+    var off = nodeOffsets[id];
+    if (!off || (!off.dx && !off.dy)) return p;
+    return { x: p.x + off.dx, y: p.y + off.dy, w: p.w, h: p.h,
+      cx: p.cx + off.dx, cy: p.cy + off.dy, bottom: p.bottom + off.dy };
+  }
+
+  function edgePath(e, a, b) {
+    if (e.kind === 'own') {
+      return 'M' + a.cx + ',' + a.bottom + ' C' + a.cx + ',' + (a.bottom + 30)
+        + ' ' + b.cx + ',' + (b.y - 30) + ' ' + b.cx + ',' + b.y;
+    }
+    var sx = a.x + a.w, sy = a.cy, tx = b.x, ty = b.cy;
+    if (tx > sx + 24) {
+      return 'M' + sx + ',' + sy + ' C' + (sx + 46) + ',' + sy + ' ' + (tx - 46) + ',' + ty + ' ' + tx + ',' + ty;
+    }
+    var bend = Math.max(a.bottom, b.bottom) + 24;
+    return 'M' + sx + ',' + sy + ' C' + (sx + 60) + ',' + sy + ' ' + (tx - 60) + ',' + bend + ' ' + tx + ',' + ty;
+  }
+
+  function redrawEdges() {
+    edgeViews.forEach(function (view) {
+      var a = effectivePos(view.edge.from), b = effectivePos(view.edge.to);
+      if (!a || !b) return;
+      view.el.setAttribute('d', edgePath(view.edge, a, b));
+      if (view.label) {
+        view.label.setAttribute('x', (a.cx + b.cx) / 2);
+        view.label.setAttribute('y', (a.cy + b.cy) / 2 - 5);
+      }
+    });
+  }
+
+  function onNodeDragStart(e, id, el) {
+    if (e.button !== undefined && e.button !== 0) return;
+    if (e.stopPropagation) e.stopPropagation();
+    if (e.preventDefault) e.preventDefault();
+    var off = nodeOffsets[id] || (nodeOffsets[id] = { dx: 0, dy: 0 });
+    nodeDrag = { id: id, el: el, x: e.clientX || 0, y: e.clientY || 0, dx: off.dx, dy: off.dy };
+    el.classList.add('dragging');
+    hideTip();
   }
 
   function viewportNode() { return App.$('graphViewport'); }
@@ -303,6 +347,14 @@
   }
 
   function onDragMove(e) {
+    if (nodeDrag) {
+      var dx = nodeDrag.dx + (((e.clientX || 0) - nodeDrag.x) / scale);
+      var dy = nodeDrag.dy + (((e.clientY || 0) - nodeDrag.y) / scale);
+      nodeOffsets[nodeDrag.id] = { dx: dx, dy: dy };
+      nodeDrag.el.setAttribute('transform', 'translate(' + n(dx) + ',' + n(dy) + ')');
+      redrawEdges();
+      return;
+    }
     if (!drag) return;
     panX = drag.panX + ((e.clientX || 0) - drag.x);
     panY = drag.panY + ((e.clientY || 0) - drag.y);
@@ -310,6 +362,11 @@
   }
 
   function onDragEnd() {
+    if (nodeDrag) {
+      nodeDrag.el.classList.remove('dragging');
+      nodeDrag = null;
+      return;
+    }
     if (!drag) return;
     drag = null;
     var stage = App.$('graphStage');

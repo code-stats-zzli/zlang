@@ -46,6 +46,19 @@ scriptFiles.forEach(function (f) {
   }
 });
 
+// 新增运行控制与代码页结构的静态契约
+['runTargetSelect', 'runMainClass', 'runOnceBtn', 'liveLoopBtn', 'codeWorkspaceTree', 'codeFileView']
+  .forEach(function (id) { ok(htmlIds.has(id), 'index.html 缺少控件: ' + id); });
+const runtimeCode = scriptCodes['runtime-tab.js'];
+[
+  "'/api/directories'", "'/api/source/directory'", "'/api/live/start'",
+  "scope: 'workspace'", 'codeWorkspaceTree', 'runSelectedOnce', 'loadWorkspaceTree'
+].forEach(function (token) {
+  ok(runtimeCode.indexOf(token) >= 0, 'runtime-tab.js 缺少运行/代码页契约: ' + token);
+});
+const controllerCode = fs.readFileSync(path.join(root, 'zlang-web', 'src', 'main', 'java', 'z', 'web', 'ZDemoController.java'), 'utf8');
+ok(controllerCode.indexOf('startExampleLoop') >= 0, '示例循环体应走 startExampleLoop');
+
 // ---------- 2. 最小 DOM shim ----------
 class ClassList {
   constructor() { this.items = new Set(); }
@@ -215,6 +228,21 @@ ok(App.$('graphZoomLabel').textContent === keptZoom, '重新渲染应保留缩�
 App.$('graphZoomResetBtn').dispatch('click');
 ok(App.$('graphZoomLabel').textContent === '100%', '复位按钮应回到 100%');
 ok(App.$('graphViewport').getAttribute('transform') === 'translate(0,0) scale(1)', '复位按钮应清除平移和缩放');
+
+const nodeView = App.$('graphViewport').children.find(function (el) {
+  return el.getAttribute('class') && el.getAttribute('class').indexOf('graph-node-class') >= 0;
+});
+const edgeView = App.$('graphViewport').children.find(function (el) {
+  return el.getAttribute('class') && el.getAttribute('class').indexOf('graph-edge') >= 0;
+});
+const edgeBefore = edgeView.getAttribute('d');
+nodeView.dispatch('mousedown', { button: 0, clientX: 200, clientY: 200 });
+dispatchDoc('mousemove', { clientX: 230, clientY: 220 });
+ok(nodeView.getAttribute('transform') === 'translate(30,20)', '单个类节点应独立平移 30,20');
+ok(edgeView.getAttribute('d') !== edgeBefore, '类节点拖动后相连边应实时重连');
+dispatchDoc('mouseup', {});
+dispatchDoc('mousemove', { clientX: 600, clientY: 600 });
+ok(nodeView.getAttribute('transform') === 'translate(30,20)', '松开节点后不应继续跟随鼠标');
 
 App.$('graphFullscreenBtn').dispatch('click');
 App.emit('tab', 'source');
