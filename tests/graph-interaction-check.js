@@ -69,6 +69,13 @@ const classPanel = /<div class="log-panel class-list-panel" data-logtab="classes
 ok(classPanel.test(html), '底部类列表面板应存在');
 ok(html.indexOf('data-toptab="sqldoc"') >= 0, '关系图之后应有 SQL命令页签');
 ok(html.indexOf('js/sql-doc-tab.js') >= 0, '应加载 SQL 命令手册脚本');
+// 运行态顶部提示改为悬浮图标：不再常驻长文本，头部单行不换行
+ok(html.indexOf('<p class="hint">左：工作目录源码树') < 0, '运行态布局说明不应再常驻占空间');
+ok(html.indexOf('class="hint-icon"') >= 0 && html.indexOf('class="hint-bubble"') >= 0,
+  '布局说明应挂在悬浮提示图标上');
+ok(cssText.indexOf('flex-wrap: nowrap; white-space: nowrap; margin-bottom: 12px;') >= 0
+  && cssText.indexOf('.hint-icon:hover .hint-bubble') >= 0,
+  'CSS 应保证运行态头部单行且提示悬浮显示');
 const runtimeCode = scriptCodes['runtime-tab.js'];
 [
   "'/api/workspace/run-targets'", "'/api/workspace/run'", "'/api/live/start'",
