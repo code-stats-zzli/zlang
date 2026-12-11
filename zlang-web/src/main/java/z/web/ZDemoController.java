@@ -52,6 +52,19 @@ public class ZDemoController {
         return call(() -> ok("directories", service.directories()));
     }
 
+    /** 「代码」页签：白名单源码目录 + 文件清单（含文件内容）。 */
+    @GetMapping("/source/tree")
+    public Map<String, Object> sourceTree() {
+        return call(() -> ok("directories", service.sourceBrowser()));
+    }
+
+    /** 「代码」页签：选中目录或单文件，走底层加载 + CREATE CLASS 逻辑创建类。 */
+    @PostMapping("/source/create-class")
+    public Map<String, Object> createClass(@RequestBody Map<String, Object> body) {
+        return call(() -> ok("result", service.createClassesFromSource(
+                str(body, "sessionId"), str(body, "dir"), str(body, "file"))));
+    }
+
     /** 加载源码并调用顶层函数。 */
     @PostMapping("/invoke")
     public Map<String, Object> invoke(@RequestBody Map<String, Object> body) {

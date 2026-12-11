@@ -9,6 +9,7 @@ import z.lang.ZType;
 import z.db.data.sql.SqlStatements;
 import z.runtime.ZObject;
 import z.db.data.store.ClassDef;
+import z.host.SourceClasses;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -19,8 +20,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * 源码引擎 + SQL 控制台调试启动类。
@@ -40,9 +39,6 @@ public final class EngineSqlDebugMain {
             "examples/v2/class_field.z",
             "examples/v2/gc_stress.z"
     };
-
-    private static final Pattern CLASS_PATTERN =
-            Pattern.compile("\\b(?:public\\s+)?class\\s+([A-Za-z_$][\\w$]*)");
 
     private EngineSqlDebugMain() {}
 
@@ -128,63 +124,7 @@ public final class EngineSqlDebugMain {
 
     /** 从源码中按 class 声明抽取完整类块，供 SQL FROM SOURCE 使用。 */
     private static Map<String, String> extractClasses(String source) {
-        Map<String, String> result = new LinkedHashMap<>();
-        Matcher matcher = CLASS_PATTERN.matcher(source);
-        while (matcher.find()) {
-            int start = matcher.start();
-            int brace = source.indexOf('{', matcher.end());
-            if (brace < 0) continue;
-            int end = matchingBrace(source, brace);
-            if (end < 0) continue;
-            result.put(matcher.group(1), source.substring(start, end + 1).trim());
-        }
-        return result;
-    }
-
-    /** 跳过字符串、字符和注释的括号配对，返回与 open 对应的右花括号下标。 */
-    private static int matchingBrace(String s, int open) {
-        int depth = 0;
-        boolean inString = false;
-        boolean inChar = false;
-        boolean inLine = false;
-        boolean inBlock = false;
-        boolean escape = false;
-        for (int i = open; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (inLine) {
-                if (c == '\n') inLine = false;
-                continue;
-            }
-            if (inBlock) {
-                if (c == '*' && i + 1 < s.length() && s.charAt(i + 1) == '/') {
-                    inBlock = false;
-                    i++;
-                }
-                continue;
-            }
-            if (escape) {
-                escape = false;
-                continue;
-            }
-            if (inString || inChar) {
-                if (c == '\\') escape = true;
-                else if (inString && c == '"') inString = false;
-                else if (inChar && c == '\'') inChar = false;
-                continue;
-            }
-            if (c == '/' && i + 1 < s.length()) {
-                if (s.charAt(i + 1) == '/') { inLine = true; i++; continue; }
-                if (s.charAt(i + 1) == '*') { inBlock = true; i++; continue; }
-            }
-            if (c == '"') { inString = true; continue; }
-            if (c == '\'') { inChar = true; continue; }
-            if (c == '{') depth++;
-            else if (c == '}') {
-                depth--;
-                if (depth == 0) return i;
-            }
-        }
-        return -1;
+        return SourceClasses.extract(source);
     }
 
     /** 每个类重置为一条默认值对象，方便用户马上 SELECT / CALL。 */

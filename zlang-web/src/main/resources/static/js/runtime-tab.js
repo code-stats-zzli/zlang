@@ -4,16 +4,16 @@
 
   var selectedClass = null;
   var currentStatus = null;
-  var lastLoop = null;
   var lastSource = {};
   var lastSql = {};
-  var activeLogTab = 'logs';
+  var lastLoop = null;
+  var treeState = { classes: {} };
   var logCleared = false;
-  var treeState = { source: {}, classes: {} };
+  var sourceBrowser = [];
 
-  var FALLBACK_DIRS = [
-    { id: 'v2-directory', title: '多文件目录 · Java 语法' },
-    { id: 'dynamic-render', title: '动态渲染 · 热重载演示' }
+  var FALLBACK_BROWSER = [
+    { id: 'v2-directory', title: '多文件目录 · Java 语法', files: [] },
+    { id: 'dynamic-render', title: '动态渲染 · 热重载演示', files: [] }
   ];
 
   var RUNTIME_SQL_EXAMPLES = [
@@ -52,48 +52,25 @@
     init: function () {
       App.fillSelect(App.$('runtimeSqlExample'), RUNTIME_SQL_EXAMPLES,
         function (item) { return item.code; }, 'runtimeSqlCode');
-      fillDirSelect(FALLBACK_DIRS);
-      App.on('directories', fillDirSelect);
+
+      // 中栏顶层：类 / SQL；类下四页，SQL 下两页（SQL 执行 / 代码）
+      bindToplevelTabs();
+      bindSubTabs('#classTabs .subtab', '.toplevel-panel[data-toptab="class"] .subpanel');
+      bindSubTabs('#sqlTabs .subtab', '.toplevel-panel[data-toptab="sql"] .subpanel');
+      // 底部日志：运行日志 / SQL执行 / 执行记录 / 循环实例
+      bindTabs('#logTabs .logtab', '#logDock .log-panel', 'logtab');
+
       App.on('status', renderStatus);
 
-      // 中心分页：数据属性 / SQL 执行
-      var centerTabs = document.querySelectorAll('#centerTabs .subtab');
-      centerTabs.forEach(function (tab) {
-        tab.addEventListener('click', function () {
-          centerTabs.forEach(function (t) { t.classList.remove('active'); });
-          tab.classList.add('active');
-          document.querySelectorAll('#runtimeShell .subpanel').forEach(function (p) {
-            p.classList.toggle('active', p.dataset.subtab === tab.dataset.subtab);
-          });
-        });
-      });
-
-      // 日志分页：运行日志 / 执行记录 / 源码输出 / 循环实例
-      var logTabs = document.querySelectorAll('#logTabs .logtab');
-      logTabs.forEach(function (tab) {
-        tab.addEventListener('click', function () {
-          logTabs.forEach(function (t) { t.classList.remove('active'); });
-          tab.classList.add('active');
-          activeLogTab = tab.dataset.logtab;
-          logCleared = false;
-          renderLogs(currentStatus ? currentStatus.logs || [] : []);
-        });
-      });
-
-      App.$('refreshRuntimeBtn').onclick = function () { logCleared = false; App.refreshStatus(); };
+      App.$('refreshRuntimeBtn').onclick = function () {
+        logCleared = false;
+        loadSourceBrowser();
+        App.refreshStatus();
+      };
       App.$('clearLogBtn').onclick = function () {
         logCleared = true;
-        App.$('runtimeLog').textContent = '// 视图已清空，等待下一次刷新';
-      };
-
-      App.$('loadDirBtn').onclick = function () {
-        var dir = App.$('runtimeDirSelect').value;
-        if (!dir) { App.$('dirRunOut').textContent = '请先选择目录'; return; }
-        App.$('dirRunOut').textContent = '加载并运行中…';
-        App.api('/api/source/directory', { sessionId: App.sessionId, dir: dir }, function (data) {
-          App.$('dirRunOut').textContent = data.ok ? App.formatDirectoryResult(data.result) : App.format(data);
-          App.refreshStatus();
-        });
+        var active = document.querySelector('#logDock .log-panel.active');
+        if (active && active.tagName === 'PRE') active.textContent = '// 视图已清空，等待下一次刷新';
       };
 
       App.$('runRuntimeSqlBtn').onclick = function () {
@@ -104,6 +81,12 @@
           App.refreshStatus();
         });
       };
+
+      // 代码页：目录/单文件查看 + 底层创建类
+      App.$('codeDirSelect').onchange = fillCodeFileSelect;
+      App.$('codeViewBtn').onclick = viewSelectedSource;
+      App.$('codeLoadBtn').onclick = loadSelectedSource;
+      loadSourceBrowser();
 
       App.$('liveLoopBtn').onclick = function () {
         var running = lastLoop && lastLoop.running;
@@ -119,20 +102,63 @@
         if (cls) openClassEditor(cls);
       };
 
+      // 复制当前类 DDL 到 SQL 编辑器，并切到「SQL 执行」页签
       App.$('copyDdlBtn').onclick = function () {
         var cls = findSelectedClass();
         if (!cls) return;
-        var btn = App.$('copyDdlBtn');
-        App.copyText(cls.ddl || '', function (ok) {
-          var old = btn.textContent;
-          btn.textContent = ok ? '已复制 ✓' : '复制失败';
-          setTimeout(function () { btn.textContent = old; }, 1500);
-        });
+        App.$('runtimeSqlCode').value = cls.ddl || '';
+        activateSubTab('#sqlTabs .subtab', '.toplevel-panel[data-toptab="sql"] .subpanel', 'sqlexec');
+        App.$('runtimeSqlOut').textContent = '// 已填入 ' + cls.name
+          + ' 的 DDL，确认后点击「执行」即可在 SQL 层重放';
+        activateTopTab('sql');
       };
 
       bindDock();
     }
   });
+
+  // ---------- 页签绑定 ----------
+  function bindToplevelTabs() {
+    var tabs = document.querySelectorAll('#runtimeTopTabs .toplevel-tab');
+    tabs.forEach(function (tab) {
+      tab.addEventListener('click', function () { activateTopTab(tab.dataset.toptab); });
+    });
+  }
+
+  function activateTopTab(key) {
+    var tabs = document.querySelectorAll('#runtimeTopTabs .toplevel-tab');
+    var panels = document.querySelectorAll('#runtimeShell .toplevel-panel');
+    tabs.forEach(function (t) { t.classList.toggle('active', t.dataset.toptab === key); });
+    panels.forEach(function (p) { p.classList.toggle('active', p.dataset.toptab === key); });
+  }
+
+  function bindSubTabs(tabSelector, panelSelector) {
+    var tabs = document.querySelectorAll(tabSelector);
+    tabs.forEach(function (tab) {
+      tab.addEventListener('click', function () { activateSubTab(tabSelector, panelSelector, tab.dataset.subtab); });
+    });
+  }
+
+  function activateSubTab(tabSelector, panelSelector, key) {
+    document.querySelectorAll(tabSelector).forEach(function (t) {
+      t.classList.toggle('active', t.dataset.subtab === key);
+    });
+    document.querySelectorAll(panelSelector).forEach(function (p) {
+      p.classList.toggle('active', p.dataset.subtab === key);
+    });
+  }
+
+  function bindTabs(tabSelector, panelSelector, dataKey) {
+    var tabs = document.querySelectorAll(tabSelector);
+    var panels = document.querySelectorAll(panelSelector);
+    tabs.forEach(function (tab) {
+      tab.addEventListener('click', function () {
+        tabs.forEach(function (t) { t.classList.remove('active'); });
+        tab.classList.add('active');
+        panels.forEach(function (p) { p.classList.toggle('active', p.dataset[dataKey] === tab.dataset[dataKey]); });
+      });
+    });
+  }
 
   // ---------- 日志窗口：上下拖动 + 下方/右方切换 ----------
   function bindDock() {
@@ -144,11 +170,9 @@
     var startSize = 0;
     var vertical = true;
 
-    function currentVertical() { return !shell.classList.contains('dock-right'); }
-
     handle.addEventListener('mousedown', function (e) {
       dragging = true;
-      vertical = currentVertical();
+      vertical = !shell.classList.contains('dock-right');
       start = vertical ? e.clientY : e.clientX;
       var rect = App.$('logDock').getBoundingClientRect();
       startSize = vertical ? rect.height : rect.width;
@@ -157,8 +181,7 @@
     window.addEventListener('mousemove', function (e) {
       if (!dragging) return;
       var pos = vertical ? e.clientY : e.clientX;
-      var delta = start - pos; // 向上/向左拖 => 日志区变大
-      var size = Math.max(140, startSize + delta);
+      var size = Math.max(140, startSize + (start - pos));
       var max = vertical ? window.innerHeight * 0.7 : window.innerWidth * 0.6;
       if (size > max) size = max;
       if (vertical) shell.style.setProperty('--dock-height', Math.round(size) + 'px');
@@ -177,20 +200,107 @@
     shell.classList.add('dock-bottom');
   }
 
-  function fillDirSelect(items) {
-    var sel = App.$('runtimeDirSelect');
-    if (!sel || !items) return;
+  // ---------- 代码页：白名单目录 + 单文件 ----------
+  function loadSourceBrowser() {
+    App.api('/api/source/tree', null, function (data) {
+      if (data.ok && Array.isArray(data.directories) && data.directories.length) {
+        fillCodeDirSelect(data.directories);
+      } else {
+        fillCodeDirSelect(FALLBACK_BROWSER);
+      }
+    });
+  }
+
+  function fillCodeDirSelect(items) {
+    sourceBrowser = items || [];
+    var sel = App.$('codeDirSelect');
+    if (!sel) return;
     var current = sel.value;
     sel.innerHTML = '';
-    items.forEach(function (item) {
+    sourceBrowser.forEach(function (item) {
       var option = document.createElement('option');
       option.value = item.id;
       option.textContent = item.title;
       sel.appendChild(option);
     });
-    if (current) sel.value = current;
+    if (current && sourceBrowser.some(function (i) { return i.id === current; })) sel.value = current;
+    fillCodeFileSelect();
   }
 
+  function currentBrowserDir() {
+    var id = App.$('codeDirSelect') ? App.$('codeDirSelect').value : null;
+    for (var i = 0; i < sourceBrowser.length; i++) {
+      if (sourceBrowser[i].id === id) return sourceBrowser[i];
+    }
+    return null;
+  }
+
+  function fillCodeFileSelect() {
+    var dir = currentBrowserDir();
+    var sel = App.$('codeFileSelect');
+    if (!sel) return;
+    var current = sel.value;
+    sel.innerHTML = '';
+    var all = document.createElement('option');
+    all.value = '';
+    all.textContent = '（整个目录）';
+    sel.appendChild(all);
+    (dir && dir.files ? dir.files : []).forEach(function (f) {
+      var option = document.createElement('option');
+      option.value = f.name;
+      option.textContent = f.name;
+      sel.appendChild(option);
+    });
+    if (current && (current === '' || (dir && dir.files || []).some(function (f) { return f.name === current; }))) {
+      sel.value = current;
+    }
+    App.$('codeFileBadge').textContent = dir ? ((dir.files || []).length + ' 个文件') : '未选择';
+  }
+
+  function selectedSourceFiles() {
+    var dir = currentBrowserDir();
+    if (!dir) return [];
+    var file = App.$('codeFileSelect').value;
+    if (!file) return dir.files || [];
+    return (dir.files || []).filter(function (f) { return f.name === file; });
+  }
+
+  function viewSelectedSource() {
+    var files = selectedSourceFiles();
+    var file = App.$('codeFileSelect').value;
+    var text = files.map(function (f) {
+      return '// ===== ' + f.name + ' =====\n' + (f.content || '');
+    }).join('\n\n');
+    App.$('codeFileView').textContent = text || '// 没有可显示的源码文件';
+    App.$('codeFileBadge').textContent = file || ('整个目录 · ' + files.length + ' 文件');
+  }
+
+  function loadSelectedSource() {
+    var dirId = App.$('codeDirSelect').value;
+    var file = App.$('codeFileSelect').value;
+    var out = App.$('codeResult');
+    if (!dirId) { out.textContent = '请先选择目录'; return; }
+    out.textContent = '加载并通过底层创建类逻辑注册中…';
+    App.api('/api/source/create-class', { sessionId: App.sessionId, dir: dirId, file: file }, function (data) {
+      if (!data.ok) { out.textContent = App.format(data); return; }
+      var r = data.result || {};
+      var created = r.created || [];
+      var lines = [
+        '目录: ' + dirId + (file ? ' / ' + file : '（整个目录）'),
+        '加载文件: ' + ((r.files || []).map(function (f) { return f.name; }).join(', ') || '-'),
+        '注册类: ' + (created.map(function (c) { return c.class; }).join(', ') || '无（纯函数文件）')
+      ];
+      created.forEach(function (c) {
+        var ok = (c.results || []).every(function (x) { return !!x.ok; });
+        lines.push('  [' + (ok ? 'OK' : 'ERR') + '] ' + c.class);
+      });
+      lines.push('可在左侧「类列表」查看字段/方法/实例/引用，DDL 可复制到 SQL 执行。');
+      out.textContent = lines.join('\n');
+      App.refreshStatus();
+    });
+  }
+
+  // ---------- 状态刷新 ----------
   function renderStatus(status) {
     currentStatus = status;
     lastSource = status.sourceEngine || {};
@@ -206,55 +316,13 @@
     App.$('statusSummary').className = 'badge' + (lastLoop.running ? ' on' : '');
     App.$('classSummary').textContent = '类 ' + (lastSql.classCount || 0) + ' · 对象 ' + (lastSql.objectCount || 0);
 
-    var sourceFiles = lastSource.sourceFiles || [];
-    var classNames = lastSource.classNames || [];
-    App.$('sourceFileSummary').textContent = '文件 ' + sourceFiles.length + ' · 类 ' + classNames.length;
-
-    renderSourceTree(status.directories || {}, sourceFiles, classNames);
     renderClassTree();
-    renderClassDetail(findSelectedClass());
+    renderClassPanels(findSelectedClass());
     renderLoop(lastLoop);
-    renderLogs(status.logs || []);
+    renderAllLogs(status);
   }
 
-  // ---------- 源码目录树（可展开）：文件 + 从源码加载的类 ----------
-  function renderSourceTree(dirs, sourceFiles, classNames) {
-    var root = dirs.source;
-    var children = [];
-    if (root && root.children && root.children.length) {
-      root.children.forEach(function (c) {
-        children.push({
-          key: 'file:' + c.name,
-          label: c.name,
-          meta: c.type === 'dir' ? '目录' : '源码',
-          leaf: c.type !== 'dir',
-          kind: c.type === 'dir' ? 'dir' : 'source',
-          children: []
-        });
-      });
-    } else {
-      sourceFiles.forEach(function (name) {
-        children.push({ key: 'file:' + name, label: name, meta: '源码', leaf: true, kind: 'source', children: [] });
-      });
-    }
-    var classChildren = classNames.map(function (name) {
-      return { key: 'sclass:' + name, label: name, meta: '类', leaf: true, kind: 'class', children: [] };
-    });
-    children.push({
-      key: 'group:classes', label: '源码类', meta: String(classChildren.length),
-      leaf: false, kind: 'group', children: classChildren
-    });
-    var fnChildren = (lastSource.functionNames || []).map(function (name) {
-      return { key: 'sfunc:' + name, label: name + '()', meta: '函数', leaf: true, kind: 'source', children: [] };
-    });
-    children.push({
-      key: 'group:functions', label: '顶层函数', meta: String(fnChildren.length),
-      leaf: false, kind: 'group', children: fnChildren
-    });
-    renderTree(App.$('sourceTree'), children, 'source', null);
-  }
-
-  // ---------- 类列表树（可展开）：类 > 字段 / 方法 / 实例 / 引用 ----------
+  // ---------- 类列表树：类 > 字段/方法/实例/引用 ----------
   function renderClassTree() {
     var classes = lastSql.classes || [];
     if (!selectedClass || !classes.some(function (c) { return c.name === selectedClass; })) {
@@ -282,106 +350,81 @@
       var refNodes = refLines.map(function (line, i) {
         return { key: 'r:' + c.name + ':' + i, label: line, meta: '', leaf: true, kind: 'ref', children: [] };
       });
-      return {
-        key: 'c:' + c.name,
-        label: c.name,
-        meta: 'v' + c.version + ' · ' + c.instances + ' 实例',
-        leaf: false,
-        kind: 'class',
-        selected: c.name === selectedClass,
+      return { key: 'c:' + c.name, label: c.name, meta: c.fieldCount + ' 字段 / ' + c.methodCount + ' 方法',
+        leaf: false, kind: 'class', selectClass: c.name,
         children: [
-          { key: 'g-f:' + c.name, label: '字段', meta: String(c.fields.length), leaf: false, kind: 'group', children: fields },
-          { key: 'g-m:' + c.name, label: '方法', meta: String(c.methods.length), leaf: false, kind: 'group', children: methods },
-          { key: 'g-o:' + c.name, label: '实例数据', meta: String(c.instances), leaf: false, kind: 'group', children: objects },
-          { key: 'g-r:' + c.name, label: '引用关系', meta: String(refLines.length), leaf: false, kind: 'group', children: refNodes }
-        ]
-      };
+          { key: 'g:fields:' + c.name, label: '字段', meta: String(fields.length), leaf: false, kind: 'group', children: fields },
+          { key: 'g:methods:' + c.name, label: '方法', meta: String(methods.length), leaf: false, kind: 'group', children: methods },
+          { key: 'g:objects:' + c.name, label: '实例', meta: String(objects.length), leaf: false, kind: 'group', children: objects },
+          { key: 'g:refs:' + c.name, label: '引用', meta: String(refNodes.length), leaf: false, kind: 'group', children: refNodes }
+        ] };
     });
-    renderTree(App.$('classTree'), nodes, 'classes', function (name) {
-      selectedClass = name;
-      renderClassTree();
-      renderClassDetail(findSelectedClass());
-    });
-  }
-
-  function renderTree(container, nodes, stateKey, onSelect) {
-    if (!container) return;
-    container.innerHTML = '';
+    var root = document.createDocumentFragment();
     if (!nodes.length) {
       var empty = document.createElement('div');
       empty.className = 'muted';
-      empty.textContent = stateKey === 'classes' ? '暂无运行类' : '暂无已加载源码';
-      container.appendChild(empty);
-      return;
+      empty.textContent = '暂无运行类';
+      root.appendChild(empty);
+    } else {
+      nodes.forEach(function (node) { root.appendChild(buildTreeNode(node, 0)); });
     }
-    nodes.forEach(function (node) { container.appendChild(buildTreeNode(node, 0, stateKey, onSelect)); });
+    var host = App.$('classTree');
+    host.innerHTML = '';
+    host.appendChild(root);
   }
 
-  function buildTreeNode(node, depth, stateKey, onSelect) {
+  function buildTreeNode(node, depth) {
+    var frag = document.createDocumentFragment();
     var row = document.createElement('div');
     row.className = 'tree-node';
-    row.style.paddingLeft = (depth * 14) + 'px';
-
     var caret = document.createElement('span');
-    caret.className = 'tree-caret';
-    if (node.leaf) {
-      caret.textContent = '·';
-      caret.classList.add('leaf');
-    } else {
-      var expanded = !!treeState[stateKey][node.key];
-      caret.textContent = expanded ? '▾' : '▸';
-      caret.setAttribute('role', 'button');
-      caret.onclick = function () {
-        treeState[stateKey][node.key] = !treeState[stateKey][node.key];
-        renderClassTreeIfNeeded();
-        refreshSelf();
-      };
-      function refreshSelf() {
-        var parent = row.parentNode;
-        if (!parent) return;
-        var sibling = row.nextSibling;
-        var childrenNode = sibling && sibling.classList && sibling.classList.contains('tree-children') ? sibling : null;
-        var isExpanded = !!treeState[stateKey][node.key];
-        caret.textContent = isExpanded ? '▾' : '▸';
-        if (childrenNode) childrenNode.style.display = isExpanded ? '' : 'none';
-      }
-    }
+    caret.className = 'tree-caret' + (node.leaf ? ' leaf' : '');
+    caret.textContent = node.leaf ? '·' : (treeState.classes[node.key] ? '▾' : '▸');
     row.appendChild(caret);
-
     var label = document.createElement('span');
-    label.className = 'tree-label kind-' + node.kind + (node.selected ? ' selected' : '');
+    label.className = 'tree-label kind-' + (node.kind || 'group');
+    if (node.kind === 'class') label.classList.toggle('selected', node.selectClass === selectedClass);
     label.textContent = node.label;
-    label.title = node.label;
-    if (node.kind === 'class' && onSelect) {
-      label.setAttribute('role', 'button');
-      label.onclick = function () { onSelect(node.label); };
+    label.title = node.label + (node.meta ? '  ' + node.meta : '');
+    label.onclick = function (e) {
+      e.stopPropagation();
+      if (node.selectClass) {
+        selectedClass = node.selectClass;
+        renderClassTree();
+        renderClassPanels(findSelectedClass());
+      } else if (!node.leaf) {
+        treeState.classes[node.key] = !treeState.classes[node.key];
+        renderClassTree();
+      }
+    };
+    if (node.selectClass) {
       label.ondblclick = function () {
-        var cls = findSelectedClass();
-        if (cls) openClassEditor(cls);
+        selectedClass = node.selectClass;
+        openClassEditor(findSelectedClass());
       };
     }
     row.appendChild(label);
-
     if (node.meta) {
       var meta = document.createElement('span');
       meta.className = 'tree-meta';
       meta.textContent = node.meta;
       row.appendChild(meta);
     }
-
-    var frag = document.createDocumentFragment();
     frag.appendChild(row);
     if (!node.leaf && node.children && node.children.length) {
       var kids = document.createElement('div');
       kids.className = 'tree-children';
-      kids.style.display = treeState[stateKey][node.key] ? '' : 'none';
-      node.children.forEach(function (child) { kids.appendChild(buildTreeNode(child, depth + 1, stateKey, onSelect)); });
+      kids.style.display = treeState.classes[node.key] ? '' : 'none';
+      node.children.forEach(function (child) { kids.appendChild(buildTreeNode(child, depth + 1)); });
       frag.appendChild(kids);
+      caret.onclick = function (e) {
+        e.stopPropagation();
+        treeState.classes[node.key] = !treeState.classes[node.key];
+        renderClassTree();
+      };
     }
     return frag;
   }
-
-  function renderClassTreeIfNeeded() { /* 树自身局部刷新，无需重建整棵树 */ }
 
   function findSelectedClass() {
     var classes = lastSql.classes || [];
@@ -391,74 +434,71 @@
     return null;
   }
 
-  function renderClassDetail(cls) {
+  // ---------- 类四页 + 代码页 DDL ----------
+  function renderClassPanels(cls) {
     var edit = App.$('editClassBtn');
     var copy = App.$('copyDdlBtn');
     if (!cls) {
-      App.$('classDetail').innerHTML = '<div class="muted empty">请从左侧「类列表」选择一个类，查看字段、方法、实例数据、引用关系与 DDL。</div>';
+      App.$('dataBadge').textContent = '未选中类';
+      App.$('fieldBadge').textContent = '0 个字段';
+      App.$('methodBadge').textContent = '0 个方法';
+      App.$('refBadge').textContent = '0 条引用';
+      App.$('classDetail').innerHTML = '<div class="muted empty">请从左侧「类列表」选择一个类。</div>';
+      App.$('fieldsDetail').innerHTML = '<div class="muted empty">未选中类</div>';
+      App.$('methodsDetail').innerHTML = '<div class="muted empty">未选中类</div>';
+      App.$('refsDetail').innerHTML = '<div class="muted empty">未选中类</div>';
+      App.$('ddlDetail').innerHTML = '<div class="muted empty">未选中类</div>';
       edit.disabled = true;
       copy.disabled = true;
       return;
     }
     edit.disabled = false;
     copy.disabled = false;
-    App.$('detailTitle').textContent = cls.name + ' · 数据属性 / DDL';
+    App.$('detailTitle').textContent = cls.name + ' · 实例数据';
+    App.$('dataBadge').textContent = cls.name + ' · ' + cls.instances + ' 实例';
+    App.$('fieldBadge').textContent = cls.fieldCount + ' 个字段';
+    App.$('methodBadge').textContent = cls.methodCount + ' 个方法';
 
-    var refs = cls.references || {};
-    var html = '<div class="detail-head"><b>' + App.escapeHtml(cls.name) + '</b>'
-      + '<span class="badge on">v' + App.escapeHtml(cls.version) + '</span>'
-      + '<span class="badge">实例 ' + cls.instances + '</span>'
-      + '<span class="badge">字段 ' + cls.fieldCount + '</span>'
-      + '<span class="badge">方法 ' + cls.methodCount + '</span></div>';
-
-    html += '<h4>实例数据</h4>';
     var objectRows = (cls.objects || []).map(function (o) {
       var values = o.values || {};
-      var cols = Object.keys(values).map(function (k) { return k + ' = ' + values[k]; });
-      return ['@' + o.oid, cols.join(' · ')];
+      return ['@' + o.oid, Object.keys(values).map(function (k) { return k + ' = ' + values[k]; }).join(' · ')];
     });
-    html += table(['OID', '字段值'], objectRows, '暂无实例');
-    if (cls.truncated) html += '<div class="muted">实例较多，仅显示前 50 个。</div>';
+    var dataHtml = table(['OID', '字段值'], objectRows, '暂无实例');
+    if (cls.truncated) dataHtml += '<div class="muted">实例较多，仅显示前 50 个。</div>';
+    App.$('classDetail').innerHTML = dataHtml;
 
-    html += '<h4>字段</h4>';
-    html += table(['字段', '类型', '默认值', '槽位', '引用'], (cls.fields || []).map(function (f) {
+    var r = cls.references || {};
+    var refCount = (r.typeOut || []).length + (r.typeIn || []).length + (r.objectRefs || []).length;
+    App.$('refBadge').textContent = refCount + ' 条引用';
+    App.$('fieldsDetail').innerHTML = table(['字段', '类型', '默认值', '槽位', '引用'], (cls.fields || []).map(function (f) {
       return [f.name, f.type, f.default, f.slot, f.reference || '-'];
     }), '暂无字段');
 
-    html += '<h4>方法</h4>';
+    var methodsHtml = '';
     if (!(cls.methods || []).length) {
-      html += '<div class="muted">暂无方法</div>';
+      methodsHtml = '<div class="muted">暂无方法</div>';
     } else {
       cls.methods.forEach(function (m) {
-        html += '<div class="method-item"><b>' + App.escapeHtml(m.name) + '</b>'
+        methodsHtml += '<div class="method-item"><b>' + App.escapeHtml(m.name) + '</b>'
           + '<span class="badge">' + App.escapeHtml(m.descriptor || '') + '</span>'
           + '<pre class="method-src">' + App.escapeHtml(m.source || '') + '</pre></div>';
       });
     }
+    App.$('methodsDetail').innerHTML = methodsHtml;
 
-    html += '<h4>引用关系</h4>';
-    html += '<div class="ref-grid">'
-      + refBlock('类型引用（出）', (refs.typeOut || []).map(function (r) { return r.field + ' → ' + r.target; }))
-      + refBlock('类型引用（入）', (refs.typeIn || []).map(function (r) { return r.class + '.' + r.field + ' → ' + cls.name; }))
-      + refBlock('实例引用', (refs.objectRefs || []).map(function (r) { return r.oid + '.' + r.field + ' → ' + r.target + ' (' + r.targetClass + ')'; }))
+    App.$('refsDetail').innerHTML = '<div class="ref-grid">'
+      + refBlock('类型引用（出）', (r.typeOut || []).map(function (x) { return x.field + ' → ' + x.target; }))
+      + refBlock('类型引用（入）', (r.typeIn || []).map(function (x) { return x.class + '.' + x.field + ' → ' + cls.name; }))
+      + refBlock('实例引用', (r.objectRefs || []).map(function (x) { return x.oid + '.' + x.field + ' → ' + x.target + ' (' + x.targetClass + ')'; }))
       + '</div>';
 
-    html += '<h4>DDL（可复制，可直接应用到下方弹窗）</h4>'
-      + '<div class="ddl-box" id="classDdlBox">' + App.escapeHtml(cls.ddl || '') + '</div>';
-
-    App.$('classDetail').innerHTML = html;
-    var box = App.$('classDdlBox');
-    if (box) {
-      box.style.cursor = 'copy';
-      box.title = '点击复制 DDL';
-      box.onclick = function () {
-        App.copyText(cls.ddl || '', function (ok) {
-          var old = box.textContent;
-          box.textContent = ok ? '✓ 已复制 DDL 到剪贴板' : '复制失败，请手动选择文本';
-          setTimeout(function () { box.textContent = old; }, 1200);
-        });
-      };
-    }
+    App.$('ddlDetail').textContent = cls.ddl || '';
+    App.$('ddlDetail').title = '点击复制 DDL 到剪贴板';
+    App.$('ddlDetail').onclick = function () {
+      App.copyText(cls.ddl || '', function (ok) {
+        App.$('codeResult').textContent = ok ? 'DDL 已复制到剪贴板' : '复制失败，请手动选择文本';
+      });
+    };
   }
 
   function table(heads, rows, emptyText) {
@@ -493,41 +533,43 @@
       : (loop.cycles ? '已停止 · ' + loop.cycles + ' 次' : '未启动');
   }
 
-  function renderLogs(logs) {
+  // ---------- 底部四个日志页签 ----------
+  function renderAllLogs(status) {
     if (logCleared) return;
-    var out = App.$('runtimeLog');
-    var lines = [];
-    if (activeLogTab === 'logs') {
-      lines = (logs || []).map(function (l) {
-        return '[' + App.formatTime(l.at) + '] [' + (l.kind || 'info') + '] ' + (l.message || '');
-      });
-      if (!lines.length) lines = ['// 暂无运行日志'];
-    } else if (activeLogTab === 'executions') {
-      var execs = (currentStatus && currentStatus.executions) || [];
-      lines = execs.map(function (e) {
-        return '[' + App.formatTime(e.at) + '] [' + (e.ok ? 'OK' : 'ERR') + '] [' + (e.kind || 'exec') + '] '
-          + (e.command || '') + (e.detail ? '  →  ' + e.detail : '');
-      });
-      if (!lines.length) lines = ['// 暂无执行记录'];
-    } else if (activeLogTab === 'output') {
-      lines = ((lastSource && lastSource.output) || []).slice();
-      if (!lines.length) lines = ['// 暂无源码输出'];
-    } else if (activeLogTab === 'loop') {
-      lines = [
-        '循环实例 · TickCounter.step()',
-        '状态: ' + (lastLoop.running ? '执行中' : (lastLoop.cycles ? '已停止' : '未启动')),
-        '次数: ' + (lastLoop.cycles || 0) + ' / 到 ' + (lastLoop.resetAt || 100) + ' 后归零',
-        '当前 tick: ' + (lastLoop.current == null ? '-' : lastLoop.current),
-        '目标对象: ' + (lastLoop.oid || '-') + '  间隔: 2s',
-        '最近消息: ' + (lastLoop.lastMessage || '-')
-      ];
-      if (lastLoop.error) lines.push('错误: ' + lastLoop.error);
-    }
-    out.textContent = lines.join('\n');
+    setLog('runtimeLog', (status.logs || []).map(function (l) {
+      return '[' + App.formatTime(l.at) + '] [' + (l.kind || 'info') + '] ' + (l.message || '');
+    }), '// 暂无运行日志');
+
+    setLog('sqlLog', (status.sqlLogs || []).map(function (l) {
+      return '[' + App.formatTime(l.at) + '] [' + (l.ok ? 'OK' : 'ERR') + '] [' + (l.status || 'SQL') + '] '
+        + (l.command || '') + (l.detail ? '  →  ' + l.detail : '') + (l.rows ? '  (' + l.rows + ' 行)' : '');
+    }), '// 暂无 SQL 执行日志');
+
+    setLog('execLog', (status.executions || []).map(function (e) {
+      return '[' + App.formatTime(e.at) + '] [' + (e.ok ? 'OK' : 'ERR') + '] [' + (e.kind || 'exec') + '] '
+        + (e.command || '') + (e.detail ? '  →  ' + e.detail : '');
+    }), '// 暂无执行记录');
+
+    setLog('loopLog', [
+      '循环实例 · TickCounter.step()',
+      '状态: ' + (lastLoop.running ? '执行中' : (lastLoop.cycles ? '已停止' : '未启动')),
+      '次数: ' + (lastLoop.cycles || 0) + ' / 到 ' + (lastLoop.resetAt || 100) + ' 后归零',
+      '当前 tick: ' + (lastLoop.current == null ? '-' : lastLoop.current),
+      '目标对象: ' + (lastLoop.oid || '-') + '  间隔: 2s',
+      '最近消息: ' + (lastLoop.lastMessage || '-')
+    ].concat(lastLoop.error ? ['错误: ' + lastLoop.error] : []), '');
+  }
+
+  function setLog(id, lines, emptyText) {
+    var out = App.$(id);
+    if (!out) return;
+    out.textContent = lines.length ? lines.join('\n') : emptyText;
     out.scrollTop = out.scrollHeight;
   }
 
+  // ---------- 类编辑弹窗 ----------
   function openClassEditor(cls) {
+    if (!cls) return;
     var content = document.createElement('div');
     content.className = 'modal-grid';
     var typeOptions = TYPES.concat(classNames().filter(function (n) { return TYPES.indexOf(n) < 0; }));

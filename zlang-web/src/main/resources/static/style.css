@@ -14,6 +14,14 @@ body {
   margin: 0; background: var(--bg); color: var(--text);
   font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; font-size: 14px;
 }
+/* ===== 细窄美观滚动条 ===== */
+* { scrollbar-width: thin; scrollbar-color: #3a4a68 transparent; }
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb { background: #35425e; border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+*::-webkit-scrollbar-thumb:hover { background: #5173b8; background-clip: padding-box; }
+*::-webkit-scrollbar-corner { background: transparent; }
+
 .topbar {
   display: flex; justify-content: space-between; align-items: center;
   padding: 14px 22px; background: var(--panel); border-bottom: 1px solid var(--border);
@@ -138,11 +146,22 @@ textarea:focus { border-color: var(--accent); }
 .exec-ok { color: var(--accent-2); }
 .exec-err { color: var(--danger); }
 
-/* ===== 实时运行态：左两棵可展开树 / 中数据属性+SQL 分页 / 底可拖动日志 ===== */
+/* ===== 实时运行态：左类列表 / 中六分页 / 底目录+日志分页（可拖动/可切换停靠） ===== */
 .runtime-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
 .runtime-head h2 { margin: 0 0 4px; font-size: 18px; }
 .runtime-head p { margin: 0; }
 .runtime-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: flex-end; }
+
+/* 中栏顶层：类 / SQL 两层，各自再挂子页签 */
+.toplevel-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); flex: 0 0 auto; }
+.toplevel-tab {
+  background: none; border: none; border-bottom: 2px solid transparent; color: var(--muted);
+  padding: 8px 18px; cursor: pointer; font-size: 14px; font-weight: 600;
+}
+.toplevel-tab:hover { color: var(--text); }
+.toplevel-tab.active { color: var(--accent-2); border-bottom-color: var(--accent-2); }
+.toplevel-panel { display: none; flex: 1 1 auto; min-height: 0; flex-direction: column; gap: 8px; }
+.toplevel-panel.active { display: flex; }
 
 .runtime-shell {
   --dock-height: 220px;
@@ -165,8 +184,8 @@ textarea:focus { border-color: var(--accent); }
   grid-template-rows: minmax(0, 1fr) var(--dock-height);
   grid-template-areas: "main" "dock";
 }
-.runtime-main { grid-area: main; display: grid; grid-template-columns: minmax(210px, 22%) minmax(0, 1fr); gap: 12px; min-width: 0; min-height: 0; }
-@media (max-width: 1180px) { .runtime-main { grid-template-columns: 220px minmax(0, 1fr); } }
+.runtime-main { grid-area: main; display: grid; grid-template-columns: minmax(200px, 18%) minmax(0, 1fr); gap: 12px; min-width: 0; min-height: 0; }
+@media (max-width: 1180px) { .runtime-main { grid-template-columns: 210px minmax(0, 1fr); } }
 .runtime-left, .runtime-center { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; }
 
 .tree-card {
@@ -176,13 +195,29 @@ textarea:focus { border-color: var(--accent); }
 .tree-card-main { flex: 1 1 auto; }
 .tree-card .col-head { flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .tree-card h3 { margin: 0; font-size: 14px; }
-.dir-load-bar { display: flex; gap: 6px; margin-bottom: 8px; }
-.dir-load-bar .sel { flex: 1 1 auto; min-width: 0; margin-right: 0; }
+.tree-tip { margin-top: 6px; font-size: 11px; }
 .tree-view {
   flex: 1 1 auto; overflow: auto; background: var(--panel-2); border: 1px solid var(--border);
   border-radius: 8px; padding: 6px 8px; font-size: 12px; min-height: 80px;
 }
-.dir-out { margin: 8px 0 0; max-height: 70px; font-size: 11px; }
+
+/* 代码页：目录/单文件选择 + 源码查看 + DDL 复制 */
+.code-controls { display: flex; flex-wrap: wrap; gap: 6px; flex: 0 0 auto; }
+.code-controls .sel { margin-right: 0; }
+.code-split { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; flex: 1 1 auto; min-height: 0; }
+@media (max-width: 1180px) { .code-split { grid-template-columns: 1fr; } }
+.code-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; gap: 6px; }
+.code-pane-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; }
+.code-pane-head b { font-size: 13px; }
+.code-file-view, .code-ddl {
+  margin: 0; padding: 10px 12px; background: #0b1020; border: 1px solid var(--border);
+  border-radius: 8px; font-family: Consolas, "Courier New", monospace; font-size: 11px;
+  line-height: 1.6; white-space: pre-wrap; word-break: break-word;
+  flex: 1 1 auto; min-height: 120px; max-height: 360px; overflow: auto;
+}
+.code-ddl { cursor: pointer; }
+.code-ddl:hover { border-color: var(--accent); }
+.code-result { flex: 0 0 auto; max-height: 120px; }
 
 .tree-node { display: flex; align-items: center; gap: 6px; padding: 2px 0; border-radius: 5px; white-space: nowrap; }
 .tree-node:hover { background: rgba(91, 140, 255, .08); }
@@ -198,31 +233,31 @@ textarea:focus { border-color: var(--accent); }
 .tree-label.selected:hover, .tree-label.kind-class:hover { color: var(--accent); }
 .tree-meta { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
 
-.subtabs { display: flex; gap: 6px; border-bottom: 1px solid var(--border); }
+.subtabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--border); }
 .subtab, .logtab {
   background: none; border: none; border-bottom: 2px solid transparent; color: var(--muted);
-  padding: 8px 14px; cursor: pointer; font-size: 13px;
+  padding: 7px 13px; cursor: pointer; font-size: 13px; white-space: nowrap;
 }
 .subtab:hover, .logtab:hover { color: var(--text); }
 .subtab.active, .logtab.active { color: var(--accent); border-bottom-color: var(--accent); }
 .subpanel { display: none; flex: 1 1 auto; min-height: 0; flex-direction: column; gap: 8px; }
 .subpanel.active { display: flex; }
-#centerData { overflow: hidden; }
 .chip-row { display: flex; flex-wrap: wrap; gap: 4px; }
 .empty { padding: 18px 4px; }
 .sql-textarea { height: 140px; flex: 0 0 auto; }
 
-.class-detail {
+.detail-body {
   background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 12px;
   flex: 1 1 auto; min-height: 0; overflow: auto;
 }
 .detail-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
 .detail-head b { font-size: 16px; color: var(--accent-2); }
-.class-detail h4 { margin: 18px 0 8px; font-size: 13px; color: var(--accent); }
+.detail-body h4 { margin: 6px 0 8px; font-size: 13px; color: var(--accent); }
+.detail-body h4:not(:first-child) { margin-top: 18px; }
 .table-wrap { overflow: auto; }
-.class-detail table { width: 100%; border-collapse: collapse; font-size: 12px; }
-.class-detail th, .class-detail td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
-.class-detail th { color: var(--muted); font-weight: 500; }
+.detail-body table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.detail-body th, .detail-body td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.detail-body th { color: var(--muted); font-weight: 500; }
 .method-item { margin-bottom: 8px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
 .method-item b { font-size: 13px; }
 .method-src {
@@ -233,14 +268,14 @@ textarea:focus { border-color: var(--accent); }
 .ddl-box {
   margin: 0; padding: 10px 12px; background: #0b1020; border: 1px solid var(--border);
   border-radius: 8px; font-family: Consolas, "Courier New", monospace; font-size: 11px; line-height: 1.6;
-  white-space: pre-wrap; word-break: break-word; max-height: 220px; overflow: auto;
+  white-space: pre-wrap; word-break: break-word; min-height: 120px; max-height: 420px; overflow: auto;
 }
 .ref-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 @media (max-width: 1400px) { .ref-grid { grid-template-columns: 1fr; } }
 .ref-block { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 8px; font-size: 11px; line-height: 1.6; }
 .ref-block b { display: block; color: var(--muted); margin-bottom: 4px; }
 
-/* 底部日志窗口：可拖动分隔条 + 分页标签 + 下方/右方切换 */
+/* 底部日志窗口：拖动 + 目录/日志分页 + 下方/右方切换 */
 .log-dock {
   grid-area: dock; position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
   background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
@@ -251,17 +286,18 @@ textarea:focus { border-color: var(--accent); }
   position: absolute; left: 0; top: 0; bottom: 0; width: 8px; height: auto;
   border-bottom: none; border-right: 1px solid var(--border); cursor: col-resize;
 }
-.dock-right .dock-head, .dock-right .log-stream { padding-left: 16px; }
+.dock-right .dock-head, .dock-right .log-panel { padding-left: 16px; }
 .dock-head {
   display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px;
-  padding: 6px 10px; border-bottom: 1px solid var(--border);
+  padding: 6px 10px; border-bottom: 1px solid var(--border); flex: 0 0 auto;
 }
 .logtabs { display: flex; flex-wrap: wrap; gap: 4px; }
 .dock-actions { display: flex; align-items: center; gap: 8px; }
-.log-stream {
-  flex: 1 1 auto; margin: 0; padding: 10px; background: #0b1020; overflow: auto;
-  font-family: Consolas, "Courier New", monospace; font-size: 11px; line-height: 1.6;
-  white-space: pre-wrap; word-break: break-word;
+.log-panel { display: none; flex: 1 1 auto; min-height: 0; overflow: auto; margin: 0; padding: 10px; }
+.log-panel.active { display: block; }
+#runtimeLog, #sqlLog, #execLog, #loopLog {
+  background: #0b1020; font-family: Consolas, "Courier New", monospace; font-size: 11px;
+  line-height: 1.6; white-space: pre-wrap; word-break: break-word;
 }
 .btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
 .btn.mini { padding: 4px 8px; font-size: 11px; }

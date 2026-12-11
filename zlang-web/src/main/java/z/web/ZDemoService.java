@@ -2,18 +2,24 @@ package z.web;
 
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.stereotype.Service;
+import z.host.SourceClasses;
 import z.host.ZHost;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Web 演示服务：每个会话持有一个独立的 ZHost（源码引擎 + SQL 数据面板），
@@ -86,6 +92,116 @@ public class ZDemoService implements DisposableBean {
             list.add(item);
         }
         return list;
+    }
+
+    /**
+     * 「代码」页签的数据源：白名单目录下的 .z 文件清单（含文件内容），
+     * 前端可据此选择整个目录或单个文件，既能查看源码也能触发建类。
+     */
+    public List<Map<String, Object>> sourceBrowser() {
+        List<Map<String, Object>> list = new ArrayList<>();
+        for (Map.Entry<String, String> e : DEMO_DIRS.entrySet()) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", e.getKey());
+            item.put("title", demoTitle(e.getKey()));
+            item.put("path", e.getValue());
+            List<Map<String, Object>> files = new ArrayList<>();
+            Path dir = projectRoot().resolve(e.getValue()).toAbsolutePath().normalize();
+            if (Files.isDirectory(dir)) {
+                try (Stream<Path> stream = Files.walk(dir)) {
+                    List<Path> paths = stream.filter(Files::isRegularFile)
+                            .filter(p -> p.toString().endsWith(".z"))
+                            .sorted(Comparator.comparing(Path::toString))
+                            .collect(Collectors.toList());
+                    for (Path path : paths) {
+                        Map<String, Object> f = new LinkedHashMap<>();
+                        f.put("name", dir.relativize(path).toString().replace('\\', '/'));
+                        f.put("size", Files.size(path));
+                        f.put("content", readSource(path));
+                        files.add(f);
+                    }
+                } catch (Exception ignored) {
+                    // 演示目录读取失败时仍返回目录项，文件内容为空。
+                }
+            }
+            item.put("files", files);
+            list.add(item);
+        }
+        return list;
+    }
+
+    /**
+     * 「代码」页签：把选中的目录或单个 .z 文件走底层逻辑加载，并把源文件中的类
+     * 通过 SQL CREATE OR REPLACE CLASS ... FROM SOURCE 注册到运行态 Catalog。
+     */
+    public Map<String, Object> createClassesFromSource(String sessionId, String dirId, String file) throws Exception {
+        Path dir = demoDir(dirId);
+        List<Path> selected = new ArrayList<>();
+        if (file != null && !file.trim().isEmpty()) {
+            Path single = dir.resolve(file).normalize();
+            if (!single.startsWith(dir) || !Files.isRegularFile(single)) {
+                throw new IllegalArgumentException("文件不在白名单目录内: " + file);
+            }
+            selected.add(single);
+        } else {
+            try (Stream<Path> stream = Files.walk(dir)) {
+                selected.addAll(stream.filter(Files::isRegularFile)
+                        .filter(p -> p.toString().endsWith(".z"))
+                        .sorted(Comparator.comparing(Path::toString))
+                        .collect(Collectors.toList()));
+            }
+        }
+        if (selected.isEmpty()) throw new IllegalArgumentException("目录中没有 .z 源码文件");
+
+        StringBuilder combined = new StringBuilder();
+        List<Map<String, Object>> files = new ArrayList<>();
+        for (Path path : selected) {
+            String content = readSource(path);
+            Map<String, Object> f = new LinkedHashMap<>();
+            f.put("name", dir.relativize(path).toString().replace('\\', '/'));
+            f.put("content", content);
+            files.add(f);
+            combined.append(content).append('\n');
+        }
+
+        ZHost h = host(sessionId);
+        boolean wholeDir = file == null || file.trim().isEmpty();
+        Map<String, Object> loaded;
+        if (wholeDir) {
+            loaded = h.loadDirectory(dir);
+        } else {
+            // 单文件可能只有类/函数没有 main，补一个空入口让源码引擎通过语义检查。
+            String loadable = combined.toString();
+            if (!Pattern.compile("\\bmain\\s*\\(").matcher(loadable).find()) {
+                loadable += "\npublic static void main() {}\n";
+            }
+            loaded = h.load(loadable);
+        }
+
+        List<Map<String, Object>> created = new ArrayList<>();
+        for (Map.Entry<String, String> entry : SourceClasses.extract(combined.toString()).entrySet()) {
+            String name = entry.getKey();
+            String sql = "CREATE OR REPLACE CLASS " + name + " FROM SOURCE $$" + entry.getValue() + "$$;";
+            Map<String, Object> c = new LinkedHashMap<>();
+            c.put("class", name);
+            c.put("sql", sql);
+            c.put("results", h.sql(sql));
+            created.add(c);
+        }
+        h.log("source", "代码页加载 " + dirId + (wholeDir ? "" : "/" + file)
+                + "，注册类 " + created.size() + " 个");
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("dir", dirId);
+        out.put("file", wholeDir ? null : file);
+        out.put("files", files);
+        out.put("loaded", loaded);
+        out.put("created", created);
+        return out;
+    }
+
+    private static String readSource(Path path) throws Exception {
+        return new String(Files.readAllBytes(path), StandardCharsets.UTF_8);
     }
 
     public Map<String, Object> invoke(String sessionId, String source, String function, List<Object> args) {

@@ -60,6 +60,8 @@ public final class ZHost {
     private final List<Map<String, Object>> history = new ArrayList<>();
     private final List<Map<String, Object>> executions = new ArrayList<>();
     private final List<Map<String, Object>> logs = new ArrayList<>();
+    /** 单独的 SQL 执行日志：每条 SQL 语句含状态与结果摘要，供运行态底部 SQL 执行页签展示。 */
+    private final List<Map<String, Object>> sqlLogs = new ArrayList<>();
     private final AtomicInteger classLimit = new AtomicInteger(0);
     private final Path runtimeDir;
 
@@ -303,6 +305,7 @@ public final class ZHost {
                 result.add(toMap(stmt, r));
                 addHistory(stmt, r);
                 addExecution("sql", stmt, r.ok(), r.ok() ? r.message : r.error);
+                addSqlLog(stmt, r);
             }
             return result;
         }
@@ -370,6 +373,20 @@ public final class ZHost {
         addLogLocked(ok ? "exec" : "error",
                 kind + " " + command + " -> " + (ok ? "OK" : "ERR")
                         + (detail == null ? "" : " " + detail));
+    }
+
+    /** 记录一条 SQL 执行日志（成功也记录，含结果摘要），与通用运行日志分开存放。 */
+    private void addSqlLog(String stmt, SqlResult r) {
+        Map<String, Object> entry = new LinkedHashMap<>();
+        entry.put("at", System.currentTimeMillis());
+        entry.put("command", stmt);
+        entry.put("ok", r.ok());
+        entry.put("status", r.status.name());
+        entry.put("detail", r.ok() ? (r.message == null ? "" : r.message) : r.error);
+        int rows = r.rows == null ? 0 : r.rows.size();
+        entry.put("rows", rows);
+        sqlLogs.add(entry);
+        while (sqlLogs.size() > RUNTIME_LOG_CAP) sqlLogs.remove(0);
     }
 
     /** 宿主或 Web 层写入一条运行日志（不是源码输出）。 */
@@ -450,6 +467,7 @@ public final class ZHost {
             m.put("sqlEngine", sqlRuntime());
             m.put("directories", directories());
             m.put("executions", tailMaps(executions, 20));
+            m.put("sqlLogs", tailMaps(sqlLogs, SNAPSHOT_LOG_CAP));
             m.put("logs", tailMaps(logs, SNAPSHOT_LOG_CAP));
             return m;
         }
