@@ -149,6 +149,32 @@ class ZDemoServiceSourceBrowserTest {
 
     @SuppressWarnings("unchecked")
     @Test
+    void workspaceRunTargetsCoverEverySourceAndPreferRunnableDemo() {
+        ZDemoService service = new ZDemoService();
+        try {
+            Map<String, Object> tree = service.workspaceTree();
+            List<Map<String, Object>> files = (List<Map<String, Object>>) tree.get("files");
+            List<Map<String, Object>> targets = service.workspaceRunTargets();
+            assertEquals(files.size(), targets.size(), "工作目录每个 .z 都应作为运行主类候选");
+
+            Map<String, Object> first = targets.get(0);
+            assertEquals("examples/v2/directory-demo/main.z", first.get("path"));
+            assertEquals(Boolean.TRUE, first.get("hasMain"));
+            assertEquals("ScoreBoard", first.get("mainClass"));
+
+            Map<String, Object> model = targets.stream()
+                    .filter(t -> "examples/v2/directory-demo/model.z".equals(t.get("path")))
+                    .findFirst().orElseThrow();
+            assertEquals(Boolean.FALSE, model.get("hasMain"), "模型文件本身不应伪造 main");
+            assertEquals(Boolean.TRUE, model.get("runnable"), "模型文件应指向同目录真实入口");
+            assertEquals("examples/v2/directory-demo/main.z", model.get("entry"));
+        } finally {
+            service.destroy();
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
     void workspacePathRejectsTraversal() {
         ZDemoService service = new ZDemoService();
         assertThrows(IllegalArgumentException.class, () -> service.workspaceFile("../pom.xml"));

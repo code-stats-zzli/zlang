@@ -48,6 +48,8 @@ public class ZDemoService implements DisposableBean {
     private static final int LOOP_RESET_AT = 100;
     private static final Pattern CLASS_PATTERN = Pattern.compile("\\bclass\\s+([A-Za-z_$][\\w$]*)");
     private static final Pattern NEW_PATTERN = Pattern.compile("\\bnew\\s+([A-Za-z_$][\\w$]*)\\s*\\(");
+    private static final Pattern MAIN_PATTERN = Pattern.compile(
+            "\\b(?:public\\s+)?static\\s+void\\s+main\\s*\\(\\s*\\)");
 
     private final ConcurrentHashMap<String, ZHost> sessions = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, LoopState> loops = new ConcurrentHashMap<>();
@@ -292,6 +294,163 @@ public class ZDemoService implements DisposableBean {
         return out;
     }
 
+    /**
+     * 运行主类候选：工作目录下全部 .z 文件，逐个带真实入口信息。
+     * 有 main() 的文件可直接运行；没有 main() 的文件会指向同目录唯一的入口文件，
+     * 仍然作为可选源码参与加载，但不会伪造类名或补 main。
+     */
+    @SuppressWarnings("unchecked")
+    public List<Map<String, Object>> workspaceRunTargets() {
+        Map<String, Object> tree = workspaceTree();
+        List<Map<String, Object>> files = (List<Map<String, Object>>) tree.get("files");
+        List<Map<String, Object>> targets = new ArrayList<>();
+        for (Map<String, Object> file : files) {
+            String path = String.valueOf(file.get("path"));
+            String content = file.get("content") == null ? "" : String.valueOf(file.get("content"));
+            boolean hasMain = MAIN_PATTERN.matcher(content).find();
+            String entry = hasMain ? path : findEntryInDir(files, parentPath(path));
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", path);
+            item.put("path", path);
+            item.put("dir", parentPath(path));
+            item.put("hasMain", hasMain);
+            item.put("entry", entry);
+            item.put("mainClass", mainClassOfSource(content));
+            item.put("runnable", entry != null);
+            item.put("title", path + (hasMain ? " · main()"
+                    : (entry == null ? " · 无 main()" : " · 入口 " + entry)));
+            targets.add(item);
+        }
+        targets.sort((a, b) -> {
+            int pa = runPriority(a);
+            int pb = runPriority(b);
+            if (pa != pb) return Integer.compare(pa, pb);
+            return String.valueOf(a.get("path")).compareTo(String.valueOf(b.get("path")));
+        });
+        return targets;
+    }
+
+    /** 演示可执行的入口排在最前，其余按「可运行优先 + 路径」排序。 */
+    private static int runPriority(Map<String, Object> target) {
+        String path = String.valueOf(target.get("path"));
+        if ("examples/v2/directory-demo/main.z".equals(path)) return 0;
+        if ("demos/dynamic-render/main.z".equals(path)) return 1;
+        return Boolean.TRUE.equals(target.get("runnable")) ? 2 : 3;
+    }
+
+    private static String parentPath(String relPath) {
+        int slash = relPath.lastIndexOf('/');
+        return slash < 0 ? "" : relPath.substring(0, slash);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static String findEntryInDir(List<Map<String, Object>> files, String dir) {
+        List<String> candidates = new ArrayList<>();
+        for (Map<String, Object> file : files) {
+            String path = String.valueOf(file.get("path"));
+            if (!dir.equals(parentPath(path))) continue;
+            String content = file.get("content") == null ? "" : String.valueOf(file.get("content"));
+            if (MAIN_PATTERN.matcher(content).find()) candidates.add(path);
+        }
+        if (candidates.isEmpty()) return null;
+        for (String candidate : candidates) {
+            if ("main.z".equals(candidate) || candidate.endsWith("/main.z")) return candidate;
+        }
+        Collections.sort(candidates);
+        return candidates.get(0);
+    }
+
+    /** 真实主类：优先取 main 中 new 出的类，否则取文件里第一个声明的类。 */
+    private static String mainClassOfSource(String content) {
+        Matcher constructed = NEW_PATTERN.matcher(content);
+        if (constructed.find()) return constructed.group(1);
+        Matcher declared = CLASS_PATTERN.matcher(content);
+        return declared.find() ? declared.group(1) : null;
+    }
+
+    /** 顶层「单次运行」：按真实工作目录 .z 文件加载依赖并运行 main。 */
+    public Map<String, Object> runWorkspaceFile(String sessionId, String path) {
+        return runWorkspaceOnce(host(sessionId), path);
+    }
+
+    /**
+     * 加载所选 .z 文件所在目录：入口文件 + 同目录不含 main 的源码。
+     * 多文件依赖可用，同时避免多个 main 在合并时触发重复定义。
+     */
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> runWorkspaceOnce(ZHost h, String path) {
+        Path target = workspacePath(path);
+        if (!Files.isRegularFile(target) || !path.endsWith(".z")) {
+            throw new IllegalArgumentException("不是 .z 源码文件: " + path);
+        }
+        Map<String, Object> tree = workspaceTree();
+        List<Map<String, Object>> files = (List<Map<String, Object>>) tree.get("files");
+        String rel = relativeToRoot(projectRoot().toAbsolutePath().normalize(), target);
+        String dir = parentPath(rel);
+        String entry = null;
+        String entryContent = null;
+        for (Map<String, Object> file : files) {
+            String candidate = String.valueOf(file.get("path"));
+            if (!rel.equals(candidate)) continue;
+            String content = file.get("content") == null ? "" : String.valueOf(file.get("content"));
+            if (MAIN_PATTERN.matcher(content).find()) {
+                entry = rel;
+                entryContent = content;
+            }
+            break;
+        }
+        if (entry == null) {
+            for (Map<String, Object> file : files) {
+                String candidate = String.valueOf(file.get("path"));
+                if (!dir.equals(parentPath(candidate))) continue;
+                String content = file.get("content") == null ? "" : String.valueOf(file.get("content"));
+                if (!MAIN_PATTERN.matcher(content).find()) continue;
+                entry = candidate;
+                entryContent = content;
+                if ("main.z".equals(candidate) || candidate.endsWith("/main.z")) break;
+            }
+        }
+        if (entry == null) throw new IllegalArgumentException("源码没有 main() 入口: " + path);
+
+        List<String> selected = new ArrayList<>();
+        selected.add(entry);
+        List<String> dependencies = new ArrayList<>();
+        for (Map<String, Object> file : files) {
+            String candidate = String.valueOf(file.get("path"));
+            if (!dir.equals(parentPath(candidate)) || entry.equals(candidate)) continue;
+            String content = file.get("content") == null ? "" : String.valueOf(file.get("content"));
+            if (MAIN_PATTERN.matcher(content).find()) continue;
+            dependencies.add(candidate);
+        }
+        Collections.sort(dependencies);
+        selected.addAll(dependencies);
+
+        StringBuilder combined = new StringBuilder();
+        for (String file : selected) {
+            try {
+                combined.append("// ===== ").append(file).append(" =====\n")
+                        .append(readSource(workspacePath(file))).append('\n');
+            } catch (Exception e) {
+                throw new IllegalStateException("读取源码失败: " + file, e);
+            }
+        }
+        Map<String, Object> loaded = h.load(combined.toString());
+        Map<String, Object> executed = h.run();
+        String message = "工作目录运行 " + rel + " · 入口 " + entry
+                + " · 主类 " + (mainClassOfSource(entryContent) == null ? "main()" : mainClassOfSource(entryContent))
+                + " · 加载 " + selected.size() + " 个源码";
+        h.log("run", message);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("path", rel);
+        out.put("entry", entry);
+        out.put("mainClass", mainClassOfSource(entryContent));
+        out.put("files", selected);
+        out.put("loaded", loaded);
+        out.put("result", executed);
+        out.put("message", message);
+        return out;
+    }
+
     /** 读取工作目录下某个 .z 文件的内容（安全路径）。 */
     public Map<String, Object> workspaceFile(String relPath) {
         Path path = workspacePath(relPath);
@@ -452,6 +611,61 @@ public class ZDemoService implements DisposableBean {
         }
     }
 
+    /**
+     * 工作目录循环体：每轮加载并运行所选 .z 源码的真实 main 入口，
+     * 与顶部「单次运行」共用 runWorkspaceOnce，不依赖代码页、不补 main。
+     */
+    public Map<String, Object> startWorkspaceLoop(String sessionId, String sourcePath,
+                                                  long intervalMs, int stopAfter) {
+        Path target = workspacePath(sourcePath);
+        if (!Files.isRegularFile(target) || !sourcePath.endsWith(".z")) {
+            throw new IllegalArgumentException("不是 .z 源码文件: " + sourcePath);
+        }
+        String key = sessionKey(sessionId);
+        LoopState state = loops.computeIfAbsent(key, k -> new LoopState());
+        synchronized (state) {
+            if (state.running) {
+                state.lastMessage = "循环已在运行，请先停止或替换运行源码";
+                return snapshot(state);
+            }
+            String rel = relativeToRoot(projectRoot().toAbsolutePath().normalize(), target);
+            Map<String, Object> targets = new LinkedHashMap<>();
+            for (Map<String, Object> item : workspaceRunTargets()) {
+                if (rel.equals(item.get("path"))) {
+                    targets.putAll(item);
+                    break;
+                }
+            }
+            String mainClass = (String) targets.get("mainClass");
+            String entry = targets.get("entry") == null ? rel : String.valueOf(targets.get("entry"));
+            state.running = true;
+            state.error = null;
+            state.cycles = 0;
+            state.current = 0;
+            state.startedAt = System.currentTimeMillis();
+            state.stoppedAt = 0;
+            state.resetAt = 0;
+            state.intervalMs = intervalMs;
+            state.stopAfter = stopAfter;
+            state.mode = "workspace";
+            state.sourcePath = rel;
+            state.dirId = null;
+            state.mainClass = mainClass;
+            state.targetLabel = rel + (mainClass == null ? " · main()" : " · " + mainClass)
+                    + (entry.equals(rel) ? "" : " · 入口 " + entry);
+            state.oid = null;
+            ZHost h = host(sessionId);
+            state.lastMessage = "工作目录循环已启动 · " + state.targetLabel;
+            h.log("loop", state.lastMessage);
+            Thread thread = new Thread(() -> runLoop(h, state),
+                    "zlang-workspace-loop-" + loopIds.getAndIncrement());
+            thread.setDaemon(true);
+            state.thread = thread;
+            thread.start();
+            return snapshot(state);
+        }
+    }
+
     public Map<String, Object> stopLiveLoop(String sessionId) {
         LoopState state = loops.get(sessionKey(sessionId));
         if (state == null) return emptyLoopSnapshot();
@@ -510,6 +724,7 @@ public class ZDemoService implements DisposableBean {
         return h.run();
     }
 
+    @SuppressWarnings("unchecked")
     private void runLoop(ZHost h, LoopState state) {
         try {
             while (state.running) {
@@ -520,6 +735,16 @@ public class ZDemoService implements DisposableBean {
                         state.current = (int) state.cycles;
                         state.lastMessage = "第 " + state.cycles + " 次运行示例 · " + state.targetLabel
                                 + (executed.get("output") == null ? "" : " · " + executed.get("output"));
+                    }
+                } else if ("workspace".equals(state.mode)) {
+                    Map<String, Object> executed = runWorkspaceOnce(h, state.sourcePath);
+                    Map<String, Object> result = (Map<String, Object>) executed.get("result");
+                    synchronized (state) {
+                        state.cycles++;
+                        state.current = (int) state.cycles;
+                        state.lastMessage = "第 " + state.cycles + " 次运行工作目录 · " + state.targetLabel
+                                + (result == null || result.get("output") == null
+                                    ? "" : " · " + result.get("output"));
                     }
                 } else {
                     List<Map<String, Object>> results = h.sql("CALL " + state.oid + ".step();");
@@ -594,6 +819,7 @@ public class ZDemoService implements DisposableBean {
         m.put("className", state.mainClass == null ? LOOP_CLASS : state.mainClass);
         m.put("mainClass", state.mainClass);
         m.put("dirId", state.dirId);
+        m.put("path", state.sourcePath);
         m.put("target", state.targetLabel);
         m.put("running", state.running);
         m.put("cycles", state.cycles);
@@ -614,6 +840,7 @@ public class ZDemoService implements DisposableBean {
         m.put("className", LOOP_CLASS);
         m.put("mainClass", LOOP_CLASS);
         m.put("dirId", null);
+        m.put("path", null);
         m.put("target", "循环实例 · TickCounter.step()");
         m.put("running", false);
         m.put("cycles", 0);
@@ -640,6 +867,7 @@ public class ZDemoService implements DisposableBean {
         volatile boolean running;
         volatile String mode = "method";
         volatile String dirId;
+        volatile String sourcePath;
         volatile String mainClass = LOOP_CLASS;
         volatile String targetLabel = "循环实例 · TickCounter.step()";
         volatile Thread thread;

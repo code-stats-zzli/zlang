@@ -82,6 +82,19 @@ public class ZDemoController {
         return call(() -> ok("file", service.workspaceFile(str(body, "path"))));
     }
 
+    /** 顶层运行控制：工作目录全部 .z 源码及其真实 main 入口。 */
+    @GetMapping("/workspace/run-targets")
+    public Map<String, Object> workspaceRunTargets() {
+        return call(() -> ok("targets", service.workspaceRunTargets()));
+    }
+
+    /** 顶层「单次运行」：加载真实 .z 源码并运行 main。 */
+    @PostMapping("/workspace/run")
+    public Map<String, Object> runWorkspace(@RequestBody Map<String, Object> body) {
+        return call(() -> ok("result", service.runWorkspaceFile(
+                str(body, "sessionId"), str(body, "path"))));
+    }
+
     /** 加载源码并调用顶层函数。 */
     @PostMapping("/invoke")
     public Map<String, Object> invoke(@RequestBody Map<String, Object> body) {
@@ -108,16 +121,19 @@ public class ZDemoController {
     }
 
     /**
-     * 启动循环运行：带 dir 时把选中示例目录当作循环体，重复「加载 + 运行 main」；
-     * 不带 dir 时保留原 TickCounter.step() 实例循环。
+     * 启动循环运行：优先用工作目录 .z 源码（path）作循环体；
+     * 兼容旧版示例目录（dir）；两者都不带时保留 TickCounter.step() 实例循环。
      */
     @PostMapping("/live/start")
     public Map<String, Object> startLive(@RequestBody Map<String, Object> body) {
         String sessionId = str(body, "sessionId");
         String dir = str(body, "dir");
-        return call(() -> ok("liveLoop", dir == null || dir.trim().isEmpty()
-                ? service.startLiveLoop(sessionId)
-                : service.startExampleLoop(sessionId, dir, 2000L, 0)));
+        String path = str(body, "path");
+        return call(() -> ok("liveLoop", path != null && !path.trim().isEmpty()
+                ? service.startWorkspaceLoop(sessionId, path, 2000L, 0)
+                : (dir == null || dir.trim().isEmpty()
+                    ? service.startLiveLoop(sessionId)
+                    : service.startExampleLoop(sessionId, dir, 2000L, 0))));
     }
 
     /** 停止循环运行实例。 */

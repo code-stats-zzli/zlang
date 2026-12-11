@@ -93,14 +93,14 @@
         });
       };
 
-      // 顶层运行控制：默认指向示例目录，可替换运行示例，支持单次与循环两种模式
+      // 顶层运行控制：工作目录全部 .z 源码可选，默认可执行演示，支持单次与循环
       App.$('runTargetSelect').onchange = selectRunTarget;
       App.$('runOnceBtn').onclick = runSelectedOnce;
       App.$('liveLoopBtn').onclick = function () {
         var running = lastLoop && lastLoop.running;
         var path = running ? '/api/live/stop' : '/api/live/start';
         var body = { sessionId: App.sessionId };
-        if (!running && selectedRunTarget) body.dir = selectedRunTarget.id;
+        if (!running && selectedRunTarget) body.path = selectedRunTarget.id;
         App.api(path, body, function (data) {
           if (!data.ok) App.$('loopState').textContent = data.error || '操作失败';
           App.refreshStatus();
@@ -205,23 +205,25 @@
     shell.classList.add('dock-bottom');
   }
 
-  // ---------- 顶层运行控制：示例目录 / 运行主类 / 单次与循环 ----------
+  // ---------- 顶层运行控制：工作目录 .z 主类 / 单次与循环 ----------
   function loadRunTargets() {
-    App.api('/api/directories', null, function (data) {
-      if (!data.ok || !Array.isArray(data.directories) || !data.directories.length) {
-        App.$('runMainClass').textContent = '示例 · 不可用';
+    App.api('/api/workspace/run-targets', null, function (data) {
+      if (!data.ok || !Array.isArray(data.targets) || !data.targets.length) {
+        App.$('runMainClass').textContent = '工作目录 · 未发现 .z 源码';
         return;
       }
-      runTargets = data.directories;
+      runTargets = data.targets;
       var sel = App.$('runTargetSelect');
       sel.innerHTML = '';
       runTargets.forEach(function (t) {
         var option = document.createElement('option');
         option.value = t.id;
-        option.textContent = (t.title || t.id) + (t.mainClass ? ' · ' + t.mainClass : '');
+        option.textContent = t.title || t.id;
         sel.appendChild(option);
       });
-      if (!selectedRunTarget) selectedRunTarget = runTargets[0];
+      if (!selectedRunTarget || !runTargets.some(function (t) { return t.id === selectedRunTarget.id; })) {
+        selectedRunTarget = runTargets.filter(function (t) { return t.runnable; })[0] || runTargets[0];
+      }
       sel.value = selectedRunTarget.id;
       showRunTarget();
     });
@@ -236,21 +238,22 @@
   function showRunTarget() {
     var badge = App.$('runMainClass');
     if (!badge) return;
-    badge.textContent = selectedRunTarget
-      ? '主类 · ' + (selectedRunTarget.mainClass || '未识别')
-      : '示例 · 未选择';
+    if (!selectedRunTarget) { badge.textContent = '工作目录 · 未选择'; return; }
+    var name = selectedRunTarget.mainClass || 'main()';
+    badge.textContent = '主类 · ' + name + ' · ' + selectedRunTarget.id
+      + (selectedRunTarget.hasMain ? '' : '（入口 ' + (selectedRunTarget.entry || '缺失') + '）');
   }
 
   function runSelectedOnce() {
-    if (!selectedRunTarget) { flashButton(App.$('runOnceBtn'), '请选择运行示例'); return; }
+    if (!selectedRunTarget) { flashButton(App.$('runOnceBtn'), '请选择 .z 源码'); return; }
     var target = selectedRunTarget;
     var btn = App.$('runOnceBtn');
     var label = btn.textContent;
     btn.textContent = '运行中…';
-    App.api('/api/source/directory', { sessionId: App.sessionId, dir: target.id }, function (data) {
+    App.api('/api/workspace/run', { sessionId: App.sessionId, path: target.id }, function (data) {
       btn.textContent = label;
       if (!data.ok) { flashButton(btn, '运行失败 · 见运行日志'); return; }
-      App.$('runMainClass').textContent = '已运行 · ' + (target.mainClass || target.title);
+      App.$('runMainClass').textContent = '已运行 · ' + target.id;
       activateLogTab('logs');
       App.refreshStatus();
     });
@@ -445,7 +448,8 @@
     App.$('runtimeClock').textContent = status.at ? App.formatTime(status.at) : '--:--:--';
     App.$('statusText').textContent = '会话 ' + (App.sessionId || '') + ' · 类 ' + lastSql.classCount
       + ' · 对象 ' + lastSql.objectCount + ' · ' + (lastSource.lastRun || '未运行');
-    var loopTarget = lastLoop.mode === 'example' ? (lastLoop.target || '示例循环') : 'TickCounter.step()';
+    var loopTarget = lastLoop.mode === 'workspace' ? (lastLoop.path || lastLoop.target || '工作目录循环')
+      : (lastLoop.mode === 'example' ? (lastLoop.target || '示例循环') : 'TickCounter.step()');
     App.$('statusSummary').textContent = lastLoop.running
       ? '循环执行中 · ' + loopTarget + ' · 第 ' + lastLoop.cycles + ' 次'
       : (lastLoop.cycles ? '循环已停止 · ' + loopTarget + ' · ' + lastLoop.cycles + ' 次' : '循环未启动');
@@ -643,7 +647,8 @@
 
   function renderLoop(loop) {
     var btn = App.$('liveLoopBtn');
-    var label = loop.mode === 'example' ? (loop.target || '示例循环') : 'TickCounter.step()';
+    var label = loop.mode === 'workspace' ? (loop.path || loop.target || '工作目录循环')
+      : (loop.mode === 'example' ? (loop.target || '示例循环') : 'TickCounter.step()');
     if (loop.running) {
       btn.textContent = '⏸ 停止循环';
       btn.className = 'btn danger mini';
@@ -677,14 +682,17 @@
         + (e.command || '') + (e.detail ? '  →  ' + e.detail : '');
     }), '// 暂无执行记录');
 
-    var loopLines = [
-      '循环体: ' + (lastLoop.mode === 'example'
+    var loopBody = lastLoop.mode === 'workspace'
+      ? ('工作目录源码 ' + (lastLoop.path || '-') + ' · 主类 ' + (lastLoop.mainClass || 'main()'))
+      : (lastLoop.mode === 'example'
         ? ('示例目录 ' + (lastLoop.dirId || '-') + ' · 主类 ' + (lastLoop.mainClass || '-'))
-        : '实例方法 TickCounter.step()'),
+        : '实例方法 TickCounter.step()');
+    var loopLines = [
+      '循环体: ' + loopBody,
       '目标: ' + (lastLoop.target || 'TickCounter.step()'),
       '状态: ' + (lastLoop.running ? '执行中' : (lastLoop.cycles ? '已停止' : '未启动')),
-      '次数: ' + (lastLoop.cycles || 0) + (lastLoop.mode === 'example'
-        ? '（循环运行示例 main）' : ' / 到 ' + (lastLoop.resetAt || 100) + ' 后归零'),
+      '次数: ' + (lastLoop.cycles || 0) + (lastLoop.mode === 'method'
+        ? ' / 到 ' + (lastLoop.resetAt || 100) + ' 后归零' : '（循环运行真实 main）'),
       '当前: ' + (lastLoop.current == null ? '-' : lastLoop.current),
       '目标对象: ' + (lastLoop.oid || '-') + '  间隔: ' + ((lastLoop.intervalMs || 2000) / 1000) + 's',
       '最近消息: ' + (lastLoop.lastMessage || '-')

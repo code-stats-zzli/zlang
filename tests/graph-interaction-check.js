@@ -47,17 +47,23 @@ scriptFiles.forEach(function (f) {
 });
 
 // 新增运行控制与代码页结构的静态契约
-['runTargetSelect', 'runMainClass', 'runOnceBtn', 'liveLoopBtn', 'codeWorkspaceTree', 'codeFileView']
+['runTargetSelect', 'runMainClass', 'runOnceBtn', 'liveLoopBtn', 'codeWorkspaceTree', 'codeFileView',
+  'sqlDocCats', 'sqlDocList', 'sqlDocSummary', 'sqlDocCopyAllBtn', 'runtimeSqlCode']
   .forEach(function (id) { ok(htmlIds.has(id), 'index.html 缺少控件: ' + id); });
+ok(html.indexOf('data-toptab="sqldoc"') >= 0, '关系图之后应有 SQL命令页签');
+ok(html.indexOf('js/sql-doc-tab.js') >= 0, '应加载 SQL 命令手册脚本');
 const runtimeCode = scriptCodes['runtime-tab.js'];
 [
-  "'/api/directories'", "'/api/source/directory'", "'/api/live/start'",
-  "scope: 'workspace'", 'codeWorkspaceTree', 'runSelectedOnce', 'loadWorkspaceTree'
+  "'/api/workspace/run-targets'", "'/api/workspace/run'", "'/api/live/start'",
+  'body.path = selectedRunTarget.id', "scope: 'workspace'",
+  'codeWorkspaceTree', 'runSelectedOnce', 'loadRunTargets'
 ].forEach(function (token) {
   ok(runtimeCode.indexOf(token) >= 0, 'runtime-tab.js 缺少运行/代码页契约: ' + token);
 });
 const controllerCode = fs.readFileSync(path.join(root, 'zlang-web', 'src', 'main', 'java', 'z', 'web', 'ZDemoController.java'), 'utf8');
-ok(controllerCode.indexOf('startExampleLoop') >= 0, '示例循环体应走 startExampleLoop');
+ok(controllerCode.indexOf('startWorkspaceLoop') >= 0, '工作目录循环体应走 startWorkspaceLoop');
+ok(controllerCode.indexOf('runWorkspaceFile') >= 0, '单次运行应走真实 .z 文件');
+ok(controllerCode.indexOf('workspaceRunTargets') >= 0, '应返回工作目录运行主类候选');
 
 // ---------- 2. 最小 DOM shim ----------
 class ClassList {
@@ -119,6 +125,7 @@ function dispatchDoc(type, ev) {
 
 const document = {
   getElementById: function (id) { return documentIds.get(id) || null; },
+  createElement: function (tag) { return new El(tag); },
   createElementNS: function (ns, tag) { return new El(tag); },
   addEventListener: function (type, fn) { (docListeners[type] = docListeners[type] || []).push(fn); }
 };
@@ -136,6 +143,8 @@ const sampleGraph = {
   ]
 };
 
+const copied = [];
+const timers = [];
 const App = {
   sessionId: 'test-session',
   modules: {},
@@ -145,6 +154,7 @@ const App = {
   emit: function (event, value) { (this.hooks[event] || []).forEach(function (fn) { fn(value); }); },
   api: function (path, body, cb) { cb({ ok: true, graph: sampleGraph }); },
   $: function (id) { return document.getElementById(id); },
+  copyText: function (text, cb) { copied.push(text); cb(true); },
   escapeHtml: function (s) { return String(s == null ? '' : s); },
   formatTime: function () { return '00:00:00'; }
 };
@@ -247,6 +257,44 @@ ok(nodeView.getAttribute('transform') === 'translate(30,20)', '松开节点后�
 App.$('graphFullscreenBtn').dispatch('click');
 App.emit('tab', 'source');
 ok(!stage.classList.contains('fullscreen'), '离开运行态应自动退出全屏');
+
+// ---------- 4. SQL 命令手册：分类、复制语法/完整示例 ----------
+const docCode = fs.readFileSync(path.join(jsDir, 'sql-doc-tab.js'), 'utf8');
+vm.runInNewContext(docCode, {
+  window: window, document: document, console: console, Date: Date,
+  setTimeout: function (fn) { timers.push(fn); }
+});
+App.modules.sqlDoc.init();
+const docList = App.$('sqlDocList');
+const docCats = App.$('sqlDocCats');
+ok(docList.children.length === 24, 'SQL 手册应列出全部 24 条已实现命令');
+ok(String(App.$('sqlDocSummary').textContent).indexOf('命令 24 条') >= 0, '应显示命令总数');
+ok(docCats.children.length === 6, '分类按钮应为全部 + 5 个分类');
+const createCard = docList.children.find(function (card) {
+  const head = card.children.find(function (el) { return el.className === 'doc-card-head'; });
+  return head && head.children.some(function (el) {
+    return el.className === 'doc-title' && el.textContent === 'CREATE CLASS';
+  });
+});
+ok(!!createCard, '应包含 CREATE CLASS 命令卡片');
+const examplePre = createCard.children.find(function (el) { return el.className === 'doc-example'; });
+ok(examplePre.textContent.indexOf('CREATE OR REPLACE CLASS DocCounter') === 0, '每条命令应有完整可运行示例');
+const cardActions = createCard.children.find(function (el) { return el.className === 'doc-actions'; });
+const syntaxBtn = cardActions.children.find(function (b) { return b.textContent === '复制语法'; });
+const exampleBtn = cardActions.children.find(function (b) { return b.textContent === '复制示例'; });
+const fillBtn = cardActions.children.find(function (b) { return b.textContent === '填入 SQL 执行'; });
+syntaxBtn.onclick();
+ok(copied[copied.length - 1].indexOf('CREATE [OR REPLACE] CLASS') === 0, '复制语法应复制语法行');
+exampleBtn.onclick();
+ok(copied[copied.length - 1] === examplePre.textContent, '复制示例应复制整段完整示例');
+ok(exampleBtn.textContent === '已复制示例', '复制后按钮应给出反馈');
+fillBtn.onclick();
+ok(App.$('runtimeSqlCode').value === examplePre.textContent, '填入 SQL 执行应写入完整示例');
+const ddlCat = docCats.children.find(function (b) { return String(b.textContent).indexOf('DDL') === 0; });
+ddlCat.onclick();
+ok(docList.children.length === 8, '点击 DDL 分类应只显示该类命令');
+App.$('sqlDocCopyAllBtn').onclick();
+ok(copied[copied.length - 1].indexOf('CREATE OR REPLACE CLASS DocCounter') >= 0, '复制全部示例应包含全部示例');
 
 console.log('graph interaction checks: ' + checks + '/' + checks + ' passed');
 process.exit(0);

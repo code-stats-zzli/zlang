@@ -398,3 +398,37 @@ textarea:focus { border-color: var(--accent); }
 .item-btn:hover { border-color: var(--accent); }
 .item-btn.active { border-color: var(--accent-2); color: var(--accent-2); }
 .method-view { margin: 0; padding: 8px 10px; background: #0b1020; border: 1px solid var(--border); border-radius: 6px; white-space: pre-wrap; word-break: break-word; font-family: Consolas, "Courier New", monospace; font-size: 11px; line-height: 1.5; max-height: 180px; overflow: auto; }
+
+/* ===== SQL 命令手册：分类 + 每条语法/完整示例可复制 ===== */
+.doc-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
+.doc-head b { font-size: 14px; color: var(--accent-2); }
+.doc-head .muted { margin-left: 8px; font-size: 11px; }
+.doc-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.doc-cats { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.doc-cat {
+  border: 1px solid var(--border); background: var(--panel-2); color: var(--muted);
+  border-radius: 18px; padding: 5px 12px; font-size: 11px; cursor: pointer;
+}
+.doc-cat:hover { border-color: var(--accent); color: var(--text); }
+.doc-cat.active { border-color: var(--accent-2); color: var(--accent-2); background: var(--panel); }
+.doc-list {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 10px;
+  align-content: start; flex: 1 1 auto; min-height: 0; overflow: auto; padding-right: 4px;
+}
+.doc-card {
+  display: flex; flex-direction: column; gap: 8px; min-width: 0;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px;
+}
+.doc-card:hover { border-color: #3c5076; }
+.doc-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.doc-title { font-size: 13px; font-weight: 600; color: var(--text); }
+.doc-tag { padding: 2px 7px; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--border); color: var(--muted); font-size: 10px; }
+.doc-syntax, .doc-example {
+  margin: 0; padding: 8px 10px; background: #0b1020; border: 1px solid var(--border); border-radius: 6px;
+  font-family: Consolas, "Courier New", monospace; font-size: 11px; line-height: 1.55;
+  white-space: pre-wrap; word-break: break-word; max-height: 220px; overflow: auto;
+}
+.doc-desc { color: var(--muted); font-size: 11px; line-height: 1.6; }
+.doc-note { color: #c9b46a; font-size: 11px; line-height: 1.5; }
+.doc-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
+.doc-foot { margin-top: 10px; font-size: 11px; line-height: 1.6; }

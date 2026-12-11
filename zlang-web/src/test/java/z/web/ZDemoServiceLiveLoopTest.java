@@ -77,6 +77,34 @@ class ZDemoServiceLiveLoopTest {
         }
     }
 
+    @SuppressWarnings("unchecked")
+    @Test
+    void workspaceSourceRunsOnceAndAsLoopBody() throws Exception {
+        ZDemoService service = new ZDemoService();
+        String sessionId = service.newSession();
+        try {
+            Map<String, Object> once = service.runWorkspaceFile(sessionId, "examples/v2/directory-demo/main.z");
+            assertEquals("examples/v2/directory-demo/main.z", once.get("path"));
+            assertEquals("examples/v2/directory-demo/main.z", once.get("entry"));
+            assertEquals("ScoreBoard", once.get("mainClass"));
+            Map<String, Object> result = (Map<String, Object>) once.get("result");
+            assertEquals(2, ((List<?>) result.get("output")).size(), "真实 main 应产生两行输出");
+
+            Map<String, Object> started = service.startWorkspaceLoop(
+                    sessionId, "demos/dynamic-render/main.z", 20L, 2);
+            assertEquals("workspace", started.get("mode"));
+            assertEquals("demos/dynamic-render/main.z", started.get("path"));
+            assertEquals("Counter", started.get("mainClass"));
+
+            Map<String, Object> loop = waitForCycles(service, sessionId, 2);
+            assertEquals("workspace", loop.get("mode"));
+            assertTrue(((Number) loop.get("cycles")).intValue() >= 2, String.valueOf(loop));
+            service.stopLiveLoop(sessionId);
+        } finally {
+            service.destroy();
+        }
+    }
+
     private Map<String, Object> waitForCycles(ZDemoService service, String sessionId, int min) throws Exception {
         long deadline = System.currentTimeMillis() + 5000;
         Map<String, Object> loop = service.liveLoopSnapshot(sessionId);

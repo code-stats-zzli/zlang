@@ -87,14 +87,14 @@
     <div class="runtime-head">
       <div>
         <h2>实时运行态</h2>
-        <p class="hint">左：类列表 · 中：类（数据/字段/方法/引用）· SQL · 代码 · 关系图 · 底：运行日志/SQL执行/执行记录/循环实例，可拖动、可切换下方/右方。</p>
+        <p class="hint">左：类列表 · 中：类（数据/字段/方法/引用）· SQL · 代码 · 关系图 · SQL命令 · 底：运行日志/SQL执行/执行记录/循环实例，可拖动、可切换下方/右方。</p>
       </div>
       <div class="runtime-tools">
         <span class="badge" id="runtimeClock">--:--:--</span>
         <span class="badge" id="statusSummary">循环未启动</span>
         <div class="run-controls">
-          <select id="runTargetSelect" class="sel run-target" title="替换运行示例"></select>
-          <span class="badge" id="runMainClass">示例 · 未选择</span>
+          <select id="runTargetSelect" class="sel run-target" title="工作目录全部 .z 源码，选择真实运行主类"></select>
+          <span class="badge" id="runMainClass">工作目录 · 默认演示</span>
           <button id="runOnceBtn" class="btn ghost mini">单次运行</button>
           <button id="liveLoopBtn" class="btn primary mini">▶ 循环运行</button>
         </div>
@@ -122,6 +122,7 @@
             <button type="button" class="toplevel-tab" data-toptab="sql">SQL</button>
             <button type="button" class="toplevel-tab" data-toptab="code">代码</button>
             <button type="button" class="toplevel-tab" data-toptab="graph">关系图</button>
+            <button type="button" class="toplevel-tab" data-toptab="sqldoc">SQL命令</button>
           </div>
 
           <div class="toplevel-panel active" data-toptab="class">
@@ -212,6 +213,24 @@
               <div id="graphTip" class="graph-tip" hidden></div>
             </div>
           </div>
+
+          <div class="toplevel-panel" data-toptab="sqldoc">
+            <div class="subpanel active" id="centerSqlDoc">
+              <div class="doc-head">
+                <div>
+                  <b>SQL 命令手册</b>
+                  <span class="muted">按分类列出全部已实现命令；每条可单独复制语法与完整示例。</span>
+                </div>
+                <div class="doc-tools">
+                  <span class="badge" id="sqlDocSummary">命令 0 条</span>
+                  <button id="sqlDocCopyAllBtn" class="btn ghost mini">复制全部示例</button>
+                </div>
+              </div>
+              <div id="sqlDocCats" class="doc-cats"></div>
+              <div id="sqlDocList" class="doc-list"><div class="muted">SQL 命令加载中…</div></div>
+              <div class="muted doc-foot">语法对应当前内核真实解析器；设计稿中的 ORDER BY / LIMIT / CASCADE / USING / CALL Class.method(...) 尚未实现。</div>
+            </div>
+          </div>
         </section>
       </div>
 
@@ -270,6 +289,7 @@
 <script src="js/examples-tab.js"></script>
 <script src="js/runtime-tab.js"></script>
 <script src="js/graph-tab.js"></script>
+<script src="js/sql-doc-tab.js"></script>
 <script src="js/about-tab.js"></script>
 <script src="app.js"></script>
 </body>
