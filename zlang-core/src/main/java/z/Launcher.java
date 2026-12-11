@@ -21,7 +21,7 @@ import java.util.stream.Stream;
  *
  * <p>用法：</p>
  * <pre>
- *   （无参数）              运行内置源码 + examples/factorial.z
+ *   （无参数）              运行内置 Java 风格源码 + examples/v2/main.z
  *   factorial.z             运行 examples 下指定示例
  *   --all                   依次运行 examples 下全部示例
  *   --dir demos/dynamic-render   按目录加载并运行 main
@@ -37,7 +37,7 @@ public final class Launcher {
 
         if (args.length == 0) {
             runInlineSource();
-            runExample(root, "factorial.z");
+            runExample(root, "v2/main.z");
             printHint();
             return;
         }
@@ -73,9 +73,9 @@ public final class Launcher {
 
     /** 模式一：直接加载内存中的源码字符串，体现“源码直跑”。 */
     private static void runInlineSource() {
-        String source = "fn main() {\n"
-                + "    var a: int = 3;\n"
-                + "    var b: int = 4;\n"
+        String source = "public static void main() {\n"
+                + "    int a = 3;\n"
+                + "    int b = 4;\n"
                 + "    print(a + b * 2);   // 11\n"
                 + "}\n";
         ZEngine engine = ZEngine.create();
@@ -154,8 +154,9 @@ public final class Launcher {
             System.err.println("找不到示例目录: " + examples);
             return;
         }
+        Path javaExamples = examples.resolve("v2");
         List<Path> files;
-        try (Stream<Path> stream = Files.list(examples)) {
+        try (Stream<Path> stream = Files.list(javaExamples)) {
             files = stream.filter(Files::isRegularFile)
                     .filter(p -> p.getFileName().toString().endsWith(".z"))
                     .sorted(Comparator.comparing(Path::toString))
@@ -165,7 +166,7 @@ public final class Launcher {
             return;
         }
         for (Path f : files) {
-            runExample(root, f.getFileName().toString());
+            runExample(root, "v2/" + f.getFileName().toString());
         }
     }
 
@@ -206,17 +207,17 @@ public final class Launcher {
 
     private static void printHint() {
         System.out.println("\n提示：可在运行配置的 Program arguments 中传参，例如：");
-        System.out.println("  --all                       运行全部示例");
-        System.out.println("  factorial.z                 运行指定示例");
+        System.out.println("  --all                       运行全部 Java 语法示例");
+        System.out.println("  v2/main.z                   运行指定示例");
         System.out.println("  --dir demos/dynamic-render  按目录加载运行");
         System.out.println("  --demo                      动态渲染热重载演示");
     }
 
     private static void printHelp() {
         System.out.println("Launcher —— Z 源码启动器");
-        System.out.println("  （无参数）                    内置源码 + factorial.z");
-        System.out.println("  <示例名.z>                   examples 下指定示例");
-        System.out.println("  --all                        全部示例");
+        System.out.println("  （无参数）                    内置源码 + examples/v2/main.z");
+        System.out.println("  <示例名.z>                   examples 下指定示例（推荐 v2/*.z）");
+        System.out.println("  --all                        全部 Java 语法示例（examples/v2）");
         System.out.println("  --dir <相对目录>             按目录加载并运行 main");
         System.out.println("  --demo                       动态渲染热重载演示");
         System.out.println("  --sql [--dir D] [--file F]   Z2 SQL 数据平面控制台");

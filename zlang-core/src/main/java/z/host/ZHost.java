@@ -35,14 +35,14 @@ import java.util.regex.Pattern;
 public final class ZHost {
     private static final String DEFAULT_RUNTIME_DIR = ".zrun";
     private static final String DEFAULT_SOURCE =
-            "fn main() {\n"
-            + "    var a: int = 3;\n"
-            + "    var b: int = 4;\n"
-            + "    print(a + b * 2);   // 11\n"
+            "public static int add(int x, int y) {\n"
+            + "    return x + y;\n"
             + "}\n"
             + "\n"
-            + "fn add(x: int, y: int) -> int {\n"
-            + "    return x + y;\n"
+            + "public static void main() {\n"
+            + "    int a = 3;\n"
+            + "    int b = 4;\n"
+            + "    print(a + b * 2);   // 11\n"
             + "}\n";
 
     private static final Pattern CREATE_CLASS =
@@ -89,12 +89,10 @@ public final class ZHost {
         List<Map<String, Object>> list = new ArrayList<>();
         list.add(example("source-basic", "源码 · 算术与函数", "source", DEFAULT_SOURCE));
         list.add(example("source-loop", "源码 · 循环求和", "source",
-                "fn main() {\n"
-                + "    var sum: int = 0;\n"
-                + "    var i: int = 1;\n"
-                + "    while (i <= 5) {\n"
+                "public static void main() {\n"
+                + "    int sum = 0;\n"
+                + "    for (int i = 1; i <= 5; i++) {\n"
                 + "        sum = sum + i;\n"
-                + "        i = i + 1;\n"
                 + "    }\n"
                 + "    print(sum);   // 15\n"
                 + "}\n"));
@@ -112,7 +110,7 @@ public final class ZHost {
                 + "  return this.total;\n"
                 + "}$$;\n"
                 + "RUN CLASS Acc CALL bump(2);\n"
-                + "RUN SOURCE $$fn main() { print(42); }$$;"));
+                + "RUN SOURCE $$public static void main() { print(42); }$$;"));
         return list;
     }
 

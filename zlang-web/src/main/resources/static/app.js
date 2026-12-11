@@ -8,29 +8,31 @@
   // 内置源码/SQL 示例（后端 /api/examples 返回时会覆盖）
   var FALLBACK_SOURCE_EXAMPLES = [
     { id: 'src-basic', title: '算术与函数', code:
-'fn main() {\n' +
-'  var a: int = 3;\n' +
-'  var b: int = 4;\n' +
+'public static int add(int a, int b) {\n' +
+'  return a + b;\n' +
+'}\n' +
+'public static void main() {\n' +
+'  int a = 3;\n' +
+'  int b = 4;\n' +
 '  print(a + b * 2);   // 11\n' +
+'  print(add(a, b));   // 7\n' +
 '}\n' },
     { id: 'src-loop', title: '循环求和', code:
-'fn main() {\n' +
-'  var sum: int = 0;\n' +
-'  var i: int = 1;\n' +
-'  while (i <= 10) {\n' +
+'public static void main() {\n' +
+'  int sum = 0;\n' +
+'  for (int i = 1; i <= 10; i++) {\n' +
 '    sum = sum + i;\n' +
-'    i = i + 1;\n' +
 '  }\n' +
 '  print(sum);   // 55\n' +
 '}\n' },
     { id: 'src-class', title: '类与对象', code:
-'class Counter {\n' +
+'public class Counter {\n' +
 '  private int value;\n' +
 '  public Counter(int value) { this.value = value; }\n' +
 '  public int inc() { this.value = this.value + 1; return this.value; }\n' +
 '}\n' +
-'fn main() {\n' +
-'  var c: Counter = new Counter(10);\n' +
+'public static void main() {\n' +
+'  Counter c = new Counter(10);\n' +
 '  print(c.inc());\n' +
 '}\n' }
   ];

@@ -44,4 +44,16 @@ class ZHostTest {
         assertEquals(1, sql.get("classCount"));
         assertEquals(1, sql.get("objectCount"));
     }
+
+    @Test
+    void builtinExamplesUseJavaSyntax() {
+        ZHost host = new ZHost(tempDir.resolve("zrun-java-examples"));
+        for (Map<String, Object> example : host.examples()) {
+            String content = String.valueOf(example.get("content"));
+            assertTrue(!content.contains("fn main"), "内置示例不应使用 v1 main: " + example.get("id"));
+            assertTrue(!content.contains("var "), "内置示例不应使用 v1 var: " + example.get("id"));
+        }
+        Map<String, Object> executed = host.resetSource();
+        assertTrue(String.valueOf(executed.get("output")).contains("11"), String.valueOf(executed));
+    }
 }

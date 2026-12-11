@@ -32,13 +32,13 @@ import java.util.regex.Pattern;
  *   <li>进入 SQL 控制台，或用 --sql / --file 非交互执行调试命令。</li>
  * </ol>
  *
- * <p>无参数直接运行默认示例：class_field.z、gc_stress.z、v2/main.z。</p>
+ * <p>无参数直接运行默认 Java 语法示例：v2/main.z、v2/class_field.z、v2/gc_stress.z。</p>
  */
 public final class EngineSqlDebugMain {
     private static final String[] DEFAULT_SOURCES = {
             "examples/v2/main.z",
-            "examples/class_field.z",
-            "examples/gc_stress.z"
+            "examples/v2/class_field.z",
+            "examples/v2/gc_stress.z"
     };
 
     private static final Pattern CLASS_PATTERN =
@@ -285,7 +285,7 @@ public final class EngineSqlDebugMain {
     private static void printHelp() {
         System.out.println("EngineSqlDebugMain —— 源码引擎 + SQL 调试控制台");
         System.out.println("  无参数                    加载并运行默认 3 个示例，然后进入 SQL 控制台");
-        System.out.println("  --src <path>              指定源码文件（可重复；默认 v2.main/class_field/gc_stress）");
+        System.out.println("  --src <path>              指定源码文件（可重复；默认 examples/v2 下三个 Java 语法示例）");
         System.out.println("  --dir <path>              SQL 运行目录（默认 .zrun）");
         System.out.println("  --sql <sql>               启动后执行一条/多条 SQL 并退出");
         System.out.println("  --file <path>             启动后执行 SQL 文件并退出");

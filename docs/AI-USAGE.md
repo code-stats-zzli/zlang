@@ -27,6 +27,8 @@
 
 `SqlEngine` 已承担设计文档中 `CommandExecutor` 的职责（校验→事务副本→执行→WAL→原子安装）。新增能力时优先扩展真实类，不要新建设计态包。给语言加语法/类型时只改 `z.lang`/`z.vm`，不要碰 `z.legacy`。
 
+**示例语法约定**：对外“源码运行”示例（Launcher 默认源码、`ZHost.examples()`、Web 前端示例、`examples/v2/*.z`、AI 生成的 Z 代码）统一使用类 Java 语法；`fn/var/->` v1 语法仅用于 `examples/*.z` 的历史 golden 回归，后续废弃，不再作为新示例或演示入口。
+
 SQL 现支持 `RUN CLASS [CALL m(args)]` 批量执行实例方法、`RUN SOURCE $$...$$` 直接跑一段 Z 程序，以及 `$$` 美元块原样承载 Z 源码；`RUN` 是求值命令，不写 WAL。多语句切分统一走 `z.sql.SqlStatements`，不要在各入口重复写分号切分逻辑。
 
 ---

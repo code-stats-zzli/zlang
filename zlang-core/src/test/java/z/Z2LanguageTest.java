@@ -69,10 +69,24 @@ class Z2LanguageTest {
     }
 
     @Test
-    void exampleFileIsPresent() throws Exception {
-        Path p = Path.of("examples/v2/main.z");
-        assertTrue(Files.exists(p));
+    void javaStyleExamplesArePresentAndRunnable() throws Exception {
+        assertExample("examples/v2/main.z", EXPECTED);
+        assertExample("examples/v2/class_field.z", Arrays.asList("5", "35", "12", "23"));
+        assertExample("examples/v2/gc_stress.z", Collections.singletonList("299"));
+    }
+
+    private static void assertExample(String path, List<String> expected) throws Exception {
+        Path p = Path.of(path);
+        assertTrue(Files.exists(p), "缺少 Java 语法示例: " + path);
         String text = new String(Files.readAllBytes(p), StandardCharsets.UTF_8);
-        assertTrue(text.contains("public class Counter"));
+        assertTrue(text.contains("public"), "示例必须使用 Java 语法: " + path);
+        assertTrue(!text.contains("fn main") && !text.contains("var "),
+                "示例不得使用 v1 语法: " + path);
+
+        Ast.Program program = Parser.parse(text);
+        Sema.check(program);
+        List<String> output = new ArrayList<>();
+        new Interpreter(program, output::add).runMain(Collections.emptyList());
+        assertEquals(expected, output, path);
     }
 }

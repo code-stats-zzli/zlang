@@ -1,0 +1,23 @@
+// Java 语法示例：循环分配大量对象，验证标记-清除后存活对象仍可访问
+public class Box {
+    public int value;
+
+    public Box(int v) {
+        this.value = v;
+    }
+}
+
+public static int makeMany(int n) {
+    int i = 0;
+    Box last = new Box(0);
+    while (i < n) {
+        Box b = new Box(i);
+        last = b;
+        i = i + 1;
+    }
+    return last.value;
+}
+
+public static void main() {
+    print(makeMany(300));  // 299
+}
