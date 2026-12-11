@@ -1,5 +1,6 @@
 package z.web;
 
+import org.springframework.beans.factory.DisposableBean;
 import org.springframework.stereotype.Service;
 import z.host.ZHost;
 
@@ -12,13 +13,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Web 演示服务：每个会话持有一个独立的 ZHost（源码引擎 + SQL 数据面板），
  * 会话之间用 sessionId 隔离，避免并发请求互相污染。
  */
 @Service
-public class ZDemoService {
+public class ZDemoService implements DisposableBean {
     /** 只允许前端加载白名单目录，避免把任意服务器路径暴露给演示接口。 */
     private static final Map<String, String> DEMO_DIRS = new LinkedHashMap<>();
     static {
@@ -26,7 +28,13 @@ public class ZDemoService {
         DEMO_DIRS.put("dynamic-render", "demos/dynamic-render");
     }
 
+    private static final String LOOP_CLASS = "TickCounter";
+    private static final long LOOP_INTERVAL_MS = 2000L;
+    private static final int LOOP_RESET_AT = 100;
+
     private final ConcurrentHashMap<String, ZHost> sessions = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, LoopState> loops = new ConcurrentHashMap<>();
+    private final AtomicLong loopIds = new AtomicLong(1);
 
     private ZHost host(String sessionId) {
         String id = sessionId == null || sessionId.trim().isEmpty() ? "default" : sessionId;
@@ -91,7 +99,242 @@ public class ZDemoService {
     }
 
     public Map<String, Object> status(String sessionId) {
-        return host(sessionId).runtimeSnapshot();
+        Map<String, Object> snapshot = host(sessionId).runtimeSnapshot();
+        snapshot.put("liveLoop", liveLoopSnapshot(sessionId));
+        return snapshot;
+    }
+
+    // ==================== 循环运行实例 ====================
+
+    /** 默认演示：每 2 秒 CALL 一次，100 次后方法内部归零。 */
+    public Map<String, Object> startLiveLoop(String sessionId) {
+        return startLiveLoop(sessionId, LOOP_INTERVAL_MS, LOOP_RESET_AT, 0);
+    }
+
+    /**
+     * 可配置版本供测试与演示使用；stopAfter > 0 时跑够指定次数自动停止。
+     * 更新期间仍可通过 /api/sql 新增或修改类，循环只持有 ZHost 短锁。
+     */
+    public Map<String, Object> startLiveLoop(String sessionId, long intervalMs,
+                                             int resetAt, int stopAfter) {
+        String key = sessionKey(sessionId);
+        LoopState state = loops.computeIfAbsent(key, k -> new LoopState());
+        synchronized (state) {
+            if (state.running) {
+                state.lastMessage = "循环实例已在运行";
+                return snapshot(state);
+            }
+            state.running = true;
+            state.error = null;
+            state.cycles = 0;
+            state.current = 0;
+            state.startedAt = System.currentTimeMillis();
+            state.stoppedAt = 0;
+            state.resetAt = resetAt;
+            state.intervalMs = intervalMs;
+            state.stopAfter = stopAfter;
+            ZHost h = host(sessionId);
+            try {
+                state.oid = ensureLoopTarget(h, resetAt);
+                state.lastMessage = "循环实例已启动，目标 " + state.oid;
+                h.log("loop", state.lastMessage);
+            } catch (Throwable t) {
+                state.running = false;
+                state.error = describe(t);
+                state.stoppedAt = System.currentTimeMillis();
+                return snapshot(state);
+            }
+            Thread thread = new Thread(() -> runLoop(h, state),
+                    "zlang-live-loop-" + loopIds.getAndIncrement());
+            thread.setDaemon(true);
+            state.thread = thread;
+            thread.start();
+            return snapshot(state);
+        }
+    }
+
+    public Map<String, Object> stopLiveLoop(String sessionId) {
+        LoopState state = loops.get(sessionKey(sessionId));
+        if (state == null) return emptyLoopSnapshot();
+        synchronized (state) {
+            state.running = false;
+            state.stoppedAt = System.currentTimeMillis();
+            state.lastMessage = "循环实例已停止";
+            Thread thread = state.thread;
+            if (thread != null) thread.interrupt();
+            ZHost h = sessions.get(sessionKey(sessionId));
+            if (h != null) h.log("loop", state.lastMessage);
+            return snapshot(state);
+        }
+    }
+
+    public Map<String, Object> liveLoopSnapshot(String sessionId) {
+        LoopState state = loops.get(sessionKey(sessionId));
+        return state == null ? emptyLoopSnapshot() : snapshot(state);
+    }
+
+    private String ensureLoopTarget(ZHost h, int resetAt) {
+        String source = "public class " + LOOP_CLASS + " {\n"
+                + "  private int tick = 0;\n"
+                + "  public " + LOOP_CLASS + "(int tick) { this.tick = tick; }\n"
+                + "  public int step() {\n"
+                + "    this.tick = this.tick + 1;\n"
+                + "    if (this.tick > " + Math.max(1, resetAt) + ") { this.tick = 0; }\n"
+                + "    return this.tick;\n"
+                + "  }\n"
+                + "}\n";
+        List<Map<String, Object>> created = h.sql(
+                "CREATE OR REPLACE CLASS " + LOOP_CLASS + " FROM SOURCE $$" + source + "$$;");
+        assertAllOk(created, "创建循环类失败");
+
+        List<Map<String, Object>> selected = h.sql("SELECT OID, tick FROM " + LOOP_CLASS + ";");
+        assertAllOk(selected, "查询循环实例失败");
+        String oid = firstOid(selected);
+        if (oid == null) {
+            List<Map<String, Object>> inserted = h.sql(
+                    "INSERT INTO " + LOOP_CLASS + " (tick) VALUES (0) RETURN OID;");
+            assertAllOk(inserted, "创建循环实例失败");
+            oid = firstOid(inserted);
+        }
+        if (oid == null) throw new IllegalStateException("循环实例 OID 为空");
+        return oid;
+    }
+
+    private void runLoop(ZHost h, LoopState state) {
+        try {
+            while (state.running) {
+                List<Map<String, Object>> results = h.sql("CALL " + state.oid + ".step();");
+                String value = firstResult(results);
+                synchronized (state) {
+                    state.cycles++;
+                    state.current = parseInt(value, state.current + 1);
+                    state.lastMessage = "第 " + state.cycles + " 次执行，tick=" + state.current;
+                }
+                h.log("loop", state.lastMessage);
+                boolean stop = state.stopAfter > 0 && state.cycles >= state.stopAfter;
+                if (stop) break;
+                Thread.sleep(Math.max(1L, state.intervalMs));
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Throwable t) {
+            synchronized (state) {
+                state.error = describe(t);
+                state.lastMessage = "循环实例异常: " + state.error;
+            }
+            h.log("error", state.lastMessage);
+        } finally {
+            synchronized (state) {
+                state.running = false;
+                state.stoppedAt = System.currentTimeMillis();
+            }
+        }
+    }
+
+    private static void assertAllOk(List<Map<String, Object>> results, String message) {
+        if (results == null || results.isEmpty()) throw new IllegalStateException(message);
+        for (Map<String, Object> r : results) {
+            if (!Boolean.TRUE.equals(r.get("ok"))) {
+                throw new IllegalStateException(message + ": " + r.get("error"));
+            }
+        }
+    }
+
+    private static String firstOid(List<Map<String, Object>> results) {
+        if (results == null || results.isEmpty()) return null;
+        Object rows = results.get(0).get("rows");
+        if (!(rows instanceof List) || ((List<?>) rows).isEmpty()) return null;
+        Object first = ((List<?>) rows).get(0);
+        if (!(first instanceof Map)) return null;
+        Object oid = ((Map<?, ?>) first).get("OID");
+        return oid == null ? null : String.valueOf(oid);
+    }
+
+    private static String firstResult(List<Map<String, Object>> results) {
+        if (results == null || results.isEmpty()) return null;
+        Object rows = results.get(0).get("rows");
+        if (!(rows instanceof List) || ((List<?>) rows).isEmpty()) return null;
+        Object first = ((List<?>) rows).get(0);
+        if (!(first instanceof Map)) return null;
+        Object value = ((Map<?, ?>) first).get("result");
+        return value == null ? null : String.valueOf(value);
+    }
+
+    private static int parseInt(String text, int fallback) {
+        try {
+            return Integer.parseInt(text == null ? "" : text.trim());
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
+    private Map<String, Object> snapshot(LoopState state) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("className", LOOP_CLASS);
+        m.put("running", state.running);
+        m.put("cycles", state.cycles);
+        m.put("current", state.current);
+        m.put("oid", state.oid);
+        m.put("intervalMs", state.intervalMs);
+        m.put("resetAt", state.resetAt);
+        m.put("startedAt", state.startedAt);
+        m.put("stoppedAt", state.stoppedAt);
+        m.put("lastMessage", state.lastMessage);
+        m.put("error", state.error);
+        return m;
+    }
+
+    private Map<String, Object> emptyLoopSnapshot() {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("className", LOOP_CLASS);
+        m.put("running", false);
+        m.put("cycles", 0);
+        m.put("current", 0);
+        m.put("oid", null);
+        m.put("intervalMs", LOOP_INTERVAL_MS);
+        m.put("resetAt", LOOP_RESET_AT);
+        m.put("startedAt", 0);
+        m.put("stoppedAt", 0);
+        m.put("lastMessage", "未启动");
+        m.put("error", null);
+        return m;
+    }
+
+    private static String sessionKey(String sessionId) {
+        return sessionId == null || sessionId.trim().isEmpty() ? "default" : sessionId;
+    }
+
+    private static String describe(Throwable t) {
+        return t.getClass().getSimpleName() + (t.getMessage() == null ? "" : ": " + t.getMessage());
+    }
+
+    private static final class LoopState {
+        volatile boolean running;
+        volatile Thread thread;
+        volatile long cycles;
+        volatile int current;
+        volatile int resetAt = LOOP_RESET_AT;
+        volatile long intervalMs = LOOP_INTERVAL_MS;
+        volatile int stopAfter;
+        volatile String oid;
+        volatile long startedAt;
+        volatile long stoppedAt;
+        volatile String lastMessage = "未启动";
+        volatile String error;
+    }
+
+    @Override
+    public void destroy() {
+        for (LoopState state : loops.values()) stopLoopState(state);
+    }
+
+    private static void stopLoopState(LoopState state) {
+        synchronized (state) {
+            state.running = false;
+            state.stoppedAt = System.currentTimeMillis();
+            Thread thread = state.thread;
+            if (thread != null) thread.interrupt();
+        }
     }
 
     public List<Map<String, Object>> examples() {

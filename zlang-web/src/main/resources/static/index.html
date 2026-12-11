@@ -31,7 +31,6 @@
 </nav>
 
 <main>
-  <!-- 源码运行 -->
   <section class="panel active" id="panel-source">
     <div class="split">
       <div class="editor-col">
@@ -43,7 +42,7 @@
           </div>
         </div>
         <textarea id="sourceCode" spellcheck="false"></textarea>
-        <div class="hint">支持类 Java 语法、八种基本类型、函数、类、循环。点击运行后由后端真实编译执行。</div>
+        <div class="hint">类 Java 语法、八种基本类型、函数、类、循环。点击运行后由后端真实编译执行。</div>
       </div>
       <div class="output-col">
         <div class="col-head"><h2>输出</h2><button id="clearSourceOut" class="btn ghost">清空</button></div>
@@ -52,7 +51,6 @@
     </div>
   </section>
 
-  <!-- SQL 数据面板 -->
   <section class="panel" id="panel-sql">
     <div class="split">
       <div class="editor-col">
@@ -73,7 +71,6 @@
     </div>
   </section>
 
-  <!-- 一键示例 -->
   <section class="panel" id="panel-examples">
     <div class="example-layout">
       <aside class="example-list" id="exampleList"></aside>
@@ -86,47 +83,76 @@
     </div>
   </section>
 
-  <!-- 运行态 -->
   <section class="panel" id="panel-runtime">
     <div class="runtime-head">
       <div>
         <h2>实时运行态</h2>
-        <p class="hint">每 1 秒自动刷新：已加载目录结构、运行类、对象数据、执行记录与引擎状态。</p>
+        <p class="hint">每 1 秒刷新：左侧加载结构与运行类，中间类详情与 SQL，右侧只显示实时运行日志。</p>
       </div>
       <div>
         <span class="badge" id="runtimeClock">--:--:--</span>
+        <span class="badge" id="statusSummary">循环未启动</span>
         <button id="refreshRuntimeBtn" class="btn ghost">立即刷新</button>
       </div>
     </div>
-    <div class="runtime-grid">
-      <div class="runtime-card">
-        <div class="col-head">
-          <h2>加载目录</h2>
-          <div>
-            <select id="runtimeDirSelect" class="sel"></select>
-            <button id="loadDirBtn" class="btn primary">加载并运行</button>
+
+    <div class="runtime-workspace">
+      <aside class="runtime-col runtime-left">
+        <div class="runtime-card compact">
+          <div class="col-head">
+            <h2>加载结构</h2>
+            <div>
+              <select id="runtimeDirSelect" class="sel"></select>
+              <button id="loadDirBtn" class="btn primary">加载</button>
+            </div>
           </div>
+          <pre id="dirRunOut" class="mini-out">// 目录加载结果</pre>
+          <pre id="dirTree" class="tree-compact">// 等待运行态数据…</pre>
         </div>
-        <pre id="dirRunOut" class="mini-out">// 目录加载结果显示在这里</pre>
-        <h3>目录结构</h3>
-        <pre id="dirTree" class="tree">// 等待运行态数据…</pre>
-      </div>
-      <div class="runtime-card">
-        <div class="col-head"><h2>运行类与数据</h2><span class="badge" id="classSummary">类 0 · 对象 0</span></div>
-        <div id="runtimeClasses" class="class-list"><div class="muted">暂无运行类</div></div>
-      </div>
-      <div class="runtime-card">
-        <div class="col-head"><h2>执行与状态</h2><span class="badge" id="statusSummary">未运行</span></div>
-        <div id="runtimeMetrics" class="metric-grid"></div>
-        <h3>执行记录</h3>
-        <pre id="runtimeExecutions" class="mini-out">// 暂无执行记录</pre>
-        <h3>最近输出</h3>
-        <pre id="runtimeOutput" class="mini-out">// 暂无输出</pre>
-      </div>
+        <div class="runtime-card compact">
+          <div class="col-head"><h2>运行类列表</h2><span class="badge" id="classSummary">类 0 · 对象 0</span></div>
+          <div id="runtimeClassList" class="runtime-class-list"><div class="muted">暂无运行类</div></div>
+        </div>
+      </aside>
+
+      <section class="runtime-col runtime-center">
+        <div class="runtime-card">
+          <div class="col-head">
+            <h2>选中类 · 数据 / 字段 / 方法 / 引用</h2>
+            <button id="editClassBtn" class="btn ghost" disabled>DDL / 修改</button>
+          </div>
+          <div id="classDetail" class="class-detail"><div class="muted empty">请选择左侧运行类。</div></div>
+        </div>
+        <div class="runtime-card">
+          <div class="col-head">
+            <h2>SQL 执行（运行中可改类）</h2>
+            <div>
+              <select id="runtimeSqlExample" class="sel"></select>
+              <button id="runRuntimeSqlBtn" class="btn primary">执行</button>
+            </div>
+          </div>
+          <textarea id="runtimeSqlCode" class="sql-textarea" spellcheck="false"></textarea>
+          <pre id="runtimeSqlOut" class="mini-out">// SQL 结果显示在这里</pre>
+        </div>
+      </section>
+
+      <aside class="runtime-col runtime-right">
+        <div class="runtime-card log-card">
+          <div class="col-head">
+            <h2>实时运行日志</h2>
+            <span class="badge on">2s / 100次</span>
+          </div>
+          <div class="loop-control">
+            <button id="liveLoopBtn" class="btn primary">▶ 执行循环实例</button>
+            <span id="loopState" class="badge">未启动</span>
+          </div>
+          <pre id="loopDetail" class="mini-out">// 循环实例状态</pre>
+          <pre id="runtimeLog" class="log-stream">// 暂无运行日志</pre>
+        </div>
+      </aside>
     </div>
   </section>
 
-  <!-- 关于 -->
   <section class="panel" id="panel-about">
     <div class="about">
       <h2>Z 语言核心特点</h2>
@@ -137,11 +163,28 @@
         <li><b>RUN 批量执行</b>：<code>RUN CLASS ... CALL</code> 对全部实例执行方法，<code>$$...$$</code> 原样代码块。</li>
         <li><b>统一数据引擎</b>：数据面板已并入 z.db，关系表与对象库由同一引擎承载。</li>
       </ul>
-      <p class="foot">后端：Spring Boot · 内核：zlang-core（Java 11 编译） · 界面：原生 HTML/JS，无第三方前端依赖。</p>
+      <p class="foot">后端：<span id="aboutEngine">zlang-core</span> · 界面：原生 HTML/JS，按页签模块化，无第三方前端依赖。</p>
     </div>
   </section>
 </main>
 
+<div id="modalBackdrop" class="modal-backdrop" hidden>
+  <div class="modal">
+    <div class="modal-head">
+      <h2 id="modalTitle">编辑</h2>
+      <button type="button" class="btn ghost" onclick="window.ZApp.closeModal()">×</button>
+    </div>
+    <div id="modalBody" class="modal-body"></div>
+    <div id="modalFooter" class="modal-footer"></div>
+  </div>
+</div>
+
+<script src="js/common.js"></script>
+<script src="js/source-tab.js"></script>
+<script src="js/sql-tab.js"></script>
+<script src="js/examples-tab.js"></script>
+<script src="js/runtime-tab.js"></script>
+<script src="js/about-tab.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

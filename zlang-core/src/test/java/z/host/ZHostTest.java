@@ -81,6 +81,41 @@ class ZHostTest {
         assertTrue(executions.stream().anyMatch(e -> "source".equals(e.get("kind"))), String.valueOf(executions));
     }
 
+    @SuppressWarnings("unchecked")
+    @Test
+    void runtimeSnapshotExposesClassDetailsReferencesAndDdl() {
+        ZHost host = new ZHost(tempDir.resolve("zrun-detail"));
+        List<Map<String, Object>> results = host.sql(
+                "CREATE CLASS Node (id int DEFAULT 0);"
+                + "CREATE CLASS Edge (fromNode Node, toNode Node, weight int DEFAULT 1);"
+                + "ALTER CLASS Edge ADD METHOD sum AS $$public int sum() { return this.weight; }$$;"
+                + "INSERT INTO Node (id) VALUES (7);"
+                + "INSERT INTO Node (id) VALUES (8);"
+                + "INSERT INTO Edge (fromNode, toNode, weight) VALUES (@1, @2, 3);");
+        for (Map<String, Object> r : results) {
+            assertTrue(Boolean.TRUE.equals(r.get("ok")), String.valueOf(r));
+        }
+
+        Map<String, Object> snapshot = host.runtimeSnapshot();
+        Map<String, Object> sql = (Map<String, Object>) snapshot.get("sqlEngine");
+        List<Map<String, Object>> classes = (List<Map<String, Object>>) sql.get("classes");
+        Map<String, Object> edge = classes.stream()
+                .filter(c -> "Edge".equals(c.get("name"))).findFirst().orElseThrow();
+        assertEquals(3, edge.get("fieldCount"));
+        assertEquals(1, edge.get("methodCount"));
+        assertTrue(String.valueOf(edge.get("ddl")).contains("CREATE OR REPLACE CLASS Edge"));
+        assertTrue(String.valueOf(edge.get("ddl")).contains("ALTER CLASS Edge ADD METHOD sum"));
+
+        Map<String, Object> refs = (Map<String, Object>) edge.get("references");
+        List<Map<String, Object>> typeOut = (List<Map<String, Object>>) refs.get("typeOut");
+        List<Map<String, Object>> objectRefs = (List<Map<String, Object>>) refs.get("objectRefs");
+        assertEquals(2, typeOut.size());
+        assertEquals(2, objectRefs.size());
+
+        List<Map<String, Object>> logs = (List<Map<String, Object>>) snapshot.get("logs");
+        assertTrue(logs.stream().anyMatch(l -> "exec".equals(l.get("kind"))), String.valueOf(logs));
+    }
+
     @Test
     void builtinExamplesUseJavaSyntax() {
         ZHost host = new ZHost(tempDir.resolve("zrun-java-examples"));

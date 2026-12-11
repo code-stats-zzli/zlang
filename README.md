@@ -264,7 +264,9 @@ java -jar zlang-web/target/zlang-web-1.0.0-SNAPSHOT.jar --server.port=8081
 - **源码运行**：编辑类 Java 语法 Z 源码，点「运行」由后端真实解释/编译执行；默认示例全部使用 Java 语法；
 - **SQL 数据面板**：建类、改方法、INSERT、CALL、RUN、事务，点「执行」立即看结果；
 - **一键示例**：内置 4 个完整示例（Java 语法算术/循环/SQL CRUD+改方法/批量 RUN），一键运行看分阶段输出；
-- **运行态**：每 1 秒自动刷新，实时显示已加载目录结构、源码文件、运行类/函数、SQL 对象数据、执行记录、GC/存活对象/WAL 状态；还可一键加载真实多文件目录并运行；
+- **运行态**：三栏实时工作台，每 1 秒自动刷新：左侧窄栏显示加载目录树与运行类列表；中栏显示选中类的实例数据、字段、方法源码、字段/实例引用关系，以及可执行的 SQL 命令与预制示例；右侧只显示实时运行日志与循环实例状态；
+- **循环运行实例**：点「执行循环实例」启动后端真执行，每 2 秒 `CALL` 一次对象方法，计数到 100 后归零重新循环；按钮在运行时变为「执行中 · 点击停止」，更新期间仍可在中间 SQL 面板新增/修改类；
+- **类弹窗编辑**：点击运行类打开弹窗，可直接编辑/应用 DDL，新增/删除字段与方法，修改字段类型；
 - **会话隔离**：每个浏览器会话有独立 `.zrun` 临时目录，可点「新会话」重置。
 
 REST API（前端全部走这些接口真执行）：
@@ -279,7 +281,9 @@ POST /api/invoke              {sessionId, source, function, args}  调用顶层�
 POST /api/sql                 {sessionId, sql}           执行 SQL 数据面板
 GET  /api/examples            内置示例列表
 POST /api/demo                {sessionId, id}            一键运行完整示例
-GET  /api/status?sessionId=   运行态快照（目录树/类/对象/执行/引擎状态，供前端轮询）
+POST /api/live/start          {sessionId}                启动循环运行实例（2s/次，100 次归零）
+POST /api/live/stop           {sessionId}                停止循环运行实例
+GET  /api/status?sessionId=   运行态快照（目录树/类详情/引用/日志/循环状态，供前端轮询）
 ```
 
 ### 4.2 命令行入口
@@ -401,13 +405,14 @@ zlang/                          Spring Boot 父子多模块
 
 ### 5.2 测试结构
 
-`./mvnw clean verify` 共 **62 个 JUnit 用例，全部通过**；`z.db.ZdbPortedSuiteTest` 另驱动 zdb 原仓库 43 个自包含用例：
+`./mvnw clean verify` 共 **64 个 JUnit 用例，全部通过**；`z.db.ZdbPortedSuiteTest` 另驱动 zdb 原仓库 43 个自包含用例：
 
 - `z.engine`（9）：示例源码直跑与 golden 一致、目录加载 + 热重载、共享堆 GC。
 - `z.test`（15）：golden 编译运行 + 双模式逐字节一致性。
 - 顶层 `z.*`（25）：Z2 语言、SQL CRUD/CALL/事务/WAL/恢复、v1 兼容、GC、调试入口、RUN 与关键字标识符。
-- `z.host`（3）：SQL 类对源码可见、批量 RUN、运行态快照、目录加载运行态、内置示例 Java 语法回归。
+- `z.host`（4）：SQL 类对源码可见、批量 RUN、运行态快照、类详情/引用/DDL、目录加载与内置示例 Java 语法回归。
 - `z.db`（6）：统一数据引擎 `ZdbDataEngine`、内存引擎、演示脚本、启动类、JDBC，以及移植套件。
+- `z.web`（1）：循环运行实例启停，以及运行期间 SQL 改类。
 - `z.legacy`（4）：归档 v1 前端历史单测。
 
 ### 5.3 示例清单

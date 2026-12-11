@@ -5,6 +5,7 @@ import z.db.data.engine.SqlEngine;
 import z.db.data.engine.SqlResult;
 import z.engine.ZEngine;
 import z.engine.api.LoadResult;
+import z.runtime.Values;
 import z.runtime.ZObject;
 import z.db.data.sql.SqlStatements;
 import z.db.data.store.Catalog;
@@ -52,11 +53,13 @@ public final class ZHost {
             Pattern.compile("(?is)^\\s*CREATE\\s+(?:OR\\s+REPLACE\\s+)?CLASS\\s+([A-Za-z_][A-Za-z0-9_]*)");
     private static final int SNAPSHOT_INSTANCE_CAP = 50;
     private static final int SNAPSHOT_LOG_CAP = 40;
+    private static final int RUNTIME_LOG_CAP = 200;
 
     private final Object lock = new Object();
     private final List<String> output = new ArrayList<>();
     private final List<Map<String, Object>> history = new ArrayList<>();
     private final List<Map<String, Object>> executions = new ArrayList<>();
+    private final List<Map<String, Object>> logs = new ArrayList<>();
     private final AtomicInteger classLimit = new AtomicInteger(0);
     private final Path runtimeDir;
 
@@ -134,7 +137,7 @@ public final class ZHost {
         synchronized (lock) {
             if (source == null || source.trim().isEmpty()) throw new IllegalArgumentException("源码为空");
             try {
-                ZEngine engine = ZEngine.withOutput(output::add);
+                ZEngine engine = ZEngine.withOutput(this::recordOutput);
                 LoadResult result = engine.loadSource(catalogSourcePrefix(source), "<host>");
                 zEngine = engine;
                 loadedSource = source;
@@ -215,7 +218,7 @@ public final class ZHost {
                 throw new IllegalArgumentException("源码目录不存在: " + dir);
             }
             try {
-                ZEngine engine = ZEngine.withOutput(output::add);
+                ZEngine engine = ZEngine.withOutput(this::recordOutput);
                 LoadResult result = engine.loadDirectory(dir);
                 zEngine = engine;
                 loadedSource = "目录加载: " + dir.toAbsolutePath().normalize();
@@ -249,7 +252,7 @@ public final class ZHost {
 
     private void ensureEngine() {
         if (zEngine == null) {
-            ZEngine engine = ZEngine.withOutput(output::add);
+            ZEngine engine = ZEngine.withOutput(this::recordOutput);
             LoadResult result = engine.loadSource(catalogSourcePrefix(DEFAULT_SOURCE), "<default>");
             zEngine = engine;
             loadedSource = DEFAULT_SOURCE;
@@ -364,6 +367,37 @@ public final class ZHost {
         e.put("detail", detail == null ? null : String.valueOf(detail));
         executions.add(e);
         while (executions.size() > 50) executions.remove(0);
+        addLogLocked(ok ? "exec" : "error",
+                kind + " " + command + " -> " + (ok ? "OK" : "ERR")
+                        + (detail == null ? "" : " " + detail));
+    }
+
+    /** 宿主或 Web 层写入一条运行日志（不是源码输出）。 */
+    public void log(String kind, String message) {
+        synchronized (lock) {
+            addLogLocked(kind, message);
+        }
+    }
+
+    private void recordOutput(String line) {
+        synchronized (lock) {
+            output.add(line);
+            addLogLocked("source", line);
+        }
+    }
+
+    private void recordSqlOutput(String line) {
+        log("sql", line);
+    }
+
+    private void addLogLocked(String kind, String message) {
+        if (message == null || message.trim().isEmpty()) return;
+        Map<String, Object> entry = new LinkedHashMap<>();
+        entry.put("at", System.currentTimeMillis());
+        entry.put("kind", kind == null ? "info" : kind);
+        entry.put("message", message);
+        logs.add(entry);
+        while (logs.size() > RUNTIME_LOG_CAP) logs.remove(0);
     }
 
     public List<Map<String, Object>> history() {
@@ -398,7 +432,7 @@ public final class ZHost {
         if (sqlEngine == null) {
             try {
                 Files.createDirectories(runtimeDir);
-                sqlEngine = SqlEngine.open(runtimeDir, output::add);
+                sqlEngine = SqlEngine.open(runtimeDir, this::recordSqlOutput);
             } catch (IOException e) {
                 throw new IllegalStateException("打开 Z SQL 运行目录失败: " + runtimeDir, e);
             }
@@ -416,6 +450,7 @@ public final class ZHost {
             m.put("sqlEngine", sqlRuntime());
             m.put("directories", directories());
             m.put("executions", tailMaps(executions, 20));
+            m.put("logs", tailMaps(logs, SNAPSHOT_LOG_CAP));
             return m;
         }
     }
@@ -480,37 +515,8 @@ public final class ZHost {
         int total = 0;
         for (String name : catalog.names()) {
             ClassDef def = catalog.get(name);
-            List<ZObject> objects = store.ofClass(name);
-            total += objects.size();
-            Map<String, Object> c = new LinkedHashMap<>();
-            c.put("name", name);
-            c.put("version", def.version);
-            List<Map<String, Object>> fields = new ArrayList<>();
-            for (ClassDef.FieldDef f : def.fields) {
-                Map<String, Object> fm = new LinkedHashMap<>();
-                fm.put("name", f.name);
-                fm.put("type", String.valueOf(f.type));
-                fm.put("default", String.valueOf(f.defaultValue));
-                fields.add(fm);
-            }
-            c.put("fields", fields);
-            c.put("methods", def.methods.size());
-            c.put("instances", objects.size());
-            List<Map<String, Object>> instances = new ArrayList<>();
-            for (int i = 0; i < objects.size() && i < SNAPSHOT_INSTANCE_CAP; i++) {
-                ZObject obj = objects.get(i);
-                Map<String, Object> om = new LinkedHashMap<>();
-                om.put("oid", "@" + obj.oid);
-                Map<String, String> values = new LinkedHashMap<>();
-                for (Map.Entry<String, Object> e : obj.fields.entrySet()) {
-                    values.put(e.getKey(), String.valueOf(e.getValue()));
-                }
-                om.put("values", values);
-                instances.add(om);
-            }
-            c.put("objects", instances);
-            c.put("truncated", objects.size() > SNAPSHOT_INSTANCE_CAP);
-            classes.add(c);
+            total += store.ofClass(name).size();
+            classes.add(classDetail(def, catalog, store));
         }
         m.put("classCount", catalog.size());
         m.put("objectCount", total);
@@ -518,6 +524,102 @@ public final class ZHost {
         m.put("logSeq", sqlEngine.logSeq());
         m.put("history", tailMaps(history, 10));
         return m;
+    }
+
+    /** 类详情：字段、方法、实例、DDL 与引用关系，供中间面板和弹窗编辑使用。 */
+    private Map<String, Object> classDetail(ClassDef def, Catalog catalog, ObjectStore store) {
+        Map<String, Object> c = new LinkedHashMap<>();
+        c.put("name", def.name);
+        c.put("version", def.version);
+        c.put("fieldCount", def.fields.size());
+        c.put("methodCount", def.methods.size());
+        c.put("ddl", SchemaSource.renderClassDdl(def));
+        c.put("source", SchemaSource.renderClass(def));
+
+        List<Map<String, Object>> fields = new ArrayList<>();
+        for (ClassDef.FieldDef f : def.fields) {
+            Map<String, Object> fm = new LinkedHashMap<>();
+            fm.put("name", f.name);
+            fm.put("type", displayType(f.type));
+            fm.put("default", Values.print(f.defaultValue));
+            fm.put("slot", f.slot);
+            fm.put("reference", f.type.isReference() && f.type.className != null ? f.type.className : null);
+            fields.add(fm);
+        }
+        c.put("fields", fields);
+
+        List<Map<String, Object>> methods = new ArrayList<>();
+        for (ClassDef.MethodDef m : def.methods) {
+            Map<String, Object> mm = new LinkedHashMap<>();
+            mm.put("name", m.name);
+            mm.put("descriptor", m.descriptor);
+            mm.put("source", m.source);
+            methods.add(mm);
+        }
+        c.put("methods", methods);
+
+        List<ZObject> objects = store.ofClass(def.name);
+        List<Map<String, Object>> instances = new ArrayList<>();
+        List<Map<String, Object>> objectRefs = new ArrayList<>();
+        for (int i = 0; i < objects.size() && i < SNAPSHOT_INSTANCE_CAP; i++) {
+            ZObject obj = objects.get(i);
+            Map<String, Object> om = new LinkedHashMap<>();
+            om.put("oid", "@" + obj.oid);
+            Map<String, String> values = new LinkedHashMap<>();
+            for (Map.Entry<String, Object> e : obj.fields.entrySet()) {
+                Object value = e.getValue();
+                if (value instanceof ZObject) {
+                    ZObject ref = (ZObject) value;
+                    values.put(e.getKey(), "@" + ref.oid);
+                    Map<String, Object> rm = new LinkedHashMap<>();
+                    rm.put("oid", "@" + obj.oid);
+                    rm.put("field", e.getKey());
+                    rm.put("target", "@" + ref.oid);
+                    rm.put("targetClass", ref.className);
+                    objectRefs.add(rm);
+                } else {
+                    values.put(e.getKey(), Values.print(value));
+                }
+            }
+            om.put("values", values);
+            instances.add(om);
+        }
+        c.put("objects", instances);
+        c.put("instances", objects.size());
+        c.put("truncated", objects.size() > SNAPSHOT_INSTANCE_CAP);
+
+        List<Map<String, Object>> outgoing = new ArrayList<>();
+        for (ClassDef.FieldDef f : def.fields) {
+            if (f.type.isReference() && f.type.className != null) {
+                Map<String, Object> ref = new LinkedHashMap<>();
+                ref.put("field", f.name);
+                ref.put("target", f.type.className);
+                outgoing.add(ref);
+            }
+        }
+        List<Map<String, Object>> incoming = new ArrayList<>();
+        for (String otherName : catalog.names()) {
+            if (otherName.equals(def.name)) continue;
+            ClassDef other = catalog.get(otherName);
+            for (ClassDef.FieldDef f : other.fields) {
+                if (f.type.isReference() && def.name.equals(f.type.className)) {
+                    Map<String, Object> ref = new LinkedHashMap<>();
+                    ref.put("class", otherName);
+                    ref.put("field", f.name);
+                    incoming.add(ref);
+                }
+            }
+        }
+        Map<String, Object> references = new LinkedHashMap<>();
+        references.put("typeOut", outgoing);
+        references.put("typeIn", incoming);
+        references.put("objectRefs", objectRefs);
+        c.put("references", references);
+        return c;
+    }
+
+    private static String displayType(z.lang.ZType type) {
+        return type.isReference() && type.className != null ? type.className : type.toString();
     }
 
     /** 运行态目录树：已加载源码 + 实际持久化运行目录。 */

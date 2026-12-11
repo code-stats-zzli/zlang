@@ -68,6 +68,31 @@ public final class SchemaSource {
         return s;
     }
 
+    /** 渲染可直接在 Z SQL 控制台执行的类 DDL（含字段与方法）。 */
+    public static String renderClassDdl(ClassDef def) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("CREATE OR REPLACE CLASS ").append(def.name).append(" (\n");
+        for (int i = 0; i < def.fields.size(); i++) {
+            ClassDef.FieldDef f = def.fields.get(i);
+            sb.append("  ").append(f.name).append(' ').append(typeName(f.type));
+            if (f.defaultValue != null && f.type.kind != z.lang.ZType.Kind.REF) {
+                sb.append(" DEFAULT ").append(literal(f.type, f.defaultValue));
+            }
+            sb.append(i + 1 < def.fields.size() ? ",\n" : "\n");
+        }
+        sb.append(");\n");
+        for (ClassDef.MethodDef m : def.methods) {
+            sb.append("ALTER CLASS ").append(def.name).append(" ADD METHOD ").append(m.name)
+                    .append(" AS $$").append(normalizeMethodSource(m.source)).append("$$;\n");
+        }
+        return sb.toString();
+    }
+
+    /** SQL DDL 中展示的类型名：引用类型写类名，基本类型写关键字。 */
+    private static String typeName(z.lang.ZType type) {
+        return type.isReference() && type.className != null ? type.className : type.toString();
+    }
+
     /** 把 Java 值渲染成 Z2 字面量文本。 */
     public static String literal(z.lang.ZType type, Object value) {
         if (value == null) return "null";
