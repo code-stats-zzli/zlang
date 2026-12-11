@@ -189,4 +189,23 @@
     var backdrop = App.$('modalBackdrop');
     if (backdrop) backdrop.hidden = true;
   };
+
+  /** 复制文本到剪贴板，带旧浏览器回退。 */
+  App.copyText = function (text, done) {
+    function fallback() {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      document.body.removeChild(ta);
+      done(ok);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { done(true); }, fallback);
+    } else fallback();
+  };
 })();

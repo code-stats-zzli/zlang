@@ -138,43 +138,84 @@ textarea:focus { border-color: var(--accent); }
 .exec-ok { color: var(--accent-2); }
 .exec-err { color: var(--danger); }
 
-/* ===== 实时运行态：左窄目录/类列表，中类详情+SQL，右实时日志 ===== */
-.runtime-workspace {
-  display: grid;
-  grid-template-columns: minmax(210px, 22%) minmax(0, 1fr) minmax(260px, 26%);
-  gap: 12px;
-  align-items: start;
-}
-@media (max-width: 1400px) {
-  .runtime-workspace { grid-template-columns: 240px minmax(0, 1fr) 300px; }
-}
-@media (max-width: 1100px) {
-  .runtime-workspace { grid-template-columns: 1fr; }
-}
-.runtime-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.runtime-card { max-height: none; }
-.runtime-card.compact { padding: 12px; }
-.runtime-left .col-head { flex-wrap: wrap; gap: 6px; }
-.runtime-left .sel { max-width: 140px; }
-.tree-compact {
-  margin: 8px 0 0; padding: 8px; background: var(--panel-2); border: 1px solid var(--border);
-  border-radius: 8px; max-height: 170px; overflow: auto; font-family: Consolas, "Courier New", monospace;
-  font-size: 11px; line-height: 1.45; white-space: pre-wrap; word-break: break-word;
-}
-.runtime-class-list { display: flex; flex-direction: column; gap: 6px; max-height: 300px; overflow: auto; }
-.runtime-class-item {
-  width: 100%; text-align: left; background: var(--panel-2); color: var(--text);
-  border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; cursor: pointer; font-size: 12px;
-}
-.runtime-class-item:hover { border-color: var(--accent); }
-.runtime-class-item.active { border-color: var(--accent); background: #203058; }
-.runtime-class-item b { display: block; font-size: 13px; }
-.runtime-class-item span { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
-.chip-row { display: flex; flex-wrap: wrap; }
-.empty { padding: 18px 4px; }
-.sql-textarea { height: 170px; }
+/* ===== 实时运行态：左两棵可展开树 / 中数据属性+SQL 分页 / 底可拖动日志 ===== */
+.runtime-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+.runtime-head h2 { margin: 0 0 4px; font-size: 18px; }
+.runtime-head p { margin: 0; }
+.runtime-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: flex-end; }
 
-.class-detail { background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 12px; max-height: 62vh; overflow: auto; }
+.runtime-shell {
+  --dock-height: 220px;
+  --dock-width: 320px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) var(--dock-height);
+  grid-template-areas: "main" "dock";
+  gap: 10px;
+  height: calc(100vh - 190px);
+  min-height: 520px;
+}
+.runtime-shell.dock-right {
+  grid-template-columns: minmax(0, 1fr) var(--dock-width);
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: "main dock";
+}
+.runtime-shell.dock-bottom {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) var(--dock-height);
+  grid-template-areas: "main" "dock";
+}
+.runtime-main { grid-area: main; display: grid; grid-template-columns: minmax(210px, 22%) minmax(0, 1fr); gap: 12px; min-width: 0; min-height: 0; }
+@media (max-width: 1180px) { .runtime-main { grid-template-columns: 220px minmax(0, 1fr); } }
+.runtime-left, .runtime-center { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; }
+
+.tree-card {
+  background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px;
+  display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+}
+.tree-card-main { flex: 1 1 auto; }
+.tree-card .col-head { flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.tree-card h3 { margin: 0; font-size: 14px; }
+.dir-load-bar { display: flex; gap: 6px; margin-bottom: 8px; }
+.dir-load-bar .sel { flex: 1 1 auto; min-width: 0; margin-right: 0; }
+.tree-view {
+  flex: 1 1 auto; overflow: auto; background: var(--panel-2); border: 1px solid var(--border);
+  border-radius: 8px; padding: 6px 8px; font-size: 12px; min-height: 80px;
+}
+.dir-out { margin: 8px 0 0; max-height: 70px; font-size: 11px; }
+
+.tree-node { display: flex; align-items: center; gap: 6px; padding: 2px 0; border-radius: 5px; white-space: nowrap; }
+.tree-node:hover { background: rgba(91, 140, 255, .08); }
+.tree-caret { flex: 0 0 12px; width: 12px; text-align: center; color: var(--muted); cursor: pointer; user-select: none; }
+.tree-caret.leaf { cursor: default; color: #45516b; }
+.tree-label { overflow: hidden; text-overflow: ellipsis; }
+.tree-label.kind-class, .tree-label.kind-object { color: var(--accent-2); }
+.tree-label.kind-dir, .tree-label.kind-group { color: var(--accent); }
+.tree-label.kind-source { color: #c9a6ff; }
+.tree-label.kind-method { color: #ffc978; }
+.tree-label.kind-field, .tree-label.kind-ref { color: var(--text); }
+.tree-label.selected { cursor: pointer; font-weight: 600; }
+.tree-label.selected:hover, .tree-label.kind-class:hover { color: var(--accent); }
+.tree-meta { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+
+.subtabs { display: flex; gap: 6px; border-bottom: 1px solid var(--border); }
+.subtab, .logtab {
+  background: none; border: none; border-bottom: 2px solid transparent; color: var(--muted);
+  padding: 8px 14px; cursor: pointer; font-size: 13px;
+}
+.subtab:hover, .logtab:hover { color: var(--text); }
+.subtab.active, .logtab.active { color: var(--accent); border-bottom-color: var(--accent); }
+.subpanel { display: none; flex: 1 1 auto; min-height: 0; flex-direction: column; gap: 8px; }
+.subpanel.active { display: flex; }
+#centerData { overflow: hidden; }
+.chip-row { display: flex; flex-wrap: wrap; gap: 4px; }
+.empty { padding: 18px 4px; }
+.sql-textarea { height: 140px; flex: 0 0 auto; }
+
+.class-detail {
+  background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 12px;
+  flex: 1 1 auto; min-height: 0; overflow: auto;
+}
 .detail-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
 .detail-head b { font-size: 16px; color: var(--accent-2); }
 .class-detail h4 { margin: 18px 0 8px; font-size: 13px; color: var(--accent); }
@@ -189,16 +230,36 @@ textarea:focus { border-color: var(--accent); }
   font-family: Consolas, "Courier New", monospace; font-size: 11px; white-space: pre-wrap;
   max-height: 160px; overflow: auto;
 }
+.ddl-box {
+  margin: 0; padding: 10px 12px; background: #0b1020; border: 1px solid var(--border);
+  border-radius: 8px; font-family: Consolas, "Courier New", monospace; font-size: 11px; line-height: 1.6;
+  white-space: pre-wrap; word-break: break-word; max-height: 220px; overflow: auto;
+}
 .ref-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 @media (max-width: 1400px) { .ref-grid { grid-template-columns: 1fr; } }
 .ref-block { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 8px; font-size: 11px; line-height: 1.6; }
 .ref-block b { display: block; color: var(--muted); margin-bottom: 4px; }
 
-.loop-control { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
-.log-card { min-height: 78vh; }
+/* 底部日志窗口：可拖动分隔条 + 分页标签 + 下方/右方切换 */
+.log-dock {
+  grid-area: dock; position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+}
+.dock-handle { flex: 0 0 auto; height: 8px; cursor: row-resize; border-bottom: 1px solid var(--border); background: var(--panel-2); }
+.dock-handle:hover { background: #263350; }
+.dock-right .dock-handle {
+  position: absolute; left: 0; top: 0; bottom: 0; width: 8px; height: auto;
+  border-bottom: none; border-right: 1px solid var(--border); cursor: col-resize;
+}
+.dock-right .dock-head, .dock-right .log-stream { padding-left: 16px; }
+.dock-head {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px;
+  padding: 6px 10px; border-bottom: 1px solid var(--border);
+}
+.logtabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.dock-actions { display: flex; align-items: center; gap: 8px; }
 .log-stream {
-  margin: 0; padding: 10px; background: #0b1020; border: 1px solid var(--border); border-radius: 8px;
-  height: calc(78vh - 160px); min-height: 320px; overflow: auto;
+  flex: 1 1 auto; margin: 0; padding: 10px; background: #0b1020; overflow: auto;
   font-family: Consolas, "Courier New", monospace; font-size: 11px; line-height: 1.6;
   white-space: pre-wrap; word-break: break-word;
 }

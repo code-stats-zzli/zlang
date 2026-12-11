@@ -87,69 +87,86 @@
     <div class="runtime-head">
       <div>
         <h2>实时运行态</h2>
-        <p class="hint">每 1 秒刷新：左侧加载结构与运行类，中间类详情与 SQL，右侧只显示实时运行日志。</p>
+        <p class="hint">左：源码目录 / 类列表两棵可展开树 · 中：数据属性与 SQL 分页 · 底：日志窗口可拖动、可切换下方/右方。</p>
       </div>
-      <div>
+      <div class="runtime-tools">
         <span class="badge" id="runtimeClock">--:--:--</span>
         <span class="badge" id="statusSummary">循环未启动</span>
+        <button id="liveLoopBtn" class="btn primary">▶ 执行循环实例</button>
+        <button id="dockToggleBtn" class="btn ghost">停靠：下方</button>
         <button id="refreshRuntimeBtn" class="btn ghost">立即刷新</button>
       </div>
     </div>
 
-    <div class="runtime-workspace">
-      <aside class="runtime-col runtime-left">
-        <div class="runtime-card compact">
-          <div class="col-head">
-            <h2>加载结构</h2>
-            <div>
+    <div class="runtime-shell" id="runtimeShell">
+      <div class="runtime-main">
+        <aside class="runtime-left">
+          <div class="tree-card">
+            <div class="col-head">
+              <h3>源码目录</h3>
+              <span class="badge" id="sourceFileSummary">文件 0 · 类 0</span>
+            </div>
+            <div class="dir-load-bar">
               <select id="runtimeDirSelect" class="sel"></select>
-              <button id="loadDirBtn" class="btn primary">加载</button>
+              <button id="loadDirBtn" class="btn ghost mini">加载运行</button>
             </div>
+            <div id="sourceTree" class="tree-view"><div class="muted">等待运行态数据…</div></div>
+            <pre id="dirRunOut" class="mini-out dir-out">// 目录加载结果</pre>
           </div>
-          <pre id="dirRunOut" class="mini-out">// 目录加载结果</pre>
-          <pre id="dirTree" class="tree-compact">// 等待运行态数据…</pre>
-        </div>
-        <div class="runtime-card compact">
-          <div class="col-head"><h2>运行类列表</h2><span class="badge" id="classSummary">类 0 · 对象 0</span></div>
-          <div id="runtimeClassList" class="runtime-class-list"><div class="muted">暂无运行类</div></div>
-        </div>
-      </aside>
-
-      <section class="runtime-col runtime-center">
-        <div class="runtime-card">
-          <div class="col-head">
-            <h2>选中类 · 数据 / 字段 / 方法 / 引用</h2>
-            <button id="editClassBtn" class="btn ghost" disabled>DDL / 修改</button>
-          </div>
-          <div id="classDetail" class="class-detail"><div class="muted empty">请选择左侧运行类。</div></div>
-        </div>
-        <div class="runtime-card">
-          <div class="col-head">
-            <h2>SQL 执行（运行中可改类）</h2>
-            <div>
-              <select id="runtimeSqlExample" class="sel"></select>
-              <button id="runRuntimeSqlBtn" class="btn primary">执行</button>
+          <div class="tree-card tree-card-main">
+            <div class="col-head">
+              <h3>类列表</h3>
+              <span class="badge" id="classSummary">类 0 · 对象 0</span>
             </div>
+            <div id="classTree" class="tree-view"><div class="muted">暂无运行类</div></div>
           </div>
-          <textarea id="runtimeSqlCode" class="sql-textarea" spellcheck="false"></textarea>
-          <pre id="runtimeSqlOut" class="mini-out">// SQL 结果显示在这里</pre>
-        </div>
-      </section>
+        </aside>
 
-      <aside class="runtime-col runtime-right">
-        <div class="runtime-card log-card">
-          <div class="col-head">
-            <h2>实时运行日志</h2>
-            <span class="badge on">2s / 100次</span>
+        <section class="runtime-center">
+          <div class="subtabs" id="centerTabs">
+            <button type="button" class="subtab active" data-subtab="data">数据属性</button>
+            <button type="button" class="subtab" data-subtab="sql">SQL 执行</button>
           </div>
-          <div class="loop-control">
-            <button id="liveLoopBtn" class="btn primary">▶ 执行循环实例</button>
+          <div class="subpanel active" id="centerData" data-subtab="data">
+            <div class="col-head">
+              <h2 id="detailTitle">选中类 · 字段 / 方法 / 实例 / 引用 / DDL</h2>
+              <div>
+                <button id="copyDdlBtn" class="btn ghost mini" disabled>复制 DDL</button>
+                <button id="editClassBtn" class="btn ghost mini" disabled>DDL / 修改</button>
+              </div>
+            </div>
+            <div id="classDetail" class="class-detail"><div class="muted empty">请从左侧「类列表」选择一个类。</div></div>
+          </div>
+          <div class="subpanel" id="centerSql" data-subtab="sql">
+            <div class="col-head">
+              <h2>SQL 命令（运行中可改类）</h2>
+              <div>
+                <select id="runtimeSqlExample" class="sel"></select>
+                <button id="runRuntimeSqlBtn" class="btn primary mini">执行</button>
+              </div>
+            </div>
+            <textarea id="runtimeSqlCode" class="sql-textarea" spellcheck="false"></textarea>
+            <pre id="runtimeSqlOut" class="mini-out">// SQL 结果显示在这里</pre>
+          </div>
+        </section>
+      </div>
+
+      <div class="log-dock" id="logDock">
+        <div class="dock-handle" id="dockHandle" title="拖动调整日志区大小"></div>
+        <div class="dock-head">
+          <div class="logtabs" id="logTabs">
+            <button type="button" class="logtab active" data-logtab="logs">运行日志</button>
+            <button type="button" class="logtab" data-logtab="executions">执行记录</button>
+            <button type="button" class="logtab" data-logtab="output">源码输出</button>
+            <button type="button" class="logtab" data-logtab="loop">循环实例</button>
+          </div>
+          <div class="dock-actions">
             <span id="loopState" class="badge">未启动</span>
+            <button id="clearLogBtn" class="btn ghost mini">清空视图</button>
           </div>
-          <pre id="loopDetail" class="mini-out">// 循环实例状态</pre>
-          <pre id="runtimeLog" class="log-stream">// 暂无运行日志</pre>
         </div>
-      </aside>
+        <pre id="runtimeLog" class="log-stream">// 暂无运行日志</pre>
+      </div>
     </div>
   </section>
 
