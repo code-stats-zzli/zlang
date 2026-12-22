@@ -29,10 +29,18 @@ public class Uri {
         return sep < 0 ? 0 : sep + 3;
     }
 
+    private int indexOfFrom(String needle, int start) {
+        int end = this.raw.length() - needle.length();
+        for (int i = start; i <= end; i++) {
+            if (this.raw.substring(i, i + needle.length()).equals(needle)) return i;
+        }
+        return -1;
+    }
+
     private int authorityEnd() {
         int start = authorityStart();
-        int slash = this.raw.indexOf("/", start);
-        int q = this.raw.indexOf("?", start);
+        int slash = indexOfFrom("/", start);
+        int q = indexOfFrom("?", start);
         int end = this.raw.length();
         if (slash >= 0 && slash < end) end = slash;
         if (q >= 0 && q < end) end = q;
@@ -61,7 +69,7 @@ public class Uri {
 
     public String path() {
         int start = authorityEnd();
-        int q = this.raw.indexOf("?", start);
+        int q = indexOfFrom("?", start);
         int end = q < 0 ? this.raw.length() : q;
         if (start >= end) return "/";
         return this.raw.substring(start, end);
