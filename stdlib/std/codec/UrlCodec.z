@@ -1,0 +1,15 @@
+package std.codec;
+
+extern String codec.urlEncode(String text);
+extern String codec.urlDecode(String text);
+
+/** application/x-www-form-urlencoded 编解码。 */
+public class UrlCodec {
+    public static String encode(String text) {
+        return codec.urlEncode(text);
+    }
+
+    public static String decode(String text) {
+        return codec.urlDecode(text);
+    }
+}

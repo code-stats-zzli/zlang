@@ -1,0 +1,23 @@
+package std.codec;
+
+extern byte[] codec.encode(String text, String charset);
+extern String codec.decode(byte[] data, String charset);
+
+/** 字符集编解码工具（UTF-8 / GBK / ISO-8859-1 等宿主支持的字符集）。 */
+public class Charsets {
+    public static byte[] encode(String text, String charset) {
+        return codec.encode(text, charset);
+    }
+
+    public static String decode(byte[] data, String charset) {
+        return codec.decode(data, charset);
+    }
+
+    public static byte[] utf8(String text) {
+        return codec.encode(text, "UTF-8");
+    }
+
+    public static String utf8String(byte[] data) {
+        return codec.decode(data, "UTF-8");
+    }
+}

@@ -1,0 +1,24 @@
+package std.codec;
+
+extern String codec.base64Encode(String text);
+extern String codec.base64EncodeBytes(byte[] data);
+extern byte[] codec.base64Decode(String text);
+
+/** Base64 编解码。 */
+public class Base64 {
+    public static String encode(String text) {
+        return codec.base64Encode(text);
+    }
+
+    public static String encodeBytes(byte[] data) {
+        return codec.base64EncodeBytes(data);
+    }
+
+    public static byte[] decodeBytes(String text) {
+        return codec.base64Decode(text);
+    }
+
+    public static String decode(String text) {
+        return Charsets.utf8String(codec.base64Decode(text));
+    }
+}

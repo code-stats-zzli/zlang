@@ -1,0 +1,19 @@
+package std.codec;
+
+extern String codec.hexEncode(byte[] data);
+extern byte[] codec.hexDecode(String text);
+
+/** 十六进制编解码。 */
+public class Hex {
+    public static String encode(byte[] data) {
+        return codec.hexEncode(data);
+    }
+
+    public static byte[] decodeBytes(String text) {
+        return codec.hexDecode(text);
+    }
+
+    public static String decode(String text) {
+        return Charsets.utf8String(codec.hexDecode(text));
+    }
+}
