@@ -21,9 +21,25 @@ public final class Values {
         WRAPPER_PRIMITIVES.put("std.lang.Float", ZType.FLOAT);
         WRAPPER_PRIMITIVES.put("std.lang.Double", ZType.DOUBLE);
     }
+    private static final Map<String, String> WRAPPER_SHORT = new HashMap<>();
+    static {
+        for (String full : WRAPPER_PRIMITIVES.keySet()) {
+            WRAPPER_SHORT.put(full.substring(full.lastIndexOf('.') + 1), full);
+        }
+    }
+
+    /** 兼容未解析的短类名（Integer）与全限定名（std.lang.Integer），统一返回全限定名。 */
+    private static String canonicalWrapper(String className) {
+        if (className == null) return null;
+        if (WRAPPER_PRIMITIVES.containsKey(className)) return className;
+        int dot = className.lastIndexOf('.');
+        String shortName = dot < 0 ? className : className.substring(dot + 1);
+        return WRAPPER_SHORT.get(shortName);
+    }
 
     public static ZType primitiveOfWrapper(String className) {
-        return WRAPPER_PRIMITIVES.get(className);
+        String canonical = canonicalWrapper(className);
+        return canonical == null ? null : WRAPPER_PRIMITIVES.get(canonical);
     }
 
     public static String wrapperOfPrimitive(ZType primitive) {
@@ -37,7 +53,7 @@ public final class Values {
     public static Object unbox(Object value) {
         if (!(value instanceof ZObject)) return value;
         ZObject obj = (ZObject) value;
-        if (!WRAPPER_PRIMITIVES.containsKey(obj.className)) return value;
+        if (primitiveOfWrapper(obj.className) == null) return value;
         return obj.fields.get("value");
     }
 
@@ -47,8 +63,7 @@ public final class Values {
     public static Object convertWithTable(Object value, ZType target, ObjectTable table) {
         Object unwrapped = unbox(value);
         if (unwrapped != value) value = unwrapped;
-        if (target.kind == ZType.Kind.REF && target.className != null
-                && WRAPPER_PRIMITIVES.containsKey(target.className)) {
+        if (target.kind == ZType.Kind.REF && primitiveOfWrapper(target.className) != null) {
             return boxInto(value, target.className, table);
         }
         if (target.kind == ZType.Kind.REF && target.className == null) {
@@ -71,11 +86,13 @@ public final class Values {
     }
 
     private static Object boxInto(Object value, String wrapper, ObjectTable table) {
-        if (value instanceof ZObject && ((ZObject) value).isInstanceOf(wrapper)) return value;
-        ZType primitive = WRAPPER_PRIMITIVES.get(wrapper);
+        String canonical = canonicalWrapper(wrapper);
+        if (canonical == null) throw new IllegalArgumentException("未知包装类: " + wrapper);
+        if (value instanceof ZObject && ((ZObject) value).isInstanceOf(canonical)) return value;
+        ZType primitive = WRAPPER_PRIMITIVES.get(canonical);
         Object boxed = convert(value, primitive);
         long oid = table == null ? 0 : table.allocateOid();
-        ZObject obj = new ZObject(oid, wrapper);
+        ZObject obj = new ZObject(oid, canonical);
         obj.fields.put("value", boxed);
         if (table != null) table.put(obj);
         return obj;
@@ -224,8 +241,7 @@ public final class Values {
     public static Object cast(Object value, ZType target, ObjectTable table) {
         Object unwrapped = unbox(value);
         if (unwrapped != value) value = unwrapped;
-        if (target.kind == ZType.Kind.REF && target.className != null
-                && WRAPPER_PRIMITIVES.containsKey(target.className)) {
+        if (target.kind == ZType.Kind.REF && primitiveOfWrapper(target.className) != null) {
             return boxInto(value, target.className, table);
         }
         if (target.kind == ZType.Kind.REF) return convert(value, target);

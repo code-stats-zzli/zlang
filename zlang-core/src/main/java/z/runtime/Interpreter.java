@@ -231,12 +231,17 @@ public final class Interpreter {
         int dot = raw.lastIndexOf('.');
         if (dot >= 0 && env.get(raw.substring(0, dot)) != null) return null;
         Ast.ClassDecl cls = classDecl(raw);
-        if (cls == null) return null;
-        for (Ast.FieldDecl f : cls.fields) {
-            if (f.name.equals(fieldName)) {
-                if (!f.isStatic) throw new IllegalStateException("非静态字段不能通过类名访问: " + cls.name + "." + fieldName);
-                return cls.qualifiedName();
+        if (cls != null) {
+            for (Ast.FieldDecl f : cls.fields) {
+                if (f.name.equals(fieldName)) {
+                    if (!f.isStatic) throw new IllegalStateException("非静态字段不能通过类名访问: " + cls.name + "." + fieldName);
+                    return cls.qualifiedName();
+                }
             }
+        }
+        if (bridge != null) {
+            String full = bridge.hasClass(raw) ? raw : resolveClassName(raw);
+            if (full != null && bridge.hasStaticField(full, fieldName)) return full;
         }
         return null;
     }
@@ -611,6 +616,9 @@ public final class Interpreter {
             Ast.FieldAccess f = (Ast.FieldAccess) expr;
             String owner = staticFieldOwner(f.object, f.name, env);
             if (owner != null) {
+                if (bridge != null && !classes.containsKey(owner) && bridge.hasStaticField(owner, f.name)) {
+                    return bridge.getStaticField(owner, f.name);
+                }
                 ensureInitialized(owner);
                 return staticStore.get(owner, f.name);
             }
@@ -828,6 +836,10 @@ public final class Interpreter {
             Ast.FieldAccess f = (Ast.FieldAccess) target;
             String owner = staticFieldOwner(f.object, f.name, env);
             if (owner != null) {
+                if (bridge != null && !classes.containsKey(owner) && bridge.hasStaticField(owner, f.name)) {
+                    bridge.putStaticField(owner, f.name, value);
+                    return;
+                }
                 ensureInitialized(owner);
                 Ast.ClassDecl cls = classDecl(owner);
                 Ast.FieldDecl fd = findDeclaredField(cls, f.name);

@@ -146,6 +146,15 @@ final class EngineKernel {
             @Override public ZObject newObject(String className, List<Object> args) {
                 return libraryVm.newObject(className, args);
             }
+            @Override public boolean hasStaticField(String className, String name) {
+                return libraryVm.hasStaticField(className, name);
+            }
+            @Override public Object getStaticField(String className, String name) {
+                return libraryVm.getStaticField(className, name);
+            }
+            @Override public Object putStaticField(String className, String name, Object value) {
+                return libraryVm.putStaticField(className, name, value);
+            }
         };
         bridgeRef.set(bridge);
         Interpreter next = new Interpreter(merged, output, nextHeap, effectiveCount,

@@ -20,4 +20,17 @@ public interface LibraryBridge {
 
     /** 构造库类对象。 */
     ZObject newObject(String className, List<Object> args);
+
+    /** 类库是否存在指定静态字段。 */
+    default boolean hasStaticField(String className, String name) { return false; }
+
+    /** 读取类库静态字段。 */
+    default Object getStaticField(String className, String name) {
+        throw new UnsupportedOperationException("类库不支持读取静态字段: " + className + "." + name);
+    }
+
+    /** 写入类库静态字段。 */
+    default Object putStaticField(String className, String name, Object value) {
+        throw new UnsupportedOperationException("类库不支持写入静态字段: " + className + "." + name);
+    }
 }

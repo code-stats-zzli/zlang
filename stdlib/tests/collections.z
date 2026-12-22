@@ -1,0 +1,69 @@
+import std.lang.*;
+import std.util.List;
+import std.util.Map;
+import std.util.Set;
+import std.util.ArrayList;
+import std.util.HashMap;
+import std.util.HashSet;
+
+extern boolean object.equals(Object a, Object b);
+
+public static void testBoxingAndUnboxing() {
+    Integer a = 7;
+    int b = a;
+    if (b != 7) throw new AssertionError("unbox");
+    Integer c = a + 1;
+    if (c.intValue() != 8) throw new AssertionError("box");
+    Object o = true;
+    if (object.equals(o, true) == false) throw new AssertionError("object");
+}
+
+public static void testEightWrappers() {
+    if (new Boolean(true).booleanValue() != true) throw new AssertionError("Boolean");
+    if (new Byte((byte) 3).byteValue() != 3) throw new AssertionError("Byte");
+    if (new Short((short) 4).shortValue() != 4) throw new AssertionError("Short");
+    if (new Character('a').charValue() != 'a') throw new AssertionError("Character");
+    if (new Integer(5).intValue() != 5) throw new AssertionError("Integer");
+    if (new Long(6L).longValue() != 6L) throw new AssertionError("Long");
+    if (new Float(1.5f).floatValue() != 1.5f) throw new AssertionError("Float");
+    if (new Double(2.5).doubleValue() != 2.5) throw new AssertionError("Double");
+    if (std.lang.Byte.MIN_VALUE != -128) throw new AssertionError("Byte.MIN_VALUE");
+    if (std.lang.Short.MIN_VALUE != -32768) throw new AssertionError("Short.MIN_VALUE");
+    if (std.lang.Character.MAX_VALUE != 65535) throw new AssertionError("Character.MAX_VALUE");
+}
+
+public static void testArrayList() {
+    List list = new ArrayList();
+    list.add(1);
+    list.add(2);
+    list.add(2);
+    if (list.size() != 3) throw new AssertionError("size");
+    if (list.contains(2) == false) throw new AssertionError("contains");
+    list.remove(0);
+    if (list.size() != 2) throw new AssertionError("remove");
+    if (list.get(0) != 2) throw new AssertionError("get");
+}
+
+public static void testHashMap() {
+    Map map = new HashMap();
+    map.put("a", 1);
+    map.put("b", 2);
+    map.put("a", 3);
+    if (map.size() != 2) throw new AssertionError("size");
+    if (map.containsKey("a") == false) throw new AssertionError("containsKey");
+    if (map.get("a") != 3) throw new AssertionError("get");
+    map.remove("a");
+    if (map.size() != 1) throw new AssertionError("remove");
+    if (map.get("a") != null) throw new AssertionError("missing");
+}
+
+public static void testHashSet() {
+    Set set = new HashSet();
+    set.add("x");
+    set.add("x");
+    set.add("y");
+    if (set.size() != 2) throw new AssertionError("size");
+    if (set.contains("x") == false) throw new AssertionError("contains");
+    set.remove("x");
+    if (set.contains("x")) throw new AssertionError("remove");
+}

@@ -166,6 +166,23 @@ public final class Vm {
         return invoke(method, args, null);
     }
 
+    /** 读取已加载类的静态字段（供源码解释器跨库访问）。 */
+    public boolean hasStaticField(String className, String name) {
+        return fieldType(className, name) != null;
+    }
+
+    public Object getStaticField(String className, String name) {
+        ensureInitialized(className);
+        return staticStore.get(className, name);
+    }
+
+    public Object putStaticField(String className, String name, Object value) {
+        ensureInitialized(className);
+        Object coerced = coerce(value, fieldType(className, name));
+        staticStore.put(className, name, coerced);
+        return coerced;
+    }
+
     public ZObject newObject(String className, List<Object> args) {
         if ("String".equals(className)) throw new IllegalStateException("String 是内置类，请使用字符串字面量创建");
         Bytecode.ClassCode cls = classCode(className);
@@ -600,9 +617,9 @@ public final class Vm {
         }
         if (type.isReference()) {
             if (Values.primitiveOfWrapper(type.className) != null) return true;
-            if (value instanceof ZArray) return type.className == null;
-            return value instanceof ZObject
-                    && (type.className == null || ((ZObject) value).isInstanceOf(type.className));
+            if (type.className == null) return true; // Object 接受任意值（基本类型自动装箱）
+            if (value instanceof ZArray) return false;
+            return value instanceof ZObject && ((ZObject) value).isInstanceOf(type.className);
         }
         if (value instanceof ZObject && Values.primitiveOfWrapper(((ZObject) value).className) != null) return true;
         return Values.convertSafe(value, type) != null;
