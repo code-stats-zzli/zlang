@@ -83,9 +83,18 @@ public final class Compiler {
         return null;
     }
 
-    /** 异常体系已由 stdlib/std/lang/*.z 提供，内核不再预编译内置异常字节码。 */
-    public static Map<String, Bytecode.ClassCode> builtinClassCodes() {
-        return java.util.Collections.emptyMap();
+    private static Map<String, Bytecode.ClassCode> builtinCodes;
+
+    /** 兼容引导：预编译内置异常签名，供未加载 stdlib 的裸程序运行，供虚拟机按需加载，不污染用户 .zbc 产物。 */
+    public static synchronized Map<String, Bytecode.ClassCode> builtinClassCodes() {
+        if (builtinCodes == null) {
+            Ast.Program builtins = new Ast.Program("", new ArrayList<String>(),
+                    Sema.builtinClasses(), new ArrayList<Ast.MethodDecl>(), new ArrayList<Ast.ExternDecl>());
+            Compiler compiler = new Compiler(builtins, NativeRegistry.standard(), null);
+            compiler.compileAll();
+            builtinCodes = java.util.Collections.unmodifiableMap(compiler.out.classes);
+        }
+        return builtinCodes;
     }
 
     public static Bytecode.ProgramCode compile(Ast.Program program) {

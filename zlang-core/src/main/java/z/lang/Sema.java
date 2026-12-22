@@ -189,8 +189,7 @@ public final class Sema {
     /** 解析短名 / 全限定名到类表中的键。当前包优先，其次显式 import，最后唯一短名。 */
     private String resolve(String raw) {
         if (raw == null || raw.isEmpty()) return null;
-        if (classes.containsKey(raw)) return raw;
-        if (raw.contains(".")) return null;
+        if (raw.contains(".")) return classes.containsKey(raw) ? raw : null;
         String pkg = program.packageName == null ? "" : program.packageName;
         if (!pkg.isEmpty() && classes.containsKey(pkg + "." + raw)) return pkg + "." + raw;
         if (program.imports != null) {
@@ -204,8 +203,12 @@ public final class Sema {
             }
         }
         List<String> hits = shortNames.get(raw);
-        if (hits != null && hits.size() == 1) return hits.get(0);
-        return null;
+        if (hits != null) {
+            // 名字冲突时优先标准库中的带包类，内核兼容引导类仅作裸程序兜底。
+            for (String hit : hits) if (hit.contains(".")) return hit;
+            if (hits.size() == 1) return hits.get(0);
+        }
+        return classes.containsKey(raw) ? raw : null;
     }
 
     private Ast.ClassDecl classOf(ZType type) {
@@ -264,9 +267,55 @@ public final class Sema {
                 false, new ArrayList<>(), new ArrayList<>());
     }
 
-    /** 异常体系已迁至 stdlib/std/lang/*.z，内核只保留内置 String 与编译期注解。 */
+    /** 兼容引导异常类（标准实现在 stdlib/std/lang/*.z）：Throwable → Exception → RuntimeException → 具体异常。 */
+    private static final String[][] BUILTIN_EXCEPTIONS = {
+            {"Throwable", null},
+            {"Exception", "Throwable"},
+            {"RuntimeException", "Exception"},
+            {"IllegalArgumentException", "RuntimeException"},
+            {"IndexOutOfBoundsException", "RuntimeException"},
+            {"NullPointerException", "RuntimeException"},
+            {"IllegalStateException", "RuntimeException"},
+            {"ArithmeticException", "RuntimeException"},
+            {"UnsupportedOperationException", "RuntimeException"},
+            {"Error", "Throwable"},
+            {"AssertionError", "Error"}
+    };
+
+    /** 供 Sema、解释器与编译器共享的内置异常类声明。 */
     public static List<Ast.ClassDecl> builtinClasses() {
-        return Collections.emptyList();
+        List<Ast.ClassDecl> out = new ArrayList<>();
+        for (String[] spec : BUILTIN_EXCEPTIONS) {
+            String name = spec[0];
+            Token at = new Token(TokenType.IDENT, name, null, 0, 0);
+            List<Ast.FieldDecl> fields = new ArrayList<>();
+            fields.add(new Ast.FieldDecl("message", ZType.STRING, null, false, false, false));
+            List<Ast.MethodDecl> methods = new ArrayList<>();
+            if ("Throwable".equals(name)) {
+                Token nameTok = new Token(TokenType.IDENT, "getMessage", null, 0, 0);
+                List<Ast.Stmt> body = new ArrayList<>();
+                body.add(new Ast.Return(new Token(TokenType.RETURN, "return", null, 0, 0),
+                        new Ast.FieldAccess(new Ast.This(at), "message", at)));
+                methods.add(new Ast.MethodDecl("getMessage", ZType.STRING,
+                        new ArrayList<Ast.Param>(), new Ast.Block(at, body), false, false, nameTok));
+            }
+            List<Ast.Param> params = new ArrayList<>();
+            params.add(new Ast.Param("message", ZType.STRING));
+            List<Ast.Stmt> ctorBody = new ArrayList<>();
+            if (spec[1] != null) {
+                List<Ast.Expr> superArgs = new ArrayList<>();
+                superArgs.add(new Ast.Var(new Token(TokenType.IDENT, "message", null, 0, 0), "message"));
+                ctorBody.add(new Ast.SuperCall(at, superArgs));
+            }
+            ctorBody.add(new Ast.ExprStmt(at, new Ast.Assign(
+                    new Ast.FieldAccess(new Ast.This(at), "message", at),
+                    new Token(TokenType.ASSIGN, "=", null, 0, 0),
+                    new Ast.Var(new Token(TokenType.IDENT, "message", null, 0, 0), "message"))));
+            Ast.ConstructorDecl ctor = new Ast.ConstructorDecl(params, new Ast.Block(at, ctorBody));
+            out.add(new Ast.ClassDecl(name, name, fields, methods, ctor,
+                    false, spec[1], new ArrayList<String>(), new ArrayList<String>()));
+        }
+        return out;
     }
 
     private static Ast.MethodDecl builtinMethod(String name, ZType returnType, Ast.Param... params) {
