@@ -137,6 +137,9 @@ final class EngineKernel {
             @Override public boolean hasClass(String fullName) {
                 return libs.resolve(fullName, loaded.packageName, loaded.imports) != null;
             }
+            @Override public String resolveClassName(String raw, String packageName, List<String> imports) {
+                return libs.resolve(raw, packageName, imports);
+            }
             @Override public Object callMethod(ZObject object, String name, List<Object> args) {
                 return libraryVm.callMethod(object, name, args);
             }

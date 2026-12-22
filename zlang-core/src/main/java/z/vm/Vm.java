@@ -96,17 +96,26 @@ public final class Vm {
         }
     }
 
-    /** 按唯一短名解析已加载类（兼容引导类与标准库同名时优先标准库）。 */
+    /** 按短名解析已加载类（源码类与标准库优先于内核兼容引导类）。 */
     public String resolveShortName(String raw) {
-        if (raw == null || raw.contains(".")) return null;
-        String hit = null;
+        if (raw == null || raw.isEmpty()) return null;
+        if (program.classes.containsKey(raw) || library.containsKey(raw)) return raw;
+        if (raw.contains(".")) return null;
+        String packaged = null;
         for (String name : allClasses().keySet()) {
-            if (name.endsWith("." + raw)) {
-                if (hit != null) return null;
-                hit = name;
+            if (!name.endsWith("." + raw)) continue;
+            if (packaged == null) {
+                packaged = name;
+            } else if (packaged.startsWith("std.")) {
+                continue;
+            } else if (name.startsWith("std.")) {
+                packaged = name;
+            } else {
+                return null;
             }
         }
-        return hit;
+        if (packaged != null) return packaged;
+        return z.compiler.Compiler.builtinClassCodes().containsKey(raw) ? raw : null;
     }
 
     private Map<String, Bytecode.ClassCode> allClasses() {
@@ -118,18 +127,8 @@ public final class Vm {
 
     /** 按全限定名或唯一短名查找源码类 / 类库类。 */
     private Bytecode.ClassCode classCode(String name) {
-        if (name == null) return null;
-        Bytecode.ClassCode exact = program.classes.get(name);
-        if (exact != null) return exact;
-        exact = library.get(name);
-        if (exact != null) return exact;
-        exact = z.compiler.Compiler.builtinClassCodes().get(name);
-        if (exact != null) return exact;
-        if (name.contains(".")) return null;
-        for (Bytecode.ClassCode cls : allClasses().values()) {
-            if (cls.name.equals(name) || cls.name.endsWith("." + name)) return cls;
-        }
-        return null;
+        String resolved = resolveShortName(name);
+        return resolved == null ? null : allClasses().get(resolved);
     }
 
     private Map<String, List<String>> directParents() {

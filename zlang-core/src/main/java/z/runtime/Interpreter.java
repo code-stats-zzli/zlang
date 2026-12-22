@@ -108,6 +108,9 @@ public final class Interpreter {
         this.staticStore = staticStore == null ? new StaticStore() : staticStore;
         if (heap != null) heap.addRootSource(rootSource);
         for (Ast.ClassDecl c : z.lang.Sema.builtinClasses()) {
+            // 已加载类库提供了同名类时不再注册内核兼容引导类，避免遮蔽 std.lang.* 标准异常。
+            if (bridge != null
+                    && bridge.resolveClassName(c.name, program.packageName, program.imports) != null) continue;
             classes.putIfAbsent(c.qualifiedName(), c);
         }
         for (Ast.ClassDecl c : program.classes) {

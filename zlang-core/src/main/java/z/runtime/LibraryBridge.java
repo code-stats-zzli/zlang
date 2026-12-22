@@ -12,6 +12,9 @@ public interface LibraryBridge {
     /** 是否为已编译类库中的类。 */
     boolean hasClass(String fullName);
 
+    /** 按当前包与 import 解析已加载类库的类名（用于兼容引导类与标准库同名时消歧）。 */
+    default String resolveClassName(String raw, String packageName, List<String> imports) { return null; }
+
     /** 调用库对象的实例方法。 */
     Object callMethod(ZObject object, String name, List<Object> args);
 
