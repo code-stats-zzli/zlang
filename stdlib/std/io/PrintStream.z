@@ -23,15 +23,16 @@ public class PrintStream extends OutputStream {
         this.out.write(data);
     }
 
-    public void print(String text) {
+    /** 写出文本（不含换行）；Z 的 print 是关键字，故此处命名为 writeString。 */
+    public void writeString(String text) {
         byte[] data = new byte[str.length(text)];
         for (int i = 0; i < data.length; i++) data[i] = (byte) str.charAt(text, i);
         this.out.write(data);
     }
 
     public void println(String text) {
-        print(text);
-        print("\n");
+        writeString(text);
+        writeString("\n");
     }
 
     public void println(int v) {

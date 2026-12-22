@@ -647,9 +647,11 @@ public final class Parser {
                 catches.add(new Ast.Catch(name, type, name.text, parseBlock()));
             }
             Ast.Block finallyBlock = match(TokenType.FINALLY) ? parseBlock() : null;
-            if (catches.isEmpty() && finallyBlock == null) throw error(t, "try 必须带 catch 或 finally");
-            Ast.Try core = new Ast.Try(t, body, catches, finallyBlock);
-            if (resources.isEmpty()) return core;
+            if (resources.isEmpty() && catches.isEmpty() && finallyBlock == null) {
+                throw error(t, "try 必须带 catch 或 finally");
+            }
+            if (resources.isEmpty()) return new Ast.Try(t, body, catches, finallyBlock);
+            Ast.Stmt core = catches.isEmpty() ? body : new Ast.Try(t, body, catches, null);
             List<Ast.Stmt> lowered = new ArrayList<>();
             lowered.addAll(resources);
             List<Ast.Stmt> closers = new ArrayList<>();
@@ -663,6 +665,7 @@ public final class Parser {
                 Ast.Expr call = new Ast.Call(new Ast.FieldAccess(var, "close", name), name, new ArrayList<>());
                 closers.add(new Ast.If(name, cond, new Ast.ExprStmt(name, call), null));
             }
+            if (finallyBlock != null) closers.addAll(finallyBlock.statements);
             lowered.add(new Ast.Try(t, new Ast.Block(t, Collections.singletonList(core)),
                     new ArrayList<>(), new Ast.Block(t, closers)));
             return new Ast.Block(t, lowered);

@@ -83,7 +83,7 @@ class StdlibLibraryTest {
             "5\n8\n5\n1\n2\n8\n10\n3.0\n1\n42\n1\n123\n456\na7\nAB\nx\n2.0\n-1\nq\nv\n\"a\":1\n1";
 
     /** 直接编译 stdlib/ 下全部 Z 源码，不依赖 build/ 目录是否预先生成。 */
-    private static ZbcLibrary buildStdlib() throws IOException {
+    static ZbcLibrary buildStdlib() throws IOException {
         Map<String, Bytecode.ClassCode> classes = new LinkedHashMap<>();
         NativeRegistry natives = NativeRegistry.standard();
         try (Stream<Path> paths = Files.walk(Paths.get("stdlib"))) {
@@ -93,7 +93,7 @@ class StdlibLibraryTest {
                     .sorted().collect(Collectors.toList());
             Map<String, Ast.ClassDecl> signatures = new LinkedHashMap<>();
             // 类间存在前向引用（如 HashSet -> HashMap），先收集签名再完整编译。
-            for (int pass = 0; pass < 4; pass++) {
+            for (int pass = 0; pass < 6; pass++) {
                 for (Path source : sources) {
                     try {
                         String text = new String(Files.readAllBytes(source), StandardCharsets.UTF_8);
@@ -106,7 +106,7 @@ class StdlibLibraryTest {
                         classes.put(cls.name, cls);
                         signatures.put(cls.name, Zbc3.signature(cls));
                     } catch (IllegalArgumentException e) {
-                        if (pass == 1) throw e;
+                        if (pass == 5) throw e;
                     }
                 }
             }
@@ -117,10 +117,15 @@ class StdlibLibraryTest {
     @Test
     void stdlibContainsAllClassesWithSignatures() throws IOException {
         ZbcLibrary library = buildStdlib();
-        assertEquals(57, library.size());
+        assertEquals(75, library.size());
         List<String> expected = Arrays.asList(
                 "std.concurrent.AtomicInt", "std.concurrent.Mutex", "std.concurrent.Thread",
-                "std.io.Console", "std.json.Json",
+                "std.io.AutoCloseable", "std.io.BufferedReader", "std.io.BufferedWriter",
+                "std.io.ByteArrayInputStream", "std.io.ByteArrayOutputStream", "std.io.Console",
+                "std.io.File", "std.io.FileInputStream", "std.io.FileOutputStream",
+                "std.io.FileReader", "std.io.FileWriter", "std.io.Files", "std.io.InputStream",
+                "std.io.OutputStream", "std.io.Path", "std.io.PrintStream", "std.io.Reader",
+                "std.io.Stdio", "std.io.Writer", "std.json.Json",
                 "std.lang.ArithmeticException", "std.lang.AssertionError", "std.lang.Boolean",
                 "std.lang.Byte", "std.lang.Character", "std.lang.ClassCastException",
                 "std.lang.CloneNotSupportedException", "std.lang.Double", "std.lang.Error",
