@@ -82,8 +82,11 @@ public final class NativeRegistry {
         return ((Number) args.get(index)).doubleValue();
     }
 
+    /** 单参数注册；传 ZType.VOID 表示无参原生函数。 */
     public void register(String namespace, String name, ZType paramType, ZType returnType, NativeFn fn) {
-        register(namespace, name, Collections.singletonList(paramType), returnType, fn);
+        List<ZType> params = paramType == null || paramType.isVoid()
+                ? Collections.emptyList() : Collections.singletonList(paramType);
+        register(namespace, name, params, returnType, fn);
     }
 
     public void register(String namespace, String name, List<ZType> paramTypes, ZType returnType, NativeFn fn) {

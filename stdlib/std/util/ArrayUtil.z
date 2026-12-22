@@ -1,0 +1,64 @@
+package std.util;
+
+/** int[] 数组工具：全部由 Z 源码实现，依赖原生数组与下标语法。 */
+public class ArrayUtil {
+    public static void fill(int[] a, int v) {
+        for (int i = 0; i < a.length; i++) {
+            a[i] = v;
+        }
+    }
+
+    public static void reverse(int[] a) {
+        int i = 0;
+        int j = a.length - 1;
+        while (i < j) {
+            int t = a[i];
+            a[i] = a[j];
+            a[j] = t;
+            i = i + 1;
+            j = j - 1;
+        }
+    }
+
+    public static int sum(int[] a) {
+        int s = 0;
+        for (int i = 0; i < a.length; i++) {
+            s = s + a[i];
+        }
+        return s;
+    }
+
+    public static int min(int[] a) {
+        if (a.length == 0) return 0;
+        int m = a[0];
+        for (int i = 1; i < a.length; i++) {
+            if (a[i] < m) m = a[i];
+        }
+        return m;
+    }
+
+    public static int max(int[] a) {
+        if (a.length == 0) return 0;
+        int m = a[0];
+        for (int i = 1; i < a.length; i++) {
+            if (a[i] > m) m = a[i];
+        }
+        return m;
+    }
+
+    public static int indexOf(int[] a, int v) {
+        for (int i = 0; i < a.length; i++) {
+            if (a[i] == v) return i;
+        }
+        return -1;
+    }
+
+    public static int[] copyOf(int[] a, int newLength) {
+        int[] result = new int[newLength];
+        int n = a.length < newLength ? a.length : newLength;
+        for (int i = 0; i < n; i++) {
+            result[i] = a[i];
+        }
+        return result;
+    }
+}

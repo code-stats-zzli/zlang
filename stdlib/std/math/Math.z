@@ -1,0 +1,51 @@
+package std.math;
+
+extern int math.abs(int x);
+extern int math.min(int a, int b);
+extern int math.max(int a, int b);
+extern double math.sqrt(double x);
+extern double math.pow(double a, double b);
+extern double math.sin(double x);
+extern double math.cos(double x);
+extern double math.random();
+
+/** 数学工具：仅暴露内核白名单内的原生函数与纯 Z 实现。 */
+public class Math {
+    public static int abs(int x) {
+        return math.abs(x);
+    }
+
+    public static int min(int a, int b) {
+        return math.min(a, b);
+    }
+
+    public static int max(int a, int b) {
+        return math.max(a, b);
+    }
+
+    public static int clamp(int v, int lo, int hi) {
+        if (v < lo) return lo;
+        if (v > hi) return hi;
+        return v;
+    }
+
+    public static double sqrt(double x) {
+        return math.sqrt(x);
+    }
+
+    public static double pow(double a, double b) {
+        return math.pow(a, b);
+    }
+
+    public static double sin(double x) {
+        return math.sin(x);
+    }
+
+    public static double cos(double x) {
+        return math.cos(x);
+    }
+
+    public static double random() {
+        return math.random();
+    }
+}

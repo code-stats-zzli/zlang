@@ -269,7 +269,7 @@ AI 生成 Z2 代码时必须遵守：
 2. 基本类型用八种：`byte short int long float double char boolean`；文本用标准库 `String`（`"..."`，占 oid、按内容驻留、`==` 比较内容）。
 3. `void` 只用于不返回值的方法。
 4. 引用类型必须是已存在的类名；`null` 只能用于引用。
-5. 不要假设有 `Array`、异常、继承或泛型；`String` 已实现为标准库类，但不支持 `new String(...)`。
+5. 支持 `T[]` 数组、接口、异常与类级泛型（类型擦除），不支持类继承与静态字段；`String` 已实现为内置类，但不支持 `new String(...)`；标准库在 `stdlib/`。
 6. 整数字面量要匹配类型：`long` 用 `L`，`float` 用 `f`，`double` 用 `d` 或默认小数。
 7. 窄化转换必须显式强转。
 8. 优先写小而纯的方法，便于类型检查与测试。
@@ -440,7 +440,13 @@ Diagnostic(code, severity, position, message)
 
 **命令行**：`z.compiler.ZbcMain <源文件或目录> --out-dir <目录> [--lib <已编译目录>]` 独立编译 `.zbc`；
 `z.compiler.Main` 与 `z.vm.Main` 支持 `--lib <目录>` 挂载类库；`ZEngine.loadLibrary(Path)` 可在源码直跑模式挂载 `.zbc`。
-示例见 `examples/zbc/build.sh`，双模式与符号表测试见 `z.test.StdlibFeatureTest`、`z.test.ZbcLibraryTest`。
+**标准目录**：标准类库源码与构建工具统一放在仓库根 `stdlib/`，按 package 分目录（`stdlib/std/<pkg>/<Class>.z`），
+每个源文件恰好一个顶层类，可带顶层 `extern` 声明；禁止把标准库源码放进 `examples/`。
+`bash stdlib/build.sh [输出目录]` 逐文件编译为 ZBC3 `.zbc`（默认 `build/stdlib/lib/<pkg>/<Class>.zbc`）。
+当前已落地 6 个标准类：`std.math.Math`、`std.util.ArrayUtil`、`std.util.Counter`、
+`std.util.IntList`、`std.time.Time`、`std.io.Console`；`String` 仍由 `Sema.builtinStringClass()` 内置。
+示例见 `examples/zbc/build.sh`（调用 `stdlib/build.sh`），双模式与符号表测试见
+`z.test.StdlibFeatureTest`、`z.test.ZbcLibraryTest`、`z.test.StdlibLibraryTest`。
 
 ---
 

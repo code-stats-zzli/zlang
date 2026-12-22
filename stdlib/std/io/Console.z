@@ -1,0 +1,15 @@
+package std.io;
+
+extern void io.print(String text);
+extern String str.valueOf(int value);
+
+/** 控制台输出工具：通过原生白名单写标准输出（方法名避开 print 关键字）。 */
+public class Console {
+    public static void write(String text) {
+        io.print(text);
+    }
+
+    public static void writeInt(int value) {
+        io.print(str.valueOf(value));
+    }
+}

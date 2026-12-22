@@ -1,0 +1,68 @@
+package std.util;
+
+/** 基于 int[] 的动态整型列表；越界读取返回 -1，避免依赖尚未内置的异常类型。 */
+public class IntList {
+    private int[] data;
+    private int count;
+
+    public IntList() {
+        this.data = new int[4];
+        this.count = 0;
+    }
+
+    public int size() {
+        return this.count;
+    }
+
+    public void add(int value) {
+        if (this.count == this.data.length) this.grow();
+        this.data[this.count] = value;
+        this.count = this.count + 1;
+    }
+
+    private void grow() {
+        int[] next = new int[this.data.length * 2];
+        for (int i = 0; i < this.count; i++) {
+            next[i] = this.data[i];
+        }
+        this.data = next;
+    }
+
+    public int get(int index) {
+        if (index < 0 || index >= this.count) return -1;
+        return this.data[index];
+    }
+
+    public void set(int index, int value) {
+        if (index < 0 || index >= this.count) return;
+        this.data[index] = value;
+    }
+
+    public int indexOf(int value) {
+        for (int i = 0; i < this.count; i++) {
+            if (this.data[i] == value) return i;
+        }
+        return -1;
+    }
+
+    public boolean remove(int index) {
+        if (index < 0 || index >= this.count) return false;
+        for (int i = index; i < this.count - 1; i++) {
+            this.data[i] = this.data[i + 1];
+        }
+        this.count = this.count - 1;
+        return true;
+    }
+
+    public void clear() {
+        this.count = 0;
+    }
+
+    public int[] toArray() {
+        int[] result = new int[this.count];
+        for (int i = 0; i < this.count; i++) {
+            result[i] = this.data[i];
+        }
+        return result;
+    }
+}

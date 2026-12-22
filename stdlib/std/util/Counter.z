@@ -1,5 +1,6 @@
 package std.util;
 
+/** 计数器：标准库的基础有状态对象示例。 */
 class Counter {
     private int value;
 

@@ -1,0 +1,156 @@
+package z.test;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import z.compiler.Bytecode;
+import z.compiler.Compiler;
+import z.compiler.Zbc3;
+import z.compiler.ZbcLibrary;
+import z.db.data.store.ObjectStore;
+import z.engine.ZEngine;
+import z.lang.Parser;
+import z.lang.Sema;
+import z.lang.ast.Ast;
+import z.runtime.NativeRegistry;
+import z.runtime.ObjectTable;
+import z.vm.Vm;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** stdlib/ 标准类库：ZBC3 编译、无源码符号表、双模式一致与统一 OID 测试。 */
+class StdlibLibraryTest {
+
+    private static final String APP_SOURCE = "import std.util.Counter;\n"
+            + "import std.util.ArrayUtil;\n"
+            + "import std.util.IntList;\n"
+            + "import std.math.Math;\n"
+            + "import std.time.Time;\n"
+            + "import std.io.Console;\n"
+            + "public static void main() {\n"
+            + "    Counter c = Counter.of(4);\n"
+            + "    c.inc();\n"
+            + "    print(c.get());\n"
+            + "    int[] xs = new int[3];\n"
+            + "    xs[0] = 2; xs[1] = 5; xs[2] = 1;\n"
+            + "    print(ArrayUtil.sum(xs));\n"
+            + "    print(ArrayUtil.max(xs));\n"
+            + "    ArrayUtil.reverse(xs);\n"
+            + "    print(xs[0]);\n"
+            + "    IntList list = new IntList();\n"
+            + "    list.add(7); list.add(8);\n"
+            + "    print(list.size());\n"
+            + "    print(list.get(1));\n"
+            + "    print(Math.clamp(99, 0, 10));\n"
+            + "    print(Math.sqrt(9.0));\n"
+            + "    if (Time.now() > 0L) print(1);\n"
+            + "    Console.writeInt(42);\n"
+            + "    print(count(std.util.Counter));\n"
+            + "}\n";
+
+    private static final String EXPECTED = "5\n8\n5\n1\n2\n8\n10\n3.0\n1\n42\n1";
+
+    /** 直接编译 stdlib/ 下全部 Z 源码，不依赖 build/ 目录是否预先生成。 */
+    private static ZbcLibrary buildStdlib() throws IOException {
+        Map<String, Bytecode.ClassCode> classes = new LinkedHashMap<>();
+        NativeRegistry natives = NativeRegistry.standard();
+        try (Stream<Path> paths = Files.walk(Paths.get("stdlib"))) {
+            List<Path> sources = paths.filter(Files::isRegularFile)
+                    .filter(p -> p.getFileName().toString().endsWith(".z"))
+                    .sorted().collect(Collectors.toList());
+            for (Path source : sources) {
+                String text = new String(Files.readAllBytes(source), StandardCharsets.UTF_8);
+                byte[] bytes = Compiler.compileClassSource(text, Collections.emptyList(), natives);
+                Bytecode.ClassCode cls = Zbc3.readClass(bytes);
+                classes.put(cls.name, cls);
+            }
+        }
+        return ZbcLibrary.of(classes);
+    }
+
+    @Test
+    void stdlibContainsSixClassesWithSignatures() throws IOException {
+        ZbcLibrary library = buildStdlib();
+        assertEquals(6, library.size());
+        List<String> expected = Arrays.asList("std.io.Console", "std.math.Math",
+                "std.util.ArrayUtil", "std.util.Counter", "std.util.IntList", "std.time.Time");
+        for (String name : expected) {
+            assertTrue(library.contains(name), "缺少标准类: " + name);
+            assertEquals(name, Zbc3.signature(library.classes().get(name)).qualifiedName());
+        }
+    }
+
+    @Test
+    void stdlibParityAcrossInterpretedAndCompiled(@TempDir Path temp) throws IOException {
+        ZbcLibrary library = buildStdlib();
+        Path libDir = temp.resolve("lib");
+        for (Map.Entry<String, Bytecode.ClassCode> entry : library.classes().entrySet()) {
+            Path target = libDir.resolve(entry.getKey().replace('.', '/') + ".zbc");
+            Files.createDirectories(target.getParent());
+            Files.write(target, Zbc3.writeClass(entry.getValue()));
+        }
+
+        List<String> interpreted = new ArrayList<>();
+        ObjectTable interpretedTable = new ObjectStore();
+        ZEngine engine = ZEngine.withStore(interpreted::add, () -> interpretedTable);
+        engine.loadLibrary(libDir);
+        engine.loadSource(APP_SOURCE);
+        engine.runMain();
+        assertEquals(EXPECTED, String.join("\n", interpreted), "源码直跑输出不符");
+
+        List<String> compiled = new ArrayList<>();
+        ObjectTable table = new ObjectStore();
+        NativeRegistry natives = NativeRegistry.standard();
+        Ast.Program program = Parser.parse(APP_SOURCE);
+        Sema.check(program, library.signatures(), natives);
+        Bytecode.ProgramCode code = Compiler.compile(program, natives, library.signatures());
+        new Vm(code, compiled::add, null, () -> table, natives, library.classes()).runMain(new ArrayList<>());
+        assertEquals(EXPECTED, String.join("\n", compiled), "编译执行输出不符");
+
+        int counters = 0;
+        for (z.runtime.ZObject obj : table.all()) {
+            if ("std.util.Counter".equals(obj.className)) {
+                assertTrue(obj.oid > 0);
+                counters++;
+            }
+        }
+        assertEquals(1, counters);
+    }
+
+    @Test
+    void stdlibSignatureRejectsUnknownMethod() throws IOException {
+        ZbcLibrary library = buildStdlib();
+        String bad = "import std.util.ArrayUtil;\n"
+                + "public static void main() { int[] a = new int[1]; ArrayUtil.noSuchMethod(a); }\n";
+        Ast.Program program = Parser.parse(bad);
+        assertThrows(IllegalArgumentException.class,
+                () -> Sema.check(program, library.signatures(), NativeRegistry.standard()));
+    }
+
+    @Test
+    void zeroArgExternAndPrintNamespaceAreAccepted() {
+        String source = "extern double math.random();\n"
+                + "extern void io.print(String text);\n"
+                + "public static void main() { io.print(\"ok\"); }\n";
+        List<String> out = new ArrayList<>();
+        ZEngine engine = ZEngine.withOutput(out::add);
+        engine.loadSource(source);
+        engine.runMain();
+        assertEquals("ok", String.join("\n", out));
+    }
+}

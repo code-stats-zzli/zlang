@@ -1,4 +1,9 @@
 import std.util.Counter;
+import std.util.ArrayUtil;
+import std.util.IntList;
+import std.math.Math;
+import std.time.Time;
+import std.io.Console;
 
 public static void main() {
     Counter a = new Counter(3);
@@ -8,4 +13,36 @@ public static void main() {
     print(b.get());
     print(Counter.label());
     print(count(std.util.Counter));
+
+    int[] xs = new int[4];
+    xs[0] = 3;
+    xs[1] = 1;
+    xs[2] = 4;
+    xs[3] = 1;
+    print(ArrayUtil.sum(xs));
+    print(ArrayUtil.max(xs));
+    print(ArrayUtil.indexOf(xs, 4));
+    ArrayUtil.reverse(xs);
+    print(xs[0]);
+    print(ArrayUtil.min(xs));
+
+    IntList list = new IntList();
+    list.add(10);
+    list.add(20);
+    list.add(30);
+    print(list.size());
+    print(list.get(1));
+    print(list.remove(1));
+    print(list.get(1));
+
+    print(Math.abs(-7));
+    print(Math.clamp(99, 0, 10));
+    print(Math.sqrt(16.0));
+    print(Math.pow(2.0, 3.0));
+    print(Math.sin(0.0));
+
+    long t = Time.now();
+    if (t > 0L) print(1);
+    Console.write("console");
+    Console.writeInt(42);
 }

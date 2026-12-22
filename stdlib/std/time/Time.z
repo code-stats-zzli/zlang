@@ -1,0 +1,15 @@
+package std.time;
+
+extern long time.now();
+extern long time.millis();
+
+/** 时间工具：暴露内核白名单内的时钟原生函数。 */
+public class Time {
+    public static long now() {
+        return time.now();
+    }
+
+    public static long millis() {
+        return time.millis();
+    }
+}

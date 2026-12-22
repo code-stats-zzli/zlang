@@ -62,12 +62,18 @@ public final class Parser {
         return new Ast.Program(packageName, imports, classes, functions, externs);
     }
 
+    /** 成员名：允许关键字 print 作为原生函数名（如 io.print）。 */
+    private Token expectMemberName() {
+        if (is(TokenType.IDENT) || is(TokenType.PRINT)) return advance();
+        return expect(TokenType.IDENT);
+    }
+
     /** 解析 a.b.C 形式的分段名称。 */
     private String parseQualifiedName() {
-        StringBuilder sb = new StringBuilder(expect(TokenType.IDENT).text);
-        while (is(TokenType.DOT) && peek(1).type == TokenType.IDENT) {
+        StringBuilder sb = new StringBuilder(expectMemberName().text);
+        while (is(TokenType.DOT) && (peek(1).type == TokenType.IDENT || peek(1).type == TokenType.PRINT)) {
             advance();
-            sb.append('.').append(advance().text);
+            sb.append('.').append(expectMemberName().text);
         }
         return sb.toString();
     }
@@ -471,7 +477,7 @@ public final class Parser {
         Ast.Expr expr = parsePrimary();
         while (true) {
             if (match(TokenType.DOT)) {
-                Token name = expect(TokenType.IDENT);
+                Token name = expectMemberName();
                 expr = new Ast.FieldAccess(expr, name.text, name);
             } else if (is(TokenType.LPAREN)) {
                 Token open = advance();

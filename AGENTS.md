@@ -21,6 +21,7 @@ Z2 = Java 风格静态类型语言内核（八大数据类型 + 编译执行 + �
 pom.xml          父聚合：Spring Boot 2.7.18 依赖管理，modules = zlang-core, zlang-web
 zlang-core/      语言内核 + 统一数据引擎；jar = zlang-core/target/z.jar（java -jar 入口 z.Launcher）
 zlang-web/       Spring Boot REST API + static/index.html|app.js|style.css 演示界面
+stdlib/          标准类库源码（std/**/*.z）与构建工具 build.sh；产物在 build/stdlib/lib
 examples/ tests/ demos/  测试资源留在仓库根，core 的 surefire workingDirectory 指向根
 ```
 
