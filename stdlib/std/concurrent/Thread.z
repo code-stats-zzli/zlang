@@ -1,0 +1,49 @@
+package std.concurrent;
+
+extern long concurrent.threadStart(String target);
+extern void concurrent.threadJoin(long id);
+extern boolean concurrent.threadAlive(long id);
+extern int concurrent.threadActiveCount();
+extern void concurrent.sleep(long millis);
+extern void concurrent.yield();
+
+/** Z 线程句柄：target 是无参顶层函数名或 ClassName.staticMethod 全限定名。 */
+public class Thread {
+    private long id;
+    private String target;
+
+    public Thread(String target) {
+        this.id = -1L;
+        this.target = target;
+    }
+
+    public void start() {
+        if (this.id >= 0L) return;
+        this.id = concurrent.threadStart(this.target);
+    }
+
+    public void join() {
+        if (this.id >= 0L) concurrent.threadJoin(this.id);
+    }
+
+    public boolean isAlive() {
+        if (this.id < 0L) return false;
+        return concurrent.threadAlive(this.id);
+    }
+
+    public long id() {
+        return this.id;
+    }
+
+    public static void sleep(long millis) {
+        concurrent.sleep(millis);
+    }
+
+    public static void yield() {
+        concurrent.yield();
+    }
+
+    public static int activeCount() {
+        return concurrent.threadActiveCount();
+    }
+}

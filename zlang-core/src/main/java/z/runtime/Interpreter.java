@@ -202,21 +202,24 @@ public final class Interpreter {
     /** 首次访问类时初始化静态字段与 static {} 块；重入直接返回。 */
     private void ensureInitialized(String name) {
         Ast.ClassDecl cls = classDecl(name);
-        if (cls == null || !staticStore.markIfNeeded(cls.qualifiedName())) return;
-        if (cls.superClass != null) {
-            String parent = resolveClassName(cls.superClass);
-            if (parent != null) ensureInitialized(parent);
-        }
-        for (Ast.FieldDecl f : cls.fields) {
-            if (f.isStatic) {
-                staticStore.define(cls.qualifiedName(), f.name,
-                        Generics.erase(f.type, cls.typeParams).zeroValue());
+        if (cls == null) return;
+        synchronized (staticStore.initLock(cls.qualifiedName())) {
+            if (!staticStore.markIfNeeded(cls.qualifiedName())) return;
+            if (cls.superClass != null) {
+                String parent = resolveClassName(cls.superClass);
+                if (parent != null) ensureInitialized(parent);
             }
-        }
-        for (Ast.MethodDecl m : cls.methods) {
-            if ("<clinit>".equals(m.name)) {
-                call(m, null, cls.qualifiedName(), Collections.emptyList());
-                return;
+            for (Ast.FieldDecl f : cls.fields) {
+                if (f.isStatic) {
+                    staticStore.define(cls.qualifiedName(), f.name,
+                            Generics.erase(f.type, cls.typeParams).zeroValue());
+                }
+            }
+            for (Ast.MethodDecl m : cls.methods) {
+                if ("<clinit>".equals(m.name)) {
+                    call(m, null, cls.qualifiedName(), Collections.emptyList());
+                    return;
+                }
             }
         }
     }

@@ -83,13 +83,16 @@ public final class Vm {
     /** 首次访问类时初始化静态字段与 static {} 块；重入时直接返回。 */
     private void ensureInitialized(String name) {
         Bytecode.ClassCode cls = classCode(name);
-        if (cls == null || !staticStore.markIfNeeded(cls.name)) return;
-        if (cls.superClass != null) ensureInitialized(cls.superClass);
-        for (Bytecode.FieldCode f : cls.staticFields) {
-            staticStore.define(cls.name, f.name, f.type.zeroValue());
-        }
-        if (cls.staticInitializer != null) {
-            invoke(cls.staticInitializer, Collections.emptyList(), null);
+        if (cls == null) return;
+        synchronized (staticStore.initLock(cls.name)) {
+            if (!staticStore.markIfNeeded(cls.name)) return;
+            if (cls.superClass != null) ensureInitialized(cls.superClass);
+            for (Bytecode.FieldCode f : cls.staticFields) {
+                staticStore.define(cls.name, f.name, f.type.zeroValue());
+            }
+            if (cls.staticInitializer != null) {
+                invoke(cls.staticInitializer, Collections.emptyList(), null);
+            }
         }
     }
 

@@ -1,14 +1,17 @@
 {
   "name": "z.stdlib",
-  "version": "2.0.0",
-  "description": "Z2 标准类库：math / lang / util / text / time / io / json",
+  "version": "2.1.0",
+  "description": "Z2 标准类库：math / lang / util / text / time / io / json / concurrent",
   "minZbcVersion": 3,
   "natives": [
     "math.abs", "math.min", "math.max", "math.sqrt", "math.pow", "math.sin", "math.cos", "math.random",
     "math.floor", "math.ceil", "math.round", "math.log", "math.exp", "math.tan", "math.absd", "math.sign", "math.seed",
     "time.now", "time.millis", "time.nanos", "io.print",
     "str.valueOf", "str.fromDouble", "str.length", "str.charAt", "str.substring",
-    "str.indexOf", "str.contains", "str.trim", "str.toUpper", "str.toLower", "str.replace"
+    "str.indexOf", "str.contains", "str.trim", "str.toUpper", "str.toLower", "str.replace",
+    "concurrent.mutexLock", "concurrent.mutexUnlock", "concurrent.mutexTryLock",
+    "concurrent.threadStart", "concurrent.threadJoin", "concurrent.threadAlive",
+    "concurrent.threadActiveCount", "concurrent.sleep", "concurrent.yield"
   ],
   "deps": []
 }

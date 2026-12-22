@@ -1,0 +1,50 @@
+package std.concurrent;
+
+/** 线程安全整型计数器：以自身对象监视器保证读-改-写原子性。 */
+public class AtomicInt {
+    private int value;
+
+    public AtomicInt(int initial) {
+        this.value = initial;
+    }
+
+    public int addAndGet(int delta) {
+        int result = 0;
+        synchronized (this) {
+            this.value = this.value + delta;
+            result = this.value;
+        }
+        return result;
+    }
+
+    public int getAndAdd(int delta) {
+        int result = 0;
+        synchronized (this) {
+            result = this.value;
+            this.value = this.value + delta;
+        }
+        return result;
+    }
+
+    public int incrementAndGet() {
+        return addAndGet(1);
+    }
+
+    public int get() {
+        int result = 0;
+        synchronized (this) {
+            result = this.value;
+        }
+        return result;
+    }
+
+    public void set(int next) {
+        synchronized (this) {
+            this.value = next;
+        }
+    }
+
+    public static AtomicInt of(int initial) {
+        return new AtomicInt(initial);
+    }
+}

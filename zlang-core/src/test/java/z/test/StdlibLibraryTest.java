@@ -104,8 +104,9 @@ class StdlibLibraryTest {
     @Test
     void stdlibContainsAllClassesWithSignatures() throws IOException {
         ZbcLibrary library = buildStdlib();
-        assertEquals(15, library.size());
+        assertEquals(18, library.size());
         List<String> expected = Arrays.asList(
+                "std.concurrent.AtomicInt", "std.concurrent.Mutex", "std.concurrent.Thread",
                 "std.io.Console", "std.json.Json", "std.lang.Double", "std.lang.Integer",
                 "std.lang.StringBuilder", "std.math.Math", "std.math.MathExt",
                 "std.text.Strings", "std.time.Clock", "std.time.Time",

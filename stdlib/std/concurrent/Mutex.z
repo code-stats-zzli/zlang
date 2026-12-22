@@ -1,0 +1,24 @@
+package std.concurrent;
+
+extern void concurrent.mutexLock(Object handle);
+extern void concurrent.mutexUnlock(Object handle);
+extern boolean concurrent.mutexTryLock(Object handle);
+
+/** 可重入互斥锁：以自身对象监视器为底层锁，支持 lock/tryLock/unlock。 */
+public class Mutex {
+    public void lock() {
+        concurrent.mutexLock(this);
+    }
+
+    public boolean tryLock() {
+        return concurrent.mutexTryLock(this);
+    }
+
+    public void unlock() {
+        concurrent.mutexUnlock(this);
+    }
+
+    public static Mutex of() {
+        return new Mutex();
+    }
+}
