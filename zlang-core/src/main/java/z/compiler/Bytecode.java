@@ -24,7 +24,7 @@ public final class Bytecode {
         CALL, CALL_VIRTUAL, NEW, CONVERT,
         PRINT, POP, DUP, DUP2, SWAP, NOP, RETURN, HALT,
         INSTANCES, LDC_STRING, NEW_ARRAY, ARRAY_LOAD, ARRAY_STORE, ARRAY_LENGTH, ARRAY_INC,
-        EXTERN, THROW, ENTER_TRY, LEAVE_TRY
+        EXTERN, THROW, RETHROW
     }
 
     /** 方法表键：方法名 + 参数类型列表（重载按签名区分，不含返回类型）。 */

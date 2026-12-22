@@ -36,7 +36,12 @@ public final class Values {
         }
         if (target.kind == ZType.Kind.REF) {
             if (value == null) return null;
-            if (value instanceof ZObject) return value;
+            if (value instanceof ZObject) {
+                if (target.className != null && !((ZObject) value).isInstanceOf(target.className)) {
+                    throw new IllegalArgumentException("引用类型不匹配: 期望 " + target.className + "，实际 " + ((ZObject) value).className);
+                }
+                return value;
+            }
             if (target.className == null && value instanceof ZArray) return value;
             throw new IllegalArgumentException("不是引用");
         }
@@ -106,7 +111,7 @@ public final class Values {
                 throw new IllegalArgumentException("引用类型不匹配: 期望 " + target.className + "，实际数组");
             }
             if (!(value instanceof ZObject)) throw new IllegalArgumentException("引用类型赋值失败: " + value);
-            if (target.className != null && !target.className.equals(((ZObject) value).className)) {
+            if (target.className != null && !((ZObject) value).isInstanceOf(target.className)) {
                 throw new IllegalArgumentException("引用类型不匹配: 期望 " + target.className + "，实际 " + ((ZObject) value).className);
             }
             return value;

@@ -19,6 +19,7 @@ import java.util.function.ToIntFunction;
 public final class Interpreter {
     private final Ast.Program program;
     private final Map<String, Ast.ClassDecl> classes = new HashMap<>();
+    private final Map<String, List<String>> directParents = new HashMap<>();
     private final Map<String, Ast.MethodDecl> functions = new HashMap<>();
     private final Consumer<String> out;
     private final ObjectHeap heap;
@@ -82,7 +83,10 @@ public final class Interpreter {
         this.storeSupplier = storeSupplier;
         this.natives = natives;
         if (heap != null) heap.setRootSource(rootSource);
-        for (Ast.ClassDecl c : program.classes) classes.put(c.qualifiedName(), c);
+        for (Ast.ClassDecl c : program.classes) {
+            classes.put(c.qualifiedName(), c);
+            directParents.put(c.qualifiedName(), c.interfaces);
+        }
         for (Ast.MethodDecl f : program.functions) functions.put(f.name, f);
     }
 
@@ -131,10 +135,12 @@ public final class Interpreter {
         Env env = new Env(null);
         env.define("$this", self);
         env.define("$class", self == null ? null : self.className);
+        Ast.ClassDecl ownerCls = classDecl((String) env.get("$class"));
+        List<String> typeParams = ownerCls == null ? Collections.emptyList() : ownerCls.typeParams;
         for (int i = 0; i < method.params.size(); i++) {
             Ast.Param p = method.params.get(i);
             Object value = i < args.size() ? args.get(i) : p.type.zeroValue();
-            env.define(p.name, Values.convert(value, p.type));
+            env.define(p.name, Values.convert(value, Generics.erase(p.type, typeParams)));
         }
         activeEnvs.push(env);
         try {
@@ -158,7 +164,7 @@ public final class Interpreter {
         if (object instanceof ZString) return StringMethods.invoke(table(), (ZString) object, name, args);
         Ast.ClassDecl cls = classDecl(object.className);
         if (cls == null) throw new IllegalStateException("未定义类: " + object.className);
-        Ast.MethodDecl m = selectMethod(cls.methods, name, args, false);
+        Ast.MethodDecl m = selectMethod(cls, name, args, false);
         if (m == null) throw new IllegalStateException(cls.name + " 没有匹配的方法 " + name);
         return call(m, object, args);
     }
@@ -168,12 +174,14 @@ public final class Interpreter {
         Ast.ClassDecl cls = classDecl(className);
         if (cls == null) throw new IllegalStateException("未定义类: " + className);
         String full = cls.qualifiedName();
+        List<String> parents = TypeHierarchy.collect(directParents, full);
         ZObject object;
         if (heap != null) {
-            object = heap.alloc(full);
+            object = heap.alloc(full, parents);
         } else {
             ObjectTable t = table();
-            object = t == null ? new ZObject(0, full) : new ZObject(t.allocateOid(), full);
+            object = t == null ? new ZObject(0, full, parents)
+                    : new ZObject(t.allocateOid(), full, parents);
             if (t != null) t.put(object);
         }
         Env env = new Env(null);
@@ -182,18 +190,20 @@ public final class Interpreter {
         activeEnvs.push(env);
         try {
         for (Ast.FieldDecl field : cls.fields) {
+            ZType fieldType = Generics.erase(field.type, cls.typeParams);
             Object value = field.initializer == null
-                    ? field.type.zeroValue()
-                    : Values.convert(eval(field.initializer, env), field.type);
+                    ? fieldType.zeroValue()
+                    : Values.convert(eval(field.initializer, env), fieldType);
             object.fields.put(field.name, value);
         }
         if (cls.constructor != null) {
             Ast.ConstructorDecl ctor = cls.constructor;
             try {
                 for (int i = 0; i < ctor.params.size(); i++) {
-                    env.define(ctor.params.get(i).name,
-                            Values.convert(i < args.size() ? args.get(i) : ctor.params.get(i).type.zeroValue(),
-                                    ctor.params.get(i).type));
+                    Ast.Param p = ctor.params.get(i);
+                    ZType target = Generics.erase(p.type, cls.typeParams);
+                    env.define(p.name,
+                            Values.convert(i < args.size() ? args.get(i) : target.zeroValue(), target));
                 }
                 exec(ctor.body, env);
             } catch (ReturnSignal ignored) {
@@ -271,6 +281,39 @@ public final class Interpreter {
                 }
             } while (truthy(eval(s.condition, env)));
             return;
+        }
+        if (stmt instanceof Ast.Try) {
+            Ast.Try s = (Ast.Try) stmt;
+            Object thrown = null;
+            boolean pending = false;
+            try {
+                exec(s.body, new Env(env));
+            } catch (ZThrowSignal sig) {
+                thrown = sig.payload;
+                pending = true;
+            }
+            if (pending) {
+                for (Ast.Catch c : s.catches) {
+                    Ast.ClassDecl catchCls = c.type.className == null ? null : classDecl(c.type.className);
+                    String target = catchCls == null ? c.type.className : catchCls.qualifiedName();
+                    if (thrown instanceof ZObject && ((ZObject) thrown).isInstanceOf(target)) {
+                        Env catchEnv = new Env(env);
+                        catchEnv.define(c.name, thrown);
+                        try {
+                            exec(c.body, catchEnv);
+                        } finally {
+                            if (s.finallyBlock != null) exec(s.finallyBlock, new Env(env));
+                        }
+                        return;
+                    }
+                }
+            }
+            if (s.finallyBlock != null) exec(s.finallyBlock, new Env(env));
+            if (pending) throw new ZThrowSignal(thrown);
+            return;
+        }
+        if (stmt instanceof Ast.Throw) {
+            throw new ZThrowSignal(eval(((Ast.Throw) stmt).value, env));
         }
         if (stmt instanceof Ast.Break) throw new BreakSignal();
         if (stmt instanceof Ast.Continue) throw new ContinueSignal();
@@ -419,14 +462,14 @@ public final class Interpreter {
             if (self != null) {
                 Ast.ClassDecl cls = classDecl(((ZObject) self).className);
                 if (cls != null) {
-                    Ast.MethodDecl m = selectMethod(cls.methods, name, args, false);
+                    Ast.MethodDecl m = selectMethod(cls, name, args, false);
                     if (m != null) return call(m, (ZObject) self, args);
                 }
             }
             String className = (String) env.get("$class");
             Ast.ClassDecl current = className == null ? null : classDecl(className);
             if (current != null) {
-                Ast.MethodDecl m = selectMethod(current.methods, name, args, true);
+                Ast.MethodDecl m = selectMethod(current, name, args, true);
                 if (m != null) return call(m, null, args);
             }
             throw new IllegalStateException("未定义函数或方法: " + name);
@@ -440,7 +483,7 @@ public final class Interpreter {
             }
             Ast.ClassDecl cls = classDecl(object.className);
             if (cls == null) throw new IllegalStateException("未定义类: " + object.className);
-            Ast.MethodDecl m = selectMethod(cls.methods, f.name, args, false);
+            Ast.MethodDecl m = selectMethod(cls, f.name, args, false);
             if (m == null) throw new IllegalStateException(cls.name + " 没有匹配的方法 " + f.name);
             return call(m, object, args);
         }
@@ -448,12 +491,20 @@ public final class Interpreter {
         throw new IllegalStateException("不支持的调用目标: " + call.callee);
     }
 
-    /** 按方法名 + 实参运行时类型选择重载。 */
-    private static Ast.MethodDecl selectMethod(List<Ast.MethodDecl> methods, String name,
-                                               List<Object> args, boolean requireStatic) {
+    /** 按方法名 + 实参运行时类型选择重载；接口接收者按实际对象分派到实现类。 */
+    private Ast.MethodDecl selectMethod(Ast.ClassDecl cls, String name,
+                                        List<Object> args, boolean requireStatic) {
+        List<Ast.MethodDecl> candidates = new ArrayList<>(cls.methods);
+        if (cls.isInterface) {
+            for (Ast.ClassDecl other : classes.values()) {
+                if (!other.isInterface && other.isInstanceOfInterface(cls.qualifiedName())) {
+                    candidates.addAll(other.methods);
+                }
+            }
+        }
         Ast.MethodDecl best = null;
         int bestRank = Integer.MAX_VALUE;
-        for (Ast.MethodDecl m : methods) {
+        for (Ast.MethodDecl m : candidates) {
             if (!m.name.equals(name)) continue;
             if (requireStatic && !m.isStatic) continue;
             if (m.params.size() != args.size()) continue;
@@ -478,7 +529,7 @@ public final class Interpreter {
         if (type.isReference()) {
             if (value instanceof ZArray) return type.className == null;
             return value instanceof ZObject
-                    && (type.className == null || type.className.equals(((ZObject) value).className));
+                    && (type.className == null || ((ZObject) value).isInstanceOf(type.className));
         }
         return Values.convertSafe(value, type) != null;
     }

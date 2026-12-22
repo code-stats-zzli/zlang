@@ -70,6 +70,15 @@ public final class Ast {
             this.typeParams = typeParams;
         }
         public String qualifiedName() { return qualifiedName; }
+
+        public boolean isInstanceOfInterface(String interfaceName) {
+            if (interfaceName == null) return false;
+            if (qualifiedName.equals(interfaceName) || name.equals(interfaceName)) return true;
+            for (String p : interfaces) {
+                if (p.equals(interfaceName) || p.endsWith("." + interfaceName)) return true;
+            }
+            return false;
+        }
     }
 
     public static final class FieldDecl {
@@ -285,7 +294,14 @@ public final class Ast {
         public final String className;
         public final Token token;
         public final List<Expr> args;
-        public New(Token token, String className, List<Expr> args) { super(token); this.className = className; this.token = token; this.args = args; }
+        public final List<ZType> typeArgs;
+        public New(Token token, String className, List<Expr> args) {
+            this(token, className, args, new ArrayList<ZType>());
+        }
+        public New(Token token, String className, List<Expr> args, List<ZType> typeArgs) {
+            super(token); this.className = className; this.token = token; this.args = args;
+            this.typeArgs = typeArgs == null ? new ArrayList<ZType>() : typeArgs;
+        }
     }
 
     public static final class Cast extends Expr {

@@ -26,7 +26,11 @@ public final class Parser {
         }
         while (match(TokenType.IMPORT)) {
             String name = parseQualifiedName();
-            if (match(TokenType.STAR)) name += ".*";
+            if (is(TokenType.DOT) && peek(1).type == TokenType.STAR) {
+                advance();
+                advance();
+                name += ".*";
+            }
             expect(TokenType.SEMI);
             imports.add(name);
         }
@@ -237,7 +241,8 @@ public final class Parser {
             throwsTypes.add(parseQualifiedName());
             while (match(TokenType.COMMA)) throwsTypes.add(parseQualifiedName());
         }
-        Ast.Block body = parseBlock();
+        Ast.Block body = is(TokenType.SEMI) ? null : parseBlock();
+        if (body == null) advance();
         return new Ast.MethodDecl(name.text, returnType, params, body,
                 (modifiers & MOD_STATIC) != 0, (modifiers & MOD_PRIVATE) != 0, name,
                 false, null, throwsTypes);
@@ -334,7 +339,7 @@ public final class Parser {
                 init = null;
             } else if (is(TokenType.VAR)) {
                 init = parseV1VarDecl();
-            } else if (isTypeStart(peek()) && peek(1).type == TokenType.IDENT) {
+            } else if (isVarDeclAhead()) {
                 init = parseVarDecl();
             } else {
                 init = new Ast.ExprStmt(peek(), parseExpression());
@@ -368,7 +373,7 @@ public final class Parser {
             expect(TokenType.SEMI);
             return new Ast.Return(t, value);
         }
-        if (isTypeStart(peek()) && peek(1).type == TokenType.IDENT) {
+        if (isVarDeclAhead()) {
             return parseVarDecl();
         }
         Ast.Expr expr = parseExpression();
@@ -506,6 +511,15 @@ public final class Parser {
             Token first = peek();
             if (isPrimitiveType(first.type) || first.type == TokenType.IDENT) {
                 ZType elementType = parseType();
+                if (elementType.isArray() && is(TokenType.LBRACE)) {
+                    expect(TokenType.LBRACE);
+                    List<Ast.Expr> elements = new ArrayList<>();
+                    if (!is(TokenType.RBRACE)) {
+                        do { elements.add(parseExpression()); } while (match(TokenType.COMMA));
+                    }
+                    expect(TokenType.RBRACE);
+                    return new Ast.ArrayInit(t, elementType.elementType, elements);
+                }
                 if (is(TokenType.LBRACKET)) {
                     expect(TokenType.LBRACKET);
                     if (is(TokenType.RBRACKET)) {
@@ -533,7 +547,7 @@ public final class Parser {
                 String rawName = className;
                 int gen = rawName.indexOf('<');
                 if (gen >= 0) rawName = rawName.substring(0, gen);
-                return new Ast.New(t, rawName, args);
+                return new Ast.New(t, rawName, args, elementType.typeArgs);
             }
             String className = parseQualifiedName();
             expect(TokenType.LPAREN);
@@ -602,6 +616,38 @@ public final class Parser {
 
     private boolean isTypeStart(Token t) {
         return isPrimitiveType(t.type) || t.type == TokenType.IDENT;
+    }
+
+    /** 从当前位置向前试探是否为 type name = ... 形式的变量声明（含全限定名、泛型、数组）。 */
+    private boolean isVarDeclAhead() {
+        int i = pos;
+        if (i >= tokens.size()) return false;
+        if (isPrimitiveType(tokens.get(i).type)) {
+            i++;
+        } else if (tokens.get(i).type == TokenType.IDENT) {
+            i++;
+            while (i + 1 < tokens.size() && tokens.get(i).type == TokenType.DOT
+                    && tokens.get(i + 1).type == TokenType.IDENT) i += 2;
+            if (i < tokens.size() && tokens.get(i).type == TokenType.LT) {
+                int depth = 0;
+                while (i < tokens.size()) {
+                    TokenType type = tokens.get(i).type;
+                    if (type == TokenType.LT) depth++;
+                    if (type == TokenType.GT) {
+                        depth--;
+                        i++;
+                        if (depth == 0) break;
+                        continue;
+                    }
+                    i++;
+                }
+            }
+        } else {
+            return false;
+        }
+        while (i + 1 < tokens.size() && tokens.get(i).type == TokenType.LBRACKET
+                && tokens.get(i + 1).type == TokenType.RBRACKET) i += 2;
+        return i < tokens.size() && tokens.get(i).type == TokenType.IDENT;
     }
 
     private static boolean isPrimitiveType(TokenType t) {

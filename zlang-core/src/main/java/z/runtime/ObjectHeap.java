@@ -44,11 +44,16 @@ public final class ObjectHeap {
 
     /** 分配对象；必要时触发 GC。分配出的对象立即进入统一对象表。 */
     public ZObject alloc(String className) {
+        return alloc(className, Collections.emptyList());
+    }
+
+    /** 分配对象并写入其接口/父类型列表。 */
+    public ZObject alloc(String className, List<String> interfaces) {
         maybeCollect();
         ObjectTable t = table();
         ZObject obj = t == null
-                ? new ZObject(fallbackOid++, className)
-                : new ZObject(t.allocateOid(), className);
+                ? new ZObject(fallbackOid++, className, interfaces)
+                : new ZObject(t.allocateOid(), className, interfaces);
         if (freeList.isEmpty()) {
             objects.add(obj);
         } else {

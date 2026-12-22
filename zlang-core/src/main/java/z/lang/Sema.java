@@ -1,7 +1,9 @@
 package z.lang;
 
 import z.lang.ast.Ast;
+import z.runtime.Generics;
 import z.runtime.NativeRegistry;
+import z.runtime.TypeHierarchy;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -14,6 +16,7 @@ import java.util.Set;
 public final class Sema {
     private final Ast.Program program;
     private final Map<String, Ast.ClassDecl> classes = new HashMap<>();
+    private final Map<String, List<String>> parentMap = new HashMap<>();
     private final Map<String, List<String>> shortNames = new HashMap<>();
     private final Map<String, Ast.MethodDecl> functions = new HashMap<>();
     private final NativeRegistry natives;
@@ -37,6 +40,7 @@ public final class Sema {
     private void registerClass(Ast.ClassDecl c) {
         String full = c.qualifiedName();
         if (classes.put(full, c) != null) throw typeError(null, "类重复定义: " + full);
+        parentMap.put(full, c.interfaces);
         String shortName = full.contains(".") ? full.substring(full.lastIndexOf('.') + 1) : full;
         shortNames.computeIfAbsent(shortName, k -> new ArrayList<>()).add(full);
     }
@@ -149,7 +153,7 @@ public final class Sema {
             if (!fields.add(f.name)) throw typeError(null, c.name + " 字段重复: " + f.name);
             if (f.initializer != null) {
                 ZType actual = typeOf(f.initializer, new TypeEnv(null), c, false);
-                requireAssignable(f.type, actual, null, "字段 " + f.name);
+                requireAssignable(Generics.erase(f.type, c.typeParams), actual, null, "字段 " + f.name);
             }
         }
         Set<String> methods = new HashSet<>();
@@ -172,19 +176,20 @@ public final class Sema {
         if (c.constructor != null) {
             TypeEnv env = new TypeEnv(null);
             env.define("this", ZType.ref(c.qualifiedName()));
-            for (Ast.Param p : c.constructor.params) env.define(p.name, p.type);
+            for (Ast.Param p : c.constructor.params) env.define(p.name, Generics.erase(p.type, c.typeParams));
             exec(c.constructor.body, env, c, false, ZType.VOID);
         }
     }
 
     private void checkMethod(Ast.MethodDecl m, Ast.ClassDecl owner, boolean isStatic) {
         TypeEnv env = new TypeEnv(null);
+        List<String> typeParams = owner == null ? Collections.emptyList() : owner.typeParams;
         if (!isStatic && owner != null) env.define("this", ZType.ref(owner.qualifiedName()));
-        for (Ast.Param p : m.params) env.define(p.name, p.type);
+        for (Ast.Param p : m.params) env.define(p.name, Generics.erase(p.type, typeParams));
         for (String thrown : m.throwsTypes) {
             if (resolve(thrown) == null) throw typeError(m.token, "throws 类型未定义: " + thrown);
         }
-        if (m.body != null) exec(m.body, env, owner, isStatic, m.returnType);
+        if (m.body != null) exec(m.body, env, owner, isStatic, Generics.erase(m.returnType, typeParams));
     }
 
     private void exec(Ast.Stmt stmt, TypeEnv env, Ast.ClassDecl owner, boolean isStatic, ZType returnType) {
@@ -379,8 +384,17 @@ public final class Sema {
             if (cls == null) throw typeError(n.token, "未知类: " + n.className);
             if (cls.isInterface) throw typeError(n.token, "不能实例化接口: " + cls.name);
             if (cls.constructor == null && !n.args.isEmpty()) throw typeError(n.token, cls.name + " 没有构造器");
-            if (cls.constructor != null) checkArgs(n.token, cls.constructor.params, n.args, env, owner, isStatic);
-            return ZType.ref(cls.qualifiedName());
+            if (!n.typeArgs.isEmpty()) {
+                if (cls.typeParams.isEmpty() || n.typeArgs.size() != cls.typeParams.size()) {
+                    throw typeError(n.token, cls.name + " 泛型实参数量不匹配: 期望 "
+                            + cls.typeParams.size() + "，实际 " + n.typeArgs.size());
+                }
+            }
+            if (cls.constructor != null) {
+                checkArgs(n.token, cls.constructor.params, n.args, env, owner, isStatic, cls.typeParams);
+            }
+            return n.typeArgs.isEmpty() ? ZType.ref(cls.qualifiedName())
+                    : ZType.generic(cls.qualifiedName(), n.typeArgs);
         }
         if (expr instanceof Ast.Cast) {
             Ast.Cast c = (Ast.Cast) expr;
@@ -404,18 +418,19 @@ public final class Sema {
     }
 
     private static ZType substitute(ZType type, Ast.ClassDecl cls, ZType receiver) {
-        if (cls.typeParams.isEmpty() || receiver.typeArgs.isEmpty()) return type.erase();
+        if (cls.typeParams.isEmpty()) return type.erase();
         if (type.isArray()) return ZType.array(substitute(type.elementType, cls, receiver));
         if (type.className != null && cls.typeParams.contains(type.className)) {
             int i = cls.typeParams.indexOf(type.className);
-            if (i < receiver.typeArgs.size()) return receiver.typeArgs.get(i);
+            if (!receiver.typeArgs.isEmpty() && i < receiver.typeArgs.size()) return receiver.typeArgs.get(i);
+            return ZType.OBJECT;
         }
         if (!type.typeArgs.isEmpty()) {
             List<ZType> args = new ArrayList<>();
             for (ZType a : type.typeArgs) args.add(substitute(a, cls, receiver));
             return ZType.generic(type.className, args);
         }
-        return type;
+        return Generics.erase(type, cls.typeParams);
     }
 
     private Ast.FieldDecl findField(Ast.ClassDecl cls, String name) {
@@ -477,7 +492,7 @@ public final class Sema {
                 return fn.returnType;
             }
             if (owner != null) {
-                Ast.MethodDecl m = findMethod(owner.methods, name, argTypes, isStatic, call.token);
+                Ast.MethodDecl m = findMethod(owner.methods, name, argTypes, isStatic, call.token, owner.typeParams);
                 return m.returnType;
             }
             throw typeError(call.token, "未定义函数或方法: " + name);
@@ -487,8 +502,8 @@ public final class Sema {
             ZType objectType = typeOf(f.object, env, owner, isStatic);
             Ast.ClassDecl cls = classOf(objectType);
             if (cls == null) throw typeError(f.token, "未知类型: " + objectType);
-            Ast.MethodDecl m = findMethod(cls.methods, f.name, argTypes, false, f.token);
-            if (m.isPrivate && (owner == null || !owner.qualifiedName().equals(cls.qualifiedName()))) {
+            Ast.MethodDecl m = findMethod(cls.methods, f.name, argTypes, false, f.token, cls.typeParams);
+            if (m.isPrivate && owner != null && !owner.qualifiedName().equals(cls.qualifiedName())) {
                 throw typeError(f.token, "不能访问私有方法 " + cls.name + "." + f.name);
             }
             return substitute(m.returnType, cls, objectType);
@@ -508,8 +523,9 @@ public final class Sema {
     }
 
     /** 按方法名与实参类型选择重载；参数不匹配时给出明确诊断。 */
-    private static Ast.MethodDecl findMethod(List<Ast.MethodDecl> methods, String name,
-                                             List<ZType> argTypes, boolean requireStatic, Token token) {
+    private Ast.MethodDecl findMethod(List<Ast.MethodDecl> methods, String name,
+                                      List<ZType> argTypes, boolean requireStatic, Token token,
+                                      List<String> typeParams) {
         List<Ast.MethodDecl> candidates = new ArrayList<>();
         for (Ast.MethodDecl m : methods) {
             if (!m.name.equals(name)) continue;
@@ -517,7 +533,7 @@ public final class Sema {
             if (m.params.size() != argTypes.size()) continue;
             boolean match = true;
             for (int i = 0; i < argTypes.size(); i++) {
-                if (!isAssignable(m.params.get(i).type.erase(), argTypes.get(i).erase(), null)) {
+                if (!isAssignable(Generics.erase(m.params.get(i).type, typeParams).erase(), argTypes.get(i).erase(), null)) {
                     match = false;
                     break;
                 }
@@ -550,11 +566,12 @@ public final class Sema {
     }
 
     private void checkArgs(Token token, List<Ast.Param> params, List<Ast.Expr> args,
-                           TypeEnv env, Ast.ClassDecl owner, boolean isStatic) {
+                           TypeEnv env, Ast.ClassDecl owner, boolean isStatic, List<String> typeParams) {
         if (params.size() != args.size()) throw typeError(token, "参数数量不匹配");
         for (int i = 0; i < params.size(); i++) {
             ZType actual = typeOf(args.get(i), env, owner, isStatic);
-            requireAssignable(params.get(i).type, actual, token, "参数 " + params.get(i).name);
+            requireAssignable(Generics.erase(params.get(i).type, typeParams), actual,
+                    token, "参数 " + params.get(i).name);
         }
     }
 
@@ -579,10 +596,21 @@ public final class Sema {
         return a.equals(b);
     }
 
-    private static boolean isAssignable(ZType target, ZType source, Ast.Expr expr) {
+    /** 目标类型是否为源类型的同类型、接口或父类。 */
+    private boolean isSubtype(String targetRaw, String sourceRaw) {
+        String target = resolve(targetRaw);
+        String source = resolve(sourceRaw);
+        if (target == null || source == null) return false;
+        if (target.equals(source)) return true;
+        return TypeHierarchy.collect(parentMap, source).contains(target);
+    }
+
+    private boolean isAssignable(ZType target, ZType source, Ast.Expr expr) {
         if (target.equals(source)) return true;
         if (target.isNumeric() && source.isNumeric() && target.rank() >= source.rank()) return true;
         if (target.isReference() && source.kind == ZType.Kind.REF && target.className == null) return true;
+        if (target.kind == ZType.Kind.REF && source.kind == ZType.Kind.REF
+                && isSubtype(target.className, source.className)) return true;
         if (expr instanceof Ast.Literal && source.equals(ZType.INT)) {
             int v = (Integer) ((Ast.Literal) expr).value;
             if (target.equals(ZType.BYTE)) return v >= Byte.MIN_VALUE && v <= Byte.MAX_VALUE;
@@ -592,10 +620,12 @@ public final class Sema {
         return false;
     }
 
-    private static void requireAssignable(ZType target, ZType source, Token token, String context) {
+    private void requireAssignable(ZType target, ZType source, Token token, String context) {
         if (target.equals(source)) return;
         if (target.isNumeric() && source.isNumeric() && target.rank() >= source.rank()) return;
         if (target.isReference() && source.kind == ZType.Kind.REF && target.className == null) return;
+        if (target.kind == ZType.Kind.REF && source.kind == ZType.Kind.REF
+                && isSubtype(target.className, source.className)) return;
         if (target.isNumeric() && source.kind == ZType.Kind.REF && target.className == null && source.className == null) return;
         throw typeError(token, context + " 类型不匹配: 期望 " + target + "，实际 " + source);
     }

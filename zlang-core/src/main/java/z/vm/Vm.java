@@ -4,14 +4,18 @@ import z.compiler.Bytecode;
 import z.lang.TokenType;
 import z.lang.ZType;
 import z.runtime.NativeRegistry;
+import z.runtime.Generics;
 import z.runtime.ObjectTable;
 import z.runtime.StringMethods;
+import z.runtime.TypeHierarchy;
 import z.runtime.Values;
 import z.runtime.ZArray;
 import z.runtime.ZObject;
 import z.runtime.ZString;
+import z.runtime.ZThrowSignal;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -53,6 +57,14 @@ public final class Vm {
         this.natives = natives;
     }
 
+    private Map<String, List<String>> directParents() {
+        Map<String, List<String>> out = new HashMap<>();
+        for (Bytecode.ClassCode cls : program.classes.values()) {
+            out.put(cls.name, cls.interfaces);
+        }
+        return out;
+    }
+
     private ObjectTable table() {
         return storeSupplier == null ? null : storeSupplier.get();
     }
@@ -81,9 +93,19 @@ public final class Vm {
     public ZObject newObject(String className, List<Object> args) {
         if ("String".equals(className)) throw new IllegalStateException("String 是内置类，请使用字符串字面量创建");
         Bytecode.ClassCode cls = program.classes.get(className);
+        if (cls == null && className != null && !className.contains(".")) {
+            for (Bytecode.ClassCode candidate : program.classes.values()) {
+                if (candidate.name.equals(className) || candidate.name.endsWith("." + className)) {
+                    cls = candidate;
+                    break;
+                }
+            }
+        }
         if (cls == null) throw new IllegalStateException("未定义类: " + className);
         ObjectTable t = table();
-        ZObject object = t == null ? new ZObject(0, className) : new ZObject(t.allocateOid(), className);
+        List<String> parents = TypeHierarchy.collect(directParents(), className);
+        ZObject object = t == null ? new ZObject(0, className, parents)
+                : new ZObject(t.allocateOid(), className, parents);
         if (t != null) t.put(object);
         for (Bytecode.FieldCode field : cls.fields) object.fields.put(field.name, field.type.zeroValue());
         if (cls.constructor != null) invoke(cls.constructor, args, object);
@@ -95,9 +117,12 @@ public final class Vm {
         Frame frame = new Frame(method, self);
         frame.locals.put("$this", self);
         frame.locals.put("$class", method.owner);
+        Bytecode.ClassCode ownerCls = program.classes.get(method.owner);
+        List<String> typeParams = ownerCls == null ? Collections.emptyList() : ownerCls.typeParams;
         for (int i = 0; i < method.params.size(); i++) {
-            Object value = i < args.size() ? args.get(i) : method.paramTypes.get(i).zeroValue();
-            frame.locals.put(method.params.get(i), Values.convert(value, method.paramTypes.get(i)));
+            ZType target = Generics.erase(method.paramTypes.get(i), typeParams);
+            Object value = i < args.size() ? args.get(i) : target.zeroValue();
+            frame.locals.put(method.params.get(i), Values.convert(value, target));
         }
         return execute(method, frame);
     }
@@ -105,7 +130,9 @@ public final class Vm {
     private Object execute(Bytecode.MethodCode method, Frame frame) {
         List<Bytecode.Instr> code = method.code;
         int pc = 0;
+        ZThrowSignal pending = null;
         while (pc < code.size()) {
+          try {
             Bytecode.Instr ins = code.get(pc++);
             switch (ins.op) {
                 case NOP:
@@ -281,6 +308,10 @@ public final class Vm {
                     frame.stack.add(value);
                     break;
                 }
+                case THROW:
+                    throw new ZThrowSignal(pop(frame));
+                case RETHROW:
+                    throw pending == null ? new ZThrowSignal(null) : pending;
                 case RETURN:
                     return frame.stack.isEmpty() ? null : pop(frame);
                 case HALT:
@@ -288,16 +319,44 @@ public final class Vm {
                 default:
                     throw new IllegalStateException("未知指令: " + ins.op);
             }
+          } catch (ZThrowSignal sig) {
+            pending = sig;
+            Bytecode.ExceptionEntry handler = findHandler(method, pc - 1, sig.payload);
+            if (handler == null) throw sig;
+            frame.stack.add(sig.payload);
+            pc = handler.target;
+          }
         }
         return null;
     }
 
-    /** 按方法名 + 实参运行时类型选择重载；返回 null 表示无匹配。 */
-    private static Bytecode.MethodCode findMethod(Bytecode.ClassCode cls, String name,
-                                                  List<Object> args, boolean requireStatic) {
+    /** 按异常抛出位置与类型查找 catch；无匹配时返回 finally 处理器。 */
+    private static Bytecode.ExceptionEntry findHandler(Bytecode.MethodCode method, int pc, Object payload) {
+        Bytecode.ExceptionEntry fallback = null;
+        for (Bytecode.ExceptionEntry entry : method.handlers) {
+            if (pc < entry.from || pc >= entry.to) continue;
+            if (entry.catchType == null) {
+                fallback = entry;
+                continue;
+            }
+            if (payload instanceof ZObject && ((ZObject) payload).isInstanceOf(entry.catchType)) return entry;
+        }
+        return fallback;
+    }
+
+    /** 按方法名 + 实参运行时类型选择重载；接口接收者按实现类分派。 */
+    private Bytecode.MethodCode findMethod(Bytecode.ClassCode cls, String name,
+                                           List<Object> args, boolean requireStatic) {
+        List<Bytecode.MethodCode> candidates = new ArrayList<>(cls.methods.values());
+        if (cls.isInterface) {
+            for (Bytecode.ClassCode other : program.classes.values()) {
+                if (other.isInterface || !other.interfaces.contains(cls.name)) continue;
+                candidates.addAll(other.methods.values());
+            }
+        }
         Bytecode.MethodCode best = null;
         int bestRank = Integer.MAX_VALUE;
-        for (Bytecode.MethodCode m : cls.methods.values()) {
+        for (Bytecode.MethodCode m : candidates) {
             if (!m.name.equals(name)) continue;
             if (requireStatic && !m.isStatic) continue;
             if (m.paramTypes.size() != args.size()) continue;
@@ -322,7 +381,7 @@ public final class Vm {
         if (type.isReference()) {
             if (value instanceof ZArray) return type.className == null;
             return value instanceof ZObject
-                    && (type.className == null || type.className.equals(((ZObject) value).className));
+                    && (type.className == null || ((ZObject) value).isInstanceOf(type.className));
         }
         return Values.convertSafe(value, type) != null;
     }

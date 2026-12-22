@@ -87,6 +87,7 @@ public final class Compiler {
         }
         e.emit(Bytecode.Instr.of(Bytecode.Op.RETURN));
         mc.code.addAll(e.finish());
+        mc.handlers.addAll(e.handlers());
         return mc;
     }
 
@@ -107,6 +108,7 @@ public final class Compiler {
         if (m.returnType.isVoid()) e.emit(Bytecode.Instr.of(Bytecode.Op.RETURN));
         else e.emit(Bytecode.Instr.of(Bytecode.Op.PUSH_CONST, m.returnType.zeroValue()), Bytecode.Instr.of(Bytecode.Op.RETURN));
         mc.code.addAll(e.finish());
+        mc.handlers.addAll(e.handlers());
         return mc;
     }
 
@@ -125,6 +127,7 @@ public final class Compiler {
         if (f.returnType.isVoid()) e.emit(Bytecode.Instr.of(Bytecode.Op.RETURN));
         else e.emit(Bytecode.Instr.of(Bytecode.Op.PUSH_CONST, f.returnType.zeroValue()), Bytecode.Instr.of(Bytecode.Op.RETURN));
         mc.code.addAll(e.finish());
+        mc.handlers.addAll(e.handlers());
         return mc;
     }
 
@@ -132,6 +135,7 @@ public final class Compiler {
         private final List<Bytecode.Instr> code = new ArrayList<>();
         private final Set<String> locals = new HashSet<>();
         private final Deque<Bytecode.Label[]> loops = new ArrayDeque<>();
+        private final List<PendingHandler> pendingHandlers = new ArrayList<>();
 
         List<Bytecode.Instr> finish() {
             for (Bytecode.Instr ins : code) {
@@ -141,6 +145,19 @@ public final class Compiler {
                 }
             }
             return code;
+        }
+
+        List<Bytecode.ExceptionEntry> handlers() {
+            List<Bytecode.ExceptionEntry> out = new ArrayList<>();
+            for (PendingHandler p : pendingHandlers) {
+                Bytecode.ExceptionEntry entry = new Bytecode.ExceptionEntry();
+                entry.from = p.from.target;
+                entry.to = p.to.target;
+                entry.target = p.target.target;
+                entry.catchType = p.catchType;
+                out.add(entry);
+            }
+            return out;
         }
 
         void emit(Bytecode.Instr... ins) {
@@ -273,7 +290,8 @@ public final class Compiler {
                     emit(Bytecode.Instr.of(Bytecode.Op.DUP),
                             Bytecode.Instr.of(Bytecode.Op.PUSH_CONST, i));
                     expr(init.elements.get(i));
-                    emit(Bytecode.Instr.of(Bytecode.Op.ARRAY_STORE));
+                    emit(Bytecode.Instr.of(Bytecode.Op.ARRAY_STORE),
+                            Bytecode.Instr.of(Bytecode.Op.POP));
                 }
                 return;
             }
@@ -495,6 +513,38 @@ public final class Compiler {
                 mark(end);
                 return;
             }
+            if (stmt instanceof Ast.Try) {
+                Ast.Try s = (Ast.Try) stmt;
+                Bytecode.Label tryStart = label();
+                Bytecode.Label tryEnd = label();
+                Bytecode.Label afterTry = label();
+                Bytecode.Label unhandled = label();
+                mark(tryStart);
+                exec(s.body);
+                emit(Bytecode.Instr.of(Bytecode.Op.JMP, afterTry));
+                mark(tryEnd);
+                for (Ast.Catch c : s.catches) {
+                    Bytecode.Label handler = label();
+                    pendingHandlers.add(new PendingHandler(tryStart, tryEnd, handler, c.type.className));
+                    mark(handler);
+                    locals.add(c.name);
+                    emit(Bytecode.Instr.of(Bytecode.Op.STORE, c.name));
+                    exec(c.body);
+                    emit(Bytecode.Instr.of(Bytecode.Op.JMP, afterTry));
+                }
+                pendingHandlers.add(new PendingHandler(tryStart, tryEnd, unhandled, null));
+                mark(unhandled);
+                if (s.finallyBlock != null) exec(s.finallyBlock);
+                emit(Bytecode.Instr.of(Bytecode.Op.RETHROW));
+                mark(afterTry);
+                if (s.finallyBlock != null) exec(s.finallyBlock);
+                return;
+            }
+            if (stmt instanceof Ast.Throw) {
+                expr(((Ast.Throw) stmt).value);
+                emit(Bytecode.Instr.of(Bytecode.Op.THROW));
+                return;
+            }
             if (stmt instanceof Ast.Break) {
                 if (loops.isEmpty()) throw new IllegalStateException("break 不在循环中");
                 Bytecode.Label[] loop = loops.peek();
@@ -515,6 +565,20 @@ public final class Compiler {
                 return;
             }
             throw new IllegalStateException("不支持的语句: " + stmt);
+        }
+    }
+
+    private static final class PendingHandler {
+        final Bytecode.Label from;
+        final Bytecode.Label to;
+        final Bytecode.Label target;
+        final String catchType;
+
+        PendingHandler(Bytecode.Label from, Bytecode.Label to, Bytecode.Label target, String catchType) {
+            this.from = from;
+            this.to = to;
+            this.target = target;
+            this.catchType = catchType;
         }
     }
 
