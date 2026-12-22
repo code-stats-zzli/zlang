@@ -1,0 +1,52 @@
+package std.time;
+
+extern String str.valueOfLong(long v);
+
+/** 时间长度值对象，以毫秒为精度。 */
+public class Duration {
+    private long millis;
+
+    public Duration(long millis) {
+        this.millis = millis;
+    }
+
+    public static Duration ofMillis(long millis) {
+        return new Duration(millis);
+    }
+
+    public static Duration ofSeconds(long seconds) {
+        return new Duration(seconds * 1000L);
+    }
+
+    public static Duration ofMinutes(long minutes) {
+        return new Duration(minutes * 60000L);
+    }
+
+    public static Duration ofHours(long hours) {
+        return new Duration(hours * 3600000L);
+    }
+
+    public long toMillis() {
+        return this.millis;
+    }
+
+    public long toSeconds() {
+        return this.millis / 1000L;
+    }
+
+    public Duration plus(Duration other) {
+        return new Duration(this.millis + other.millis);
+    }
+
+    public Duration minus(Duration other) {
+        return new Duration(this.millis - other.millis);
+    }
+
+    public boolean isNegative() {
+        return this.millis < 0L;
+    }
+
+    public String toString() {
+        return str.valueOfLong(this.millis) + "ms";
+    }
+}

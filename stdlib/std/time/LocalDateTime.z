@@ -1,0 +1,115 @@
+package std.time;
+
+extern long time.now();
+extern String str.valueOf(int v);
+
+/** 不含时区的日期时间，按 UTC 毫秒换算。 */
+public class LocalDateTime {
+    private LocalDate date;
+    private int hour;
+    private int minute;
+    private int second;
+    private int milli;
+
+    public LocalDateTime(LocalDate date, int hour, int minute, int second, int milli) {
+        this.date = date;
+        this.hour = hour;
+        this.minute = minute;
+        this.second = second;
+        this.milli = milli;
+    }
+
+    public static LocalDateTime of(int year, int month, int day, int hour, int minute, int second) {
+        return new LocalDateTime(LocalDate.of(year, month, day), hour, minute, second, 0);
+    }
+
+    public static LocalDateTime now() {
+        return fromMillis(time.now());
+    }
+
+    public static LocalDateTime fromMillis(long epochMillis) {
+        long days = epochMillis / 86400000L;
+        long rem = epochMillis - days * 86400000L;
+        if (rem < 0L) { days = days - 1L; rem = rem + 86400000L; }
+        int hour = (int) (rem / 3600000L);
+        rem = rem - (long) hour * 3600000L;
+        int minute = (int) (rem / 60000L);
+        rem = rem - (long) minute * 60000L;
+        int second = (int) (rem / 1000L);
+        int milli = (int) (rem - (long) second * 1000L);
+        return new LocalDateTime(LocalDate.ofEpochDay(days), hour, minute, second, milli);
+    }
+
+    public long toEpochMillis() {
+        return this.date.toEpochDay() * 86400000L
+                + (long) this.hour * 3600000L
+                + (long) this.minute * 60000L
+                + (long) this.second * 1000L
+                + (long) this.milli;
+    }
+
+    public LocalDate toLocalDate() {
+        return this.date;
+    }
+
+    public int getYear() {
+        return this.date.getYear();
+    }
+
+    public int getMonth() {
+        return this.date.getMonth();
+    }
+
+    public int getDayOfMonth() {
+        return this.date.getDayOfMonth();
+    }
+
+    public int getHour() {
+        return this.hour;
+    }
+
+    public int getMinute() {
+        return this.minute;
+    }
+
+    public int getSecond() {
+        return this.second;
+    }
+
+    public int getMilli() {
+        return this.milli;
+    }
+
+    public LocalDateTime plusDays(long days) {
+        return fromMillis(toEpochMillis() + days * 86400000L);
+    }
+
+    public LocalDateTime plusHours(long hours) {
+        return fromMillis(toEpochMillis() + hours * 3600000L);
+    }
+
+    public LocalDateTime plusMinutes(long minutes) {
+        return fromMillis(toEpochMillis() + minutes * 60000L);
+    }
+
+    public LocalDateTime plusSeconds(long seconds) {
+        return fromMillis(toEpochMillis() + seconds * 1000L);
+    }
+
+    public boolean isAfter(LocalDateTime other) {
+        return toEpochMillis() > other.toEpochMillis();
+    }
+
+    public boolean isBefore(LocalDateTime other) {
+        return toEpochMillis() < other.toEpochMillis();
+    }
+
+    public String toString() {
+        return this.date.toString() + "T" + two(this.hour) + ":" + two(this.minute) + ":" + two(this.second);
+    }
+
+    private static String two(int v) {
+        if (v < 10) return "0" + str.valueOf(v);
+        return str.valueOf(v);
+    }
+}

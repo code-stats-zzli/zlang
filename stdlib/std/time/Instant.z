@@ -1,0 +1,48 @@
+package std.time;
+
+extern long time.now();
+
+/** UTC 时间线上的瞬时点，精度为毫秒。 */
+public class Instant {
+    private long epochMillis;
+
+    public Instant(long epochMillis) {
+        this.epochMillis = epochMillis;
+    }
+
+    public static Instant ofEpochMilli(long millis) {
+        return new Instant(millis);
+    }
+
+    public static Instant now() {
+        return new Instant(time.now());
+    }
+
+    public long toEpochMilli() {
+        return this.epochMillis;
+    }
+
+    public Instant plus(Duration duration) {
+        return new Instant(this.epochMillis + duration.toMillis());
+    }
+
+    public Instant minus(Duration duration) {
+        return new Instant(this.epochMillis - duration.toMillis());
+    }
+
+    public boolean isAfter(Instant other) {
+        return this.epochMillis > other.epochMillis;
+    }
+
+    public boolean isBefore(Instant other) {
+        return this.epochMillis < other.epochMillis;
+    }
+
+    public LocalDateTime atUtc() {
+        return LocalDateTime.fromMillis(this.epochMillis);
+    }
+
+    public String toString() {
+        return atUtc().toString();
+    }
+}

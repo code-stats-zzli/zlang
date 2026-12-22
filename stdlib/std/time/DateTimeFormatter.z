@@ -1,0 +1,83 @@
+package std.time;
+
+import std.lang.StringBuilder;
+
+extern String str.valueOf(int v);
+extern int str.length(String text);
+
+/** 可配置 pattern 的日期时间格式化器，支持 yyyy / MM / dd / HH / mm / ss。 */
+public class DateTimeFormatter {
+    private String pattern;
+
+    public DateTimeFormatter(String pattern) {
+        this.pattern = pattern;
+    }
+
+    public static DateTimeFormatter ofPattern(String pattern) {
+        return new DateTimeFormatter(pattern);
+    }
+
+    public String format(LocalDateTime value) {
+        StringBuilder sb = new StringBuilder();
+        int total = str.length(this.pattern);
+        int i = 0;
+        while (i < total) {
+            char c = this.pattern.charAt(i);
+            if (c == 'y' || c == 'M' || c == 'd' || c == 'H' || c == 'm' || c == 's') {
+                int count = 0;
+                while (i + count < total && this.pattern.charAt(i + count) == c) count = count + 1;
+                int v = 0;
+                if (c == 'y') v = value.getYear();
+                else if (c == 'M') v = value.getMonth();
+                else if (c == 'd') v = value.getDayOfMonth();
+                else if (c == 'H') v = value.getHour();
+                else if (c == 'm') v = value.getMinute();
+                else if (c == 's') v = value.getSecond();
+                String text = str.valueOf(v);
+                while (str.length(text) < count) text = "0" + text;
+                sb.append(text);
+                i = i + count;
+            } else {
+                sb.appendChar(c);
+                i = i + 1;
+            }
+        }
+        return sb.toString();
+    }
+
+    /** 按 pattern 中数字段顺序解析日期时间；缺失字段用 1970-01-01 00:00:00 补齐。 */
+    public LocalDateTime parse(String text) {
+        int year = 1970;
+        int month = 1;
+        int day = 1;
+        int hour = 0;
+        int minute = 0;
+        int second = 0;
+        int pos = 0;
+        int total = str.length(this.pattern);
+        int len = str.length(text);
+        int i = 0;
+        while (i < total && pos < len) {
+            char c = this.pattern.charAt(i);
+            if (c == 'y' || c == 'M' || c == 'd' || c == 'H' || c == 'm' || c == 's') {
+                int count = 0;
+                while (i + count < total && this.pattern.charAt(i + count) == c) count = count + 1;
+                int end = pos + count;
+                if (end > len) end = len;
+                int v = std.lang.Integer.parse(text.substring(pos, end));
+                if (c == 'y') year = v;
+                else if (c == 'M') month = v;
+                else if (c == 'd') day = v;
+                else if (c == 'H') hour = v;
+                else if (c == 'm') minute = v;
+                else if (c == 's') second = v;
+                pos = end;
+                i = i + count;
+            } else {
+                if (pos < len && text.charAt(pos) == c) pos = pos + 1;
+                i = i + 1;
+            }
+        }
+        return LocalDateTime.of(year, month, day, hour, minute, second);
+    }
+}

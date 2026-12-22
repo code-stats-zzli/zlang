@@ -61,7 +61,7 @@ public class Uri {
     public int port() {
         String auth = authority();
         int colon = auth.indexOf(":");
-        if (colon >= 0) return Integer.parseInt(auth.substring(colon + 1));
+        if (colon >= 0) return Integer.parse(auth.substring(colon + 1));
         String s = scheme();
         if (s.equals("https")) return 443;
         return 80;
@@ -78,7 +78,7 @@ public class Uri {
     public String query() {
         int q = this.raw.indexOf("?");
         if (q < 0) return "";
-        int hash = this.raw.indexOf("#", q);
+        int hash = indexOfFrom("#", q);
         int end = hash < 0 ? this.raw.length() : hash;
         return this.raw.substring(q + 1, end);
     }

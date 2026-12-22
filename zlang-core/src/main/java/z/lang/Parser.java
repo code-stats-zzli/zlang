@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 public final class Parser {
     private static final AtomicInteger SWITCH_SEQ = new AtomicInteger();
+    private static final AtomicInteger FOR_EACH_SEQ = new AtomicInteger();
     private final List<Token> tokens;
     private int pos = 0;
 
@@ -709,7 +710,20 @@ public final class Parser {
             } else if (is(TokenType.VAR)) {
                 init = parseV1VarDecl();
             } else if (isVarDeclAhead()) {
-                init = parseVarDecl();
+                int mods = parseModifiers();
+                Token typeToken = peek();
+                ZType elemType = parseType();
+                Token name = expect(TokenType.IDENT);
+                if (match(TokenType.COLON)) {
+                    Ast.Expr source = parseExpression();
+                    expect(TokenType.RPAREN);
+                    return lowerEnhancedFor(t, typeToken, elemType, name, source, parseStatement());
+                }
+                Ast.Expr initExpr = null;
+                if (match(TokenType.ASSIGN)) initExpr = parseExpression();
+                while (match(TokenType.COMMA)) throw error(previous(), "暂不支持逗号分隔的多变量声明");
+                expect(TokenType.SEMI);
+                init = new Ast.VarDecl(typeToken, name.text, elemType, initExpr, (mods & MOD_FINAL) != 0);
             } else {
                 init = new Ast.ExprStmt(peek(), parseExpression());
                 expect(TokenType.SEMI);
@@ -748,6 +762,31 @@ public final class Parser {
         Ast.Expr expr = parseExpression();
         expect(TokenType.SEMI);
         return new Ast.ExprStmt(t, expr);
+    }
+
+    /** 增强 for 降级为缓存数组 + 下标循环，保持源码直跑与编译执行一致。 */
+    private Ast.Stmt lowerEnhancedFor(Token kw, Token typeToken, ZType elemType,
+                                      Token name, Ast.Expr source, Ast.Stmt body) {
+        int seq = FOR_EACH_SEQ.incrementAndGet();
+        String arrName = "zfe_arr" + seq;
+        String idxName = "zfe_idx" + seq;
+        Ast.Var idx = new Ast.Var(kw, idxName);
+        Ast.Expr cond = new Ast.Binary(idx,
+                new Token(TokenType.LT, "<", null, kw.line, kw.column),
+                new Ast.ArrayLength(kw, new Ast.Var(kw, arrName)));
+        Ast.Expr update = new Ast.Postfix(idx,
+                new Token(TokenType.INCREMENT, "++", null, kw.line, kw.column));
+        Ast.VarDecl item = new Ast.VarDecl(typeToken, name.text, elemType,
+                new Ast.Index(kw, new Ast.Var(kw, arrName), idx));
+        List<Ast.Stmt> loopBody = new ArrayList<>();
+        loopBody.add(item);
+        loopBody.add(body);
+        List<Ast.Stmt> outer = new ArrayList<>();
+        outer.add(new Ast.VarDecl(kw, arrName, ZType.array(elemType), source));
+        outer.add(new Ast.For(kw,
+                new Ast.VarDecl(kw, idxName, ZType.INT, new Ast.Literal(kw, 0, ZType.INT)),
+                cond, update, new Ast.Block(kw, loopBody)));
+        return new Ast.Block(kw, outer);
     }
 
     private Ast.VarDecl parseVarDecl() {
@@ -795,7 +834,7 @@ public final class Parser {
             case BIT_XOR: return 4;
             case BIT_AND: return 5;
             case EQ: case NE: return 6;
-            case LT: case LE: case GT: case GE: return 7;
+            case LT: case LE: case GT: case GE: case INSTANCEOF: return 7;
             case SHL: case SHR: case USHR: return 8;
             case PLUS: case MINUS: return 9;
             case STAR: case SLASH: case PERCENT: return 10;
@@ -810,6 +849,16 @@ public final class Parser {
             if (prec < minPrec) return left;
             Token op = advance();
             Ast.Expr right = parseBinary(prec + 1);
+            if (op.type == TokenType.INSTANCEOF) {
+                // instanceof 降级为原生 object.instanceOf(value, "TypeName")
+                String typeName = Sema.qualifiedNameOf(right);
+                if (typeName == null) throw error(op, "instanceof 右侧必须是类型名");
+                List<Ast.Expr> args = new ArrayList<>();
+                args.add(left);
+                args.add(new Ast.Literal(op, typeName, ZType.STRING));
+                left = new Ast.Call(new Ast.Var(op, "object.instanceOf"), op, args);
+                continue;
+            }
             left = new Ast.Binary(left, op, right);
         }
     }

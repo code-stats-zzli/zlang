@@ -1,0 +1,81 @@
+package std.time;
+
+extern String str.valueOf(int v);
+
+/** 不含时区的公历日期，支持与 epoch day 的双向换算。 */
+public class LocalDate {
+    private int year;
+    private int month;
+    private int day;
+
+    public LocalDate(int year, int month, int day) {
+        this.year = year;
+        this.month = month;
+        this.day = day;
+    }
+
+    public static LocalDate of(int year, int month, int day) {
+        return new LocalDate(year, month, day);
+    }
+
+    public static LocalDate ofEpochDay(long days) {
+        long z = days + 719468L;
+        long era = (z >= 0L ? z : z - 146096L) / 146097L;
+        long doe = z - era * 146097L;
+        long yoe = (doe - doe / 1460L + doe / 36524L - doe / 146096L) / 365L;
+        long y = yoe + era * 400L;
+        long doy = doe - (365L * yoe + yoe / 4L - yoe / 100L);
+        long mp = (5L * doy + 2L) / 153L;
+        int d = (int) (doy - (153L * mp + 2L) / 5L + 1L);
+        int m = (int) (mp < 10L ? mp + 3L : mp - 9L);
+        int year = (int) (y + (m <= 2 ? 1L : 0L));
+        return new LocalDate(year, m, d);
+    }
+
+    public int getYear() {
+        return this.year;
+    }
+
+    public int getMonth() {
+        return this.month;
+    }
+
+    public int getDayOfMonth() {
+        return this.day;
+    }
+
+    public long toEpochDay() {
+        long y = (long) this.year - (this.month <= 2 ? 1L : 0L);
+        long era = (y >= 0L ? y : y - 399L) / 400L;
+        long yoe = y - era * 400L;
+        long doy = (153L * (long) (this.month > 2 ? this.month - 3 : this.month + 9) + 2L) / 5L
+                + (long) this.day - 1L;
+        long doe = yoe * 365L + yoe / 4L - yoe / 100L + doy;
+        return era * 146097L + doe - 719468L;
+    }
+
+    public LocalDate plusDays(long days) {
+        return ofEpochDay(toEpochDay() + days);
+    }
+
+    public LocalDate minusDays(long days) {
+        return ofEpochDay(toEpochDay() - days);
+    }
+
+    public boolean isAfter(LocalDate other) {
+        return toEpochDay() > other.toEpochDay();
+    }
+
+    public boolean isBefore(LocalDate other) {
+        return toEpochDay() < other.toEpochDay();
+    }
+
+    public String toString() {
+        return str.valueOf(this.year) + "-" + two(this.month) + "-" + two(this.day);
+    }
+
+    private static String two(int v) {
+        if (v < 10) return "0" + str.valueOf(v);
+        return str.valueOf(v);
+    }
+}

@@ -224,6 +224,8 @@ public final class NativeRegistry {
                 (a, c) -> objectEquals(a.get(0), a.get(1)));
         r.register("object", "toString", ZType.OBJECT, ZType.STRING,
                 (a, c) -> newString(c, Values.print(a.get(0))));
+        r.register("object", "instanceOf", Arrays.asList(ZType.OBJECT, ZType.STRING), ZType.BOOLEAN,
+                (a, c) -> instanceOf(a.get(0), stringArg(a, 1)));
         r.register("annotation", "classNames", ZType.VOID, stringArray,
                 (a, c) -> newStringArray(c, c.annotations.classNames()));
         r.register("annotation", "classAnnotations", ZType.STRING, stringArray,
@@ -514,6 +516,33 @@ public final class NativeRegistry {
         if (value instanceof ZString) return ((ZString) value).value().hashCode();
         if (value instanceof ZObject) return (int) (((ZObject) value).oid & 0x7fffffffL);
         return value.hashCode();
+    }
+
+    /** 运行期类型判断：支持 Z 对象、字符串、数组、包装类与 Object。 */
+    private static boolean instanceOf(Object raw, String typeName) {
+        if (raw == null) return false;
+        if ("Object".equals(typeName)) return true;
+        Object value = Values.unbox(raw);
+        if (value instanceof ZString) {
+            return "String".equals(typeName) || "java.lang.String".equals(typeName);
+        }
+        if (value instanceof ZArray) return "Array".equals(typeName) || typeName.endsWith("[]");
+        if (value instanceof ZObject) {
+            ZObject obj = (ZObject) value;
+            if (obj.isInstanceOf(typeName)) return true;
+            String wrapper = Values.primitiveOfWrapper(typeName) == null ? null : typeName;
+            return false;
+        }
+        String simple = typeName.substring(typeName.lastIndexOf('.') + 1);
+        if (value instanceof Boolean) return "Boolean".equals(simple) || "boolean".equals(simple);
+        if (value instanceof Character) return "Character".equals(simple) || "char".equals(simple);
+        if (value instanceof Byte) return "Byte".equals(simple) || "byte".equals(simple);
+        if (value instanceof Short) return "Short".equals(simple) || "short".equals(simple);
+        if (value instanceof Integer) return "Integer".equals(simple) || "int".equals(simple);
+        if (value instanceof Long) return "Long".equals(simple) || "long".equals(simple);
+        if (value instanceof Float) return "Float".equals(simple) || "float".equals(simple);
+        if (value instanceof Double) return "Double".equals(simple) || "double".equals(simple);
+        return false;
     }
 
     private static boolean objectEquals(Object a, Object b) {

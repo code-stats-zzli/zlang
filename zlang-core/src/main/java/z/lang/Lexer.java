@@ -64,6 +64,8 @@ public final class Lexer {
         KEYWORDS.put("protected", TokenType.PROTECTED);
         KEYWORDS.put("static", TokenType.STATIC);
         KEYWORDS.put("final", TokenType.FINAL);
+        KEYWORDS.put("abstract", TokenType.ABSTRACT);
+        KEYWORDS.put("instanceof", TokenType.INSTANCEOF);
         KEYWORDS.put("package", TokenType.PACKAGE);
         KEYWORDS.put("import", TokenType.IMPORT);
         KEYWORDS.put("class", TokenType.CLASS);
