@@ -72,7 +72,12 @@ public final class ZbcMain {
         List<String> names = new ArrayList<>();
         for (Path source : sources) {
             String text = new String(Files.readAllBytes(source), StandardCharsets.UTF_8);
-            byte[] bytes = Compiler.compileClassSource(text, signatures, natives);
+            // 已编译类库提供类间签名；排除当前源文件自身的旧版本，避免同名类重复定义。
+            List<Ast.ClassDecl> own = Parser.parse(text).classes;
+            List<Ast.ClassDecl> visible = signatures.stream()
+                    .filter(c -> own.stream().noneMatch(o -> o.qualifiedName().equals(c.qualifiedName())))
+                    .collect(Collectors.toList());
+            byte[] bytes = Compiler.compileClassSource(text, visible, natives);
             Bytecode.ClassCode cls = Zbc3.readClass(bytes);
             outputs.add(bytes);
             names.add(cls.name.replace('.', '/') + ".zbc");

@@ -13,10 +13,17 @@ if [ ! -f "$JAR" ]; then
   exit 1
 fi
 
+rm -rf "$OUT"
 mkdir -p "$OUT"
 
-for src in $(find "$ROOT/stdlib" -path "$ROOT/stdlib/tests" -prune -o -type f -name '*.z' -print | sort); do
-  java -cp "$JAR" z.compiler.ZbcMain "$src" --out-dir "$OUT"
+SOURCES=$(find "$ROOT/stdlib" -path "$ROOT/stdlib/tests" -prune -o -type f -name '*.z' -print | sort)
+
+# 第一遍容忍类间前向引用失败，产出签名；第二遍在完整签名表上重新编译全部类。
+for src in $SOURCES; do
+  java -cp "$JAR" z.compiler.ZbcMain "$src" --out-dir "$OUT" --lib "$OUT" 2>/dev/null || true
+done
+for src in $SOURCES; do
+  java -cp "$JAR" z.compiler.ZbcMain "$src" --out-dir "$OUT" --lib "$OUT"
 done
 
 if [ -f "$ROOT/stdlib/zlib.json" ]; then
