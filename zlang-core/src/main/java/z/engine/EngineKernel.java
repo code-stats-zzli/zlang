@@ -35,24 +35,33 @@ final class EngineKernel {
     private final Consumer<String> output;
     private final ToIntFunction<String> instanceCount;
     private final Supplier<ObjectTable> storeSupplier;
+    private final Path fsRoot;
+    private final String[] cliArgs;
     private final ExecutionGate gate = new ExecutionGate();
     private Ast.Program program;
     private Interpreter interpreter;
     private ObjectHeap heap;
 
     EngineKernel(Consumer<String> output) {
-        this(output, null, null);
+        this(output, null, null, null, null);
     }
 
     EngineKernel(Consumer<String> output, ToIntFunction<String> instanceCount) {
-        this(output, instanceCount, null);
+        this(output, instanceCount, null, null, null);
     }
 
     EngineKernel(Consumer<String> output, ToIntFunction<String> instanceCount,
                  Supplier<ObjectTable> storeSupplier) {
+        this(output, instanceCount, storeSupplier, null, null);
+    }
+
+    EngineKernel(Consumer<String> output, ToIntFunction<String> instanceCount,
+                 Supplier<ObjectTable> storeSupplier, Path fsRoot, String[] cliArgs) {
         this.output = output;
         this.instanceCount = instanceCount;
         this.storeSupplier = storeSupplier;
+        this.fsRoot = fsRoot;
+        this.cliArgs = cliArgs;
     }
 
     /** 原子安装：先解析+校验+构建新解释器，全部成功才替换旧版本。 */
@@ -127,8 +136,9 @@ final class EngineKernel {
         final Ast.Program loaded = merged;
         java.util.concurrent.atomic.AtomicReference<LibraryBridge> bridgeRef =
                 new java.util.concurrent.atomic.AtomicReference<>();
+        NativeRegistry base = NativeRegistry.withCapabilities(null, fsRoot, cliArgs);
         ZThreads threads = new ZThreads(merged, output, nextHeap, effectiveCount,
-                storeSupplier, bridgeRef::get, staticStore, gate);
+                storeSupplier, bridgeRef::get, staticStore, gate, base);
         NativeRegistry threadAware = threads.natives();
         threadAware.setAnnotations(buildAnnotations(merged, libs));
         Vm libraryVm = new Vm(new Bytecode.ProgramCode(), output, effectiveCount,

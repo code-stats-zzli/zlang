@@ -31,7 +31,7 @@ final class ZThreads implements ThreadLauncher {
     private final ObjectHeap heap;
     private final ToIntFunction<String> instanceCount;
     private final Supplier<ObjectTable> storeSupplier;
-    private final NativeRegistry natives = NativeRegistry.withThreads(this);
+    private final NativeRegistry natives;
     private final Supplier<LibraryBridge> bridgeSupplier;
     private final StaticStore staticStore;
     private final ExecutionGate gate;
@@ -39,7 +39,8 @@ final class ZThreads implements ThreadLauncher {
     ZThreads(Ast.Program program, Consumer<String> out, ObjectHeap heap,
              ToIntFunction<String> instanceCount, Supplier<ObjectTable> storeSupplier,
              Supplier<LibraryBridge> bridgeSupplier, StaticStore staticStore,
-             ExecutionGate gate) {
+             ExecutionGate gate, NativeRegistry base) {
+        this.natives = NativeRegistry.withThreads(this, base);
         this.program = program;
         this.out = out;
         this.heap = heap;

@@ -59,6 +59,7 @@ public final class NativeRegistry {
     private final Map<String, Entry> entries = new HashMap<>();
     private final Random random = new Random();
     private AnnotationStore annotations = new AnnotationStore();
+    private FsService fs;
 
     public NativeRegistry() {}
 
@@ -73,18 +74,47 @@ public final class NativeRegistry {
         @Override public int activeCount() { return 0; }
     };
 
-    /** 默认安全原生库：math / time / io / str / concurrent，不含文件系统与任意反射。 */
+    /** 默认安全原生库：math / time / io / str / concurrent，不含文件系统与网络。 */
     public static NativeRegistry standard() {
-        return create(NO_THREADS);
+        return create(NO_THREADS, null, null);
     }
 
     /** 在标准白名单上装配真实的 Z 线程启动器（由引擎注入）。 */
     public static NativeRegistry withThreads(ThreadLauncher launcher) {
-        return create(launcher == null ? NO_THREADS : launcher);
+        return create(launcher == null ? NO_THREADS : launcher, null, null);
     }
 
-    private static NativeRegistry create(ThreadLauncher launcher) {
+    /** 在标准白名单之上显式授权受根目录约束的文件与流能力。 */
+    public static NativeRegistry withFileSystem(Path root) {
+        return create(NO_THREADS, root, null);
+    }
+
+    public static NativeRegistry withFileSystem(Path root, String[] args) {
+        return create(NO_THREADS, root, args);
+    }
+
+    /** 同时装配线程启动器、受根目录约束的文件系统与命令行参数。 */
+    public static NativeRegistry withCapabilities(ThreadLauncher launcher, Path fsRoot, String[] args) {
+        return create(launcher == null ? NO_THREADS : launcher, fsRoot, args);
+    }
+
+    /** 复制既有白名单并装配真实线程启动器，保留文件/网络等已授权能力。 */
+    public static NativeRegistry withThreads(ThreadLauncher launcher, NativeRegistry base) {
         NativeRegistry r = new NativeRegistry();
+        if (base != null) {
+            for (Map.Entry<String, Entry> e : base.entries.entrySet()) {
+                if (!e.getKey().startsWith("concurrent.")) r.entries.put(e.getKey(), e.getValue());
+            }
+            r.annotations = base.annotations;
+            r.fs = base.fs;
+        }
+        registerConcurrent(r, launcher == null ? NO_THREADS : launcher);
+        return r;
+    }
+
+    private static NativeRegistry create(ThreadLauncher launcher, Path fsRoot, String[] args) {
+        NativeRegistry r = new NativeRegistry();
+        r.fs = fsRoot == null ? null : new FsService(fsRoot, args);
         r.register("math", "abs", ZType.INT, ZType.INT, (a, c) -> Math.abs(intArg(a, 0)));
         r.register("math", "min", Arrays.asList(ZType.INT, ZType.INT), ZType.INT, (a, c) -> Math.min(intArg(a, 0), intArg(a, 1)));
         r.register("math", "max", Arrays.asList(ZType.INT, ZType.INT), ZType.INT, (a, c) -> Math.max(intArg(a, 0), intArg(a, 1)));
@@ -110,8 +140,19 @@ public final class NativeRegistry {
         r.register("time", "nanos", ZType.VOID, ZType.LONG, (a, c) -> System.nanoTime());
         r.register("io", "print", ZType.STRING, ZType.VOID, (a, c) -> {
             if (c.out != null) c.out.accept(Values.print(a.get(0)));
+            else System.out.println(Values.print(a.get(0)));
             return null;
         });
+        r.register("io", "err", ZType.STRING, ZType.VOID, (a, c) -> {
+            System.err.println(Values.print(a.get(0)));
+            return null;
+        });
+        r.register("io", "readln", ZType.VOID, ZType.STRING,
+                (a, c) -> newString(c, r.fs == null ? "" : r.fs.readLine()));
+        r.register("io", "args", ZType.VOID, ZType.array(ZType.STRING),
+                (a, c) -> newStringArray(c, r.fs == null
+                        ? java.util.Collections.emptyList()
+                        : java.util.Arrays.asList(r.fs.args())));
         r.register("str", "valueOf", ZType.INT, ZType.STRING, (a, c) -> newString(c, Values.print(a.get(0))));
         r.register("str", "valueOfLong", ZType.LONG, ZType.STRING, (a, c) -> newString(c, Values.print(a.get(0))));
         r.register("str", "valueOfBoolean", ZType.BOOLEAN, ZType.STRING, (a, c) -> newString(c, Values.print(a.get(0))));
@@ -159,45 +200,7 @@ public final class NativeRegistry {
                 (a, c) -> newString(c, formatString(stringArg(a, 0), a.get(1))));
         r.register("str", "fromChars", Arrays.asList(ZType.array(ZType.CHAR), ZType.INT), ZType.STRING,
                 (a, c) -> newString(c, fromChars((ZArray) a.get(0), intArg(a, 1))));
-        r.register("concurrent", "mutexLock", ZType.OBJECT, ZType.VOID, (a, c) -> {
-            Monitors.enter(a.get(0));
-            return null;
-        });
-        r.register("concurrent", "mutexUnlock", ZType.OBJECT, ZType.VOID, (a, c) -> {
-            Monitors.exit(a.get(0));
-            return null;
-        });
-        r.register("concurrent", "mutexTryLock", ZType.OBJECT, ZType.BOOLEAN,
-                (a, c) -> {
-                    Object lock = a.get(0);
-                    if (lock instanceof ZObject) return ((ZObject) lock).monitor.tryLock();
-                    if (lock instanceof ZArray) return ((ZArray) lock).monitor.tryLock();
-                    throw new IllegalArgumentException("mutex 需要对象或数组作为锁");
-                });
-        r.register("concurrent", "threadStart", ZType.STRING, ZType.LONG,
-                (a, c) -> launcher.start(stringArg(a, 0)));
-        r.register("concurrent", "threadJoin", ZType.LONG, ZType.VOID,
-                (a, c) -> {
-                    launcher.join(((Number) a.get(0)).longValue());
-                    return null;
-                });
-        r.register("concurrent", "threadAlive", ZType.LONG, ZType.BOOLEAN,
-                (a, c) -> launcher.isAlive(((Number) a.get(0)).longValue()));
-        r.register("concurrent", "threadActiveCount", ZType.VOID, ZType.INT,
-                (a, c) -> launcher.activeCount());
-        r.register("concurrent", "sleep", ZType.LONG, ZType.VOID, (a, c) -> {
-            try {
-                Thread.sleep(Math.max(0L, ((Number) a.get(0)).longValue()));
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new IllegalStateException("线程休眠被中断", e);
-            }
-            return null;
-        });
-        r.register("concurrent", "yield", ZType.VOID, ZType.VOID, (a, c) -> {
-            Thread.yield();
-            return null;
-        });
+        registerConcurrent(r, launcher);
         ZType stringArray = ZType.array(ZType.STRING);
         r.register("object", "hash", ZType.OBJECT, ZType.INT,
                 (a, c) -> objectHash(a.get(0)));
@@ -238,46 +241,140 @@ public final class NativeRegistry {
         return r;
     }
 
-    /**
-     * 在标准白名单之上显式授权受根目录约束的文件读写；默认 standard() 不含文件能力。
-     * 所有路径必须解析到 root 之内，禁止 ../ 路径穿越。
-     */
-    public static NativeRegistry withFileSystem(Path root) {
-        NativeRegistry r = standard();
-        Path base = root.toAbsolutePath().normalize();
-        r.register("io", "fileRead", ZType.STRING, ZType.STRING, (a, c) -> {
-            try {
-                return newString(c, Files.readString(within(base, stringArg(a, 0)), StandardCharsets.UTF_8));
-            } catch (IOException e) {
-                throw new IllegalStateException("读取文件失败: " + stringArg(a, 0), e);
-            }
+    /** 并发原语注册：在标准白名单上注入宿主线程启动器。 */
+    private static void registerConcurrent(NativeRegistry r, ThreadLauncher launcher) {
+        r.register("concurrent", "mutexLock", ZType.OBJECT, ZType.VOID, (a, c) -> {
+            Monitors.enter(a.get(0));
+            return null;
         });
-        r.register("io", "fileWrite", Arrays.asList(ZType.STRING, ZType.STRING), ZType.VOID, (a, c) -> {
-            try {
-                Path target = within(base, stringArg(a, 0));
-                if (target.getParent() != null) Files.createDirectories(target.getParent());
-                Files.writeString(target, stringArg(a, 1), StandardCharsets.UTF_8);
-                return null;
-            } catch (IOException e) {
-                throw new IllegalStateException("写入文件失败: " + stringArg(a, 0), e);
-            }
+        r.register("concurrent", "mutexUnlock", ZType.OBJECT, ZType.VOID, (a, c) -> {
+            Monitors.exit(a.get(0));
+            return null;
         });
-        r.register("io", "fileExists", ZType.STRING, ZType.BOOLEAN,
-                (a, c) -> Files.exists(within(base, stringArg(a, 0))));
-        r.register("io", "fileDelete", ZType.STRING, ZType.BOOLEAN, (a, c) -> {
+        r.register("concurrent", "mutexTryLock", ZType.OBJECT, ZType.BOOLEAN,
+                (a, c) -> {
+                    Object lock = a.get(0);
+                    if (lock instanceof ZObject) return ((ZObject) lock).monitor.tryLock();
+                    if (lock instanceof ZArray) return ((ZArray) lock).monitor.tryLock();
+                    throw new IllegalArgumentException("mutex 需要对象或数组作为锁");
+                });
+        r.register("concurrent", "threadStart", ZType.STRING, ZType.LONG,
+                (a, c) -> launcher.start(stringArg(a, 0)));
+        r.register("concurrent", "threadJoin", ZType.LONG, ZType.VOID,
+                (a, c) -> {
+                    launcher.join(((Number) a.get(0)).longValue());
+                    return null;
+                });
+        r.register("concurrent", "threadAlive", ZType.LONG, ZType.BOOLEAN,
+                (a, c) -> launcher.isAlive(((Number) a.get(0)).longValue()));
+        r.register("concurrent", "threadActiveCount", ZType.VOID, ZType.INT,
+                (a, c) -> launcher.activeCount());
+        r.register("concurrent", "sleep", ZType.LONG, ZType.VOID, (a, c) -> {
             try {
-                return Files.deleteIfExists(within(base, stringArg(a, 0)));
-            } catch (IOException e) {
-                throw new IllegalStateException("删除文件失败: " + stringArg(a, 0), e);
+                Thread.sleep(Math.max(0L, ((Number) a.get(0)).longValue()));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("线程休眠被中断", e);
             }
+            return null;
         });
-        return r;
+        r.register("concurrent", "yield", ZType.VOID, ZType.VOID, (a, c) -> {
+            Thread.yield();
+            return null;
+        });
     }
 
-    private static Path within(Path base, String raw) {
-        Path target = base.resolve(raw).normalize();
-        if (!target.startsWith(base)) throw new SecurityException("禁止越出授权目录: " + raw);
-        return target;
+    /** 受根目录约束的文件与流原生白名单；只在显式授权文件系统时注册。 */
+    private static void registerFileSystem(NativeRegistry r) {
+        FsService fs = r.fs;
+        ZType bytes = ZType.array(ZType.BYTE);
+        ZType strings = ZType.array(ZType.STRING);
+        r.register("io", "fileRead", ZType.STRING, ZType.STRING,
+                (a, c) -> newString(c, fs.readAllText(stringArg(a, 0))));
+        r.register("io", "fileWrite", Arrays.asList(ZType.STRING, ZType.STRING), ZType.VOID, (a, c) -> {
+            fs.writeAllText(stringArg(a, 0), stringArg(a, 1));
+            return null;
+        });
+        r.register("io", "fileExists", ZType.STRING, ZType.BOOLEAN,
+                (a, c) -> fs.exists(stringArg(a, 0)));
+        r.register("io", "fileDelete", ZType.STRING, ZType.BOOLEAN,
+                (a, c) -> fs.delete(stringArg(a, 0)));
+        r.register("io", "fileAppend", Arrays.asList(ZType.STRING, ZType.STRING), ZType.VOID, (a, c) -> {
+            fs.appendText(stringArg(a, 0), stringArg(a, 1));
+            return null;
+        });
+        r.register("io", "fileReadBytes", ZType.STRING, bytes,
+                (a, c) -> FsService.toZBytes(fs.readAllBytes(stringArg(a, 0))));
+        r.register("io", "fileWriteBytes", Arrays.asList(ZType.STRING, bytes), ZType.VOID, (a, c) -> {
+            fs.writeAllBytes(stringArg(a, 0), FsService.toJavaBytes((ZArray) a.get(1)));
+            return null;
+        });
+        r.register("io", "fileIsFile", ZType.STRING, ZType.BOOLEAN,
+                (a, c) -> fs.isFile(stringArg(a, 0)));
+        r.register("io", "fileIsDirectory", ZType.STRING, ZType.BOOLEAN,
+                (a, c) -> fs.isDirectory(stringArg(a, 0)));
+        r.register("io", "fileSize", ZType.STRING, ZType.LONG,
+                (a, c) -> fs.size(stringArg(a, 0)));
+        r.register("io", "fileLastModified", ZType.STRING, ZType.LONG,
+                (a, c) -> fs.lastModified(stringArg(a, 0)));
+        r.register("io", "fileList", ZType.STRING, strings,
+                (a, c) -> newStringArray(c, fs.list(stringArg(a, 0))));
+        r.register("io", "fileWalk", ZType.STRING, strings,
+                (a, c) -> newStringArray(c, fs.walk(stringArg(a, 0))));
+        r.register("io", "fileMkdirs", ZType.STRING, ZType.VOID, (a, c) -> {
+            fs.createDirectories(stringArg(a, 0));
+            return null;
+        });
+        r.register("io", "fileCopy", Arrays.asList(ZType.STRING, ZType.STRING), ZType.VOID, (a, c) -> {
+            fs.copy(stringArg(a, 0), stringArg(a, 1));
+            return null;
+        });
+        r.register("io", "fileMove", Arrays.asList(ZType.STRING, ZType.STRING), ZType.VOID, (a, c) -> {
+            fs.move(stringArg(a, 0), stringArg(a, 1));
+            return null;
+        });
+        r.register("io", "openRead", Arrays.asList(ZType.STRING, ZType.BOOLEAN), ZType.LONG,
+                (a, c) -> fs.openRead(stringArg(a, 0), Boolean.TRUE.equals(a.get(1))));
+        r.register("io", "openWrite", Arrays.asList(ZType.STRING, ZType.BOOLEAN, ZType.BOOLEAN), ZType.LONG,
+                (a, c) -> fs.openWrite(stringArg(a, 0), Boolean.TRUE.equals(a.get(1)), Boolean.TRUE.equals(a.get(2))));
+        r.register("io", "readByte", ZType.LONG, ZType.INT,
+                (a, c) -> fs.readByte(longArg(a, 0)));
+        r.register("io", "readBytes", Arrays.asList(ZType.LONG, ZType.INT), bytes,
+                (a, c) -> FsService.toZBytes(fs.readBytes(longArg(a, 0), intArg(a, 1))));
+        r.register("io", "readChar", ZType.LONG, ZType.INT,
+                (a, c) -> fs.readChar(longArg(a, 0)));
+        r.register("io", "readText", Arrays.asList(ZType.LONG, ZType.INT), ZType.STRING,
+                (a, c) -> newString(c, fs.readText(longArg(a, 0), intArg(a, 1))));
+        r.register("io", "writeByte", Arrays.asList(ZType.LONG, ZType.INT), ZType.VOID, (a, c) -> {
+            fs.writeByte(longArg(a, 0), intArg(a, 1));
+            return null;
+        });
+        r.register("io", "writeBytes", Arrays.asList(ZType.LONG, bytes), ZType.VOID, (a, c) -> {
+            fs.writeBytes(longArg(a, 0), FsService.toJavaBytes((ZArray) a.get(1)));
+            return null;
+        });
+        r.register("io", "writeChar", Arrays.asList(ZType.LONG, ZType.INT), ZType.VOID, (a, c) -> {
+            fs.writeChar(longArg(a, 0), intArg(a, 1));
+            return null;
+        });
+        r.register("io", "writeText", Arrays.asList(ZType.LONG, ZType.STRING), ZType.VOID, (a, c) -> {
+            fs.writeText(longArg(a, 0), stringArg(a, 1));
+            return null;
+        });
+        r.register("io", "flush", ZType.LONG, ZType.VOID, (a, c) -> {
+            fs.flush(longArg(a, 0));
+            return null;
+        });
+        r.register("io", "close", ZType.LONG, ZType.VOID, (a, c) -> {
+            fs.close(longArg(a, 0));
+            return null;
+        });
+    }
+
+    public FsService fileSystem() { return fs; }
+
+    private static long longArg(List<Object> args, int index) {
+        return ((Number) args.get(index)).longValue();
     }
 
     private static String stringArg(List<Object> args, int index) {
