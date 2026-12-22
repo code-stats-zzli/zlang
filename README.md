@@ -87,6 +87,17 @@ RUN SOURCE $$public static void main() { print(42); }$$;   -- 直接跑一段 Z 
 - **对象堆 + GC**：标记-清除、可插拔根集、free list 复用。
 - **持久化恢复**：`.zrun` 目录存类定义、对象数据、WAL、快照，重启后自动恢复。
 
+### 特点 6：独立类库（按类编译 `.zbc`，调用方无需源码）
+
+- **命名空间**：`package` / `import` / 全限定名；`import std.util.Counter;` 后可直接 `new Counter(...)`、`Counter.of(9)`。
+- **语言地基**：`T[]` 数组与下标、`extern` 原生函数白名单、接口 `extends/implements`、`try/catch/finally/throw`、类级泛型 `<T>`（类型擦除）。
+- **稳定编译产物**：ZBC3 二进制格式（magic + 常量池 + 类型化签名），按类产出 `.zbc`；`Sema` 直接从 `.zbc` 读取符号表，调用方**不需要库源码**。
+- **双模式一致**：源码直跑通过 `LibraryBridge` 调用同一份 `.zbc`，编译执行由 `Vm` 直接执行；库对象与源码对象共享同一 `ObjectTable` 与统一 OID。
+
+```bash
+bash examples/zbc/build.sh      # lib/*.z -> .zbc -> app.zbc2 -> 输出 4 / 9 / counter / 2
+```
+
 ---
 
 ## 二、30 秒体验：一条命令看懂"实时 + 可改"
@@ -326,6 +337,12 @@ java -cp zlang-core/target/z.jar z.compiler.Main examples/v2/main.z -o out.zbc
 java -cp zlang-core/target/z.jar z.runtime.Main out.zbc
 java -cp zlang-core/target/z.jar z.vm.Main out.zbc
 
+# ── 独立类库（ZBC3，按类编译，无需库源码）──
+java -cp zlang-core/target/z.jar z.compiler.ZbcMain examples/zbc/lib --out-dir build/zbc-example/lib
+java -cp zlang-core/target/z.jar z.compiler.Main examples/zbc/app/Main.z -o build/zbc-example/app.zbc2 --lib build/zbc-example/lib
+java -cp zlang-core/target/z.jar z.vm.Main build/zbc-example/app.zbc2 --lib build/zbc-example/lib
+bash examples/zbc/build.sh                                            # 一键执行上面三步
+
 # ── SQL 实时修改（可持久化对象平面）──
 java -cp zlang-core/target/z.jar z.sql.Main --dir .zrun            # 交互控制台
 java -cp zlang-core/target/z.jar z.sql.Main --dir .zrun --file examples/sql/demo.sql
@@ -447,6 +464,7 @@ zlang/                          Spring Boot 父子多模块
 | `examples/v2/class_field.z` | 字段、构造器、多参数方法、方法链 | 默认源码运行示例 |
 | `examples/v2/gc_stress.z` | 大量分配与 GC | 默认源码运行示例 |
 | `examples/v2/directory-demo/*.z` | 多文件目录加载、跨文件引用、目录树运行态 | Web「运行态」目录加载示例 |
+| `examples/zbc/lib/**` + `examples/zbc/app/Main.z` | `package`/`import`、静态调用、按类编译 `.zbc`、无源码挂载类库 | 独立类库示例（`build.sh`） |
 | `demos/string-demo/main.z` | String 驻留、拼接、内置方法、`count(String)` 编程控制 | 标准库 String 演示 |
 | `examples/sql/*.sql` | 实时改类改对象 / RUN 执行 | 默认数据面板示例 |
 | `examples/zdb/demo.sql` | 内存关系表 SQL 与事务 | 默认 zdb 示例 |
@@ -454,7 +472,7 @@ zlang/                          Spring Boot 父子多模块
 
 ### 5.4 文档
 
-- `spec/Z-Language.md` — v1 语言规格；`spec/zbc-format.md` — 字节码格式
+- `spec/Z-Language.md` — v1 语言规格；`spec/zbc-format.md` — 字节码格式（第 5 节为 ZBC3 按类格式）
 - `spec/Z2-Java-SQL-Design.md` — Z2 完整设计（Java 语法、八类型、SQL 实时修改）
 - `spec/String-standard-library-design.md` — String 标准库类设计（ZObject + 驻留 + LDC_STRING）
 - `docs/ARCHITECTURE.md` — 目标架构与扩展点；`docs/AI-USAGE.md` — AI 维护与使用说明
@@ -467,6 +485,6 @@ zlang/                          Spring Boot 父子多模块
 - 从 omni-dev 回迁 `RUN CLASS/RUN SOURCE`、`$$` 块、关键字标识符、`CREATE OR REPLACE` 与 `ADD METHOD` 修复。
 - **zdb 与数据面板已合并**：SQL 执行能力整体迁入 `z.db.data.*`，`ZdbDataEngine` 一个实例同时承载对象数据面板（可持久化/CALL/RUN）与关系表（B+Tree/UndoLog）；旧 `z.sql/z.console/z.store` 包已移除，`z.sql.Main` 保留为薄适配入口。
 - **Spring Boot 父子多模块**：根聚合 + `zlang-core` + `zlang-web`；Web 模块提供 HTML/JS 演示台与 REST API，前端真执行 Z 源码与 SQL。
-- 仍需后续：源码引擎与数据面板共享同一 oid 存储底座（当前 `ZHost` 通过「SQL 类渲染成源码前缀」互通，堆对象与库对象尚未统一身份）；SQL 的事务与 zdb UndoLog 尚未合并为一套。
-- **明确不实现**：继承、接口、多态、数组、异常、字符串核心类型；SQL 不支持 `JOIN`、子查询、`ORDER BY`、`LIMIT`、聚合。
+- 仍需后续：源码引擎与数据面板共享同一 oid 存储底座（当前 `ZHost` 通过「SQL 类渲染成源码前缀」互通，源码对象与 `.zbc` 库对象已共享 `ObjectTable`，但 SQL 类与源码类仍未合并为同一 Catalog）；SQL 的事务与 zdb UndoLog 尚未合并为一套；静态字段、类库版本与依赖清单尚未实现。
+- **已实现边界**：`package/import`、全限定名、`T[]` 数组、`extern` 白名单、接口、异常、泛型（类型擦除）、按类 ZBC3 编译与无源码符号表加载；尚未实现继承（仅接口实现）、闭包、静态字段、反射与依赖版本管理；SQL 不支持 `JOIN`、子查询、`ORDER BY`、`LIMIT`、聚合。
 - `z.db` 是独立纯内存关系表引擎，尚未替换 Z2 的 `ObjectStore`；两套 SQL AST 也未合并。

@@ -1,0 +1,139 @@
+package z.compiler;
+
+import z.lang.ast.Ast;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+/**
+ * 已编译 .zbc 类库：只含 ZBC3 字节码与类型签名，无需任何 .z 源码。
+ *
+ * <p>既可按单类 .zbc 分发，也可按目录批量加载；Sema 通过 {@link #signatures()}
+ * 读取类型契约，Vm 通过 {@link #classes()} 执行方法体。</p>
+ */
+public final class ZbcLibrary {
+    private static final ZbcLibrary EMPTY = new ZbcLibrary(Collections.emptyMap());
+
+    private final Map<String, Bytecode.ClassCode> classes;
+    private final List<Ast.ClassDecl> signatures;
+
+    private ZbcLibrary(Map<String, Bytecode.ClassCode> classes) {
+        this.classes = Collections.unmodifiableMap(new LinkedHashMap<>(classes));
+        List<Ast.ClassDecl> sigs = new ArrayList<>();
+        for (Bytecode.ClassCode cls : this.classes.values()) sigs.add(Zbc3.signature(cls));
+        this.signatures = Collections.unmodifiableList(sigs);
+    }
+
+    public static ZbcLibrary empty() { return EMPTY; }
+
+    public static ZbcLibrary of(Map<String, Bytecode.ClassCode> classes) {
+        return classes == null || classes.isEmpty() ? EMPTY : new ZbcLibrary(classes);
+    }
+
+    public static ZbcLibrary merge(ZbcLibrary... parts) {
+        Map<String, Bytecode.ClassCode> all = new LinkedHashMap<>();
+        if (parts != null) {
+            for (ZbcLibrary part : parts) {
+                if (part != null) all.putAll(part.classes);
+            }
+        }
+        return of(all);
+    }
+
+    public Map<String, Bytecode.ClassCode> classes() { return classes; }
+    public List<Ast.ClassDecl> signatures() { return signatures; }
+    public boolean isEmpty() { return classes.isEmpty(); }
+    public int size() { return classes.size(); }
+
+    public boolean contains(String fullName) { return fullName != null && classes.containsKey(fullName); }
+
+    /** 与 Sema.resolve 同序的类名解析：全限定名 > 当前包 > import > 唯一短名。 */
+    public String resolve(String raw, String packageName, List<String> imports) {
+        if (raw == null || raw.isEmpty()) return null;
+        if (classes.containsKey(raw)) return raw;
+        if (raw.contains(".")) return null;
+        if (packageName != null && !packageName.isEmpty()
+                && classes.containsKey(packageName + "." + raw)) {
+            return packageName + "." + raw;
+        }
+        if (imports != null) {
+            for (String imp : imports) {
+                if (imp.endsWith(".*")) {
+                    String candidate = imp.substring(0, imp.length() - 1) + raw;
+                    if (classes.containsKey(candidate)) return candidate;
+                } else if (imp.endsWith("." + raw) && classes.containsKey(imp)) {
+                    return imp;
+                }
+            }
+        }
+        String unique = null;
+        for (String full : classes.keySet()) {
+            String simple = full.substring(full.lastIndexOf('.') + 1);
+            if (simple.equals(raw)) {
+                if (unique != null) return null;
+                unique = full;
+            }
+        }
+        return unique;
+    }
+
+    /** 加载单个 .zbc 文件（单类 ZBC3 或多类 ZBC3 库包）。 */
+    public static ZbcLibrary load(Path path) throws IOException {
+        byte[] data = Files.readAllBytes(path);
+        return loadBytes(data);
+    }
+
+    /** 从内存字节加载 ZBC3 单类或库包。 */
+    public static ZbcLibrary loadBytes(byte[] data) throws IOException {
+        Map<String, Bytecode.ClassCode> map = new LinkedHashMap<>();
+        try {
+            Bytecode.ClassCode single = Zbc3.readClass(data);
+            map.put(single.name, single);
+            return of(map);
+        } catch (IOException singleFailure) {
+            // 单类格式失败时再尝试多类库包格式，保留更有信息量的错误。
+            try {
+                return of(Zbc3.readLibrary(data));
+            } catch (IOException libraryFailure) {
+                throw new IOException("无法解析 ZBC3 类库: " + singleFailure.getMessage(), singleFailure);
+            }
+        }
+    }
+
+    /** 加载目录下所有 *.zbc（递归，按路径排序）。 */
+    public static ZbcLibrary loadDirectory(Path dir) throws IOException {
+        List<Path> files;
+        try (Stream<Path> stream = Files.walk(dir)) {
+            files = stream.filter(Files::isRegularFile)
+                    .filter(p -> p.getFileName().toString().endsWith(".zbc"))
+                    .sorted()
+                    .collect(Collectors.toList());
+        }
+        Map<String, Bytecode.ClassCode> all = new LinkedHashMap<>();
+        for (Path file : files) all.putAll(load(file).classes);
+        return of(all);
+    }
+
+    /** 按路径加载：文件直接读，目录递归读。 */
+    public static ZbcLibrary loadPath(Path path) throws IOException {
+        return Files.isDirectory(path) ? loadDirectory(path) : load(path);
+    }
+
+    /** 把单个类的编译结果写成 ZBC3 字节。 */
+    public static byte[] writeClass(Bytecode.ClassCode cls) throws IOException {
+        return Zbc3.writeClass(cls);
+    }
+
+    /** 把多个类的编译结果写成 ZBC3 库包字节。 */
+    public static byte[] writeLibrary(Map<String, Bytecode.ClassCode> classes) throws IOException {
+        return Zbc3.writeLibrary(classes);
+    }
+}

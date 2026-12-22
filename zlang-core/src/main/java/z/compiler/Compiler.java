@@ -1,38 +1,99 @@
 package z.compiler;
 
+import z.lang.Parser;
 import z.lang.Sema;
 import z.lang.TokenType;
 import z.lang.ZType;
 import z.lang.ast.Ast;
 import z.runtime.NativeRegistry;
 
+import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 public final class Compiler {
     private final Ast.Program program;
     private final Bytecode.ProgramCode out = new Bytecode.ProgramCode();
     private final Set<String> functionNames = new HashSet<>();
+    private final Map<String, String> classNames = new HashMap<>();
     private final NativeRegistry natives;
 
-    private Compiler(Ast.Program program, NativeRegistry natives) {
+    private Compiler(Ast.Program program, NativeRegistry natives,
+                     List<Ast.ClassDecl> externalSignatures) {
         this.program = program;
         this.natives = natives;
         for (Ast.MethodDecl f : program.functions) functionNames.add(f.name);
+        registerNames(program.classes);
+        if (externalSignatures != null) registerNames(externalSignatures);
+    }
+
+    private void registerNames(List<Ast.ClassDecl> decls) {
+        for (Ast.ClassDecl c : decls) {
+            String full = c.qualifiedName();
+            classNames.put(full, full);
+            String simple = c.name;
+            classNames.putIfAbsent(simple, full);
+        }
+    }
+
+    /** 与 Sema.resolve 同序：当前包 > 显式 import > 唯一短名。 */
+    private String resolveClass(String raw) {
+        if (raw == null || raw.isEmpty()) return null;
+        String direct = classNames.get(raw);
+        if (direct != null) return direct;
+        if (raw.contains(".")) return null;
+        String pkg = program.packageName == null ? "" : program.packageName;
+        if (!pkg.isEmpty() && classNames.containsKey(pkg + "." + raw)) {
+            return classNames.get(pkg + "." + raw);
+        }
+        if (program.imports != null) {
+            for (String imp : program.imports) {
+                if (imp.endsWith(".*")) {
+                    String candidate = imp.substring(0, imp.length() - 1) + raw;
+                    if (classNames.containsKey(candidate)) return classNames.get(candidate);
+                } else if (imp.endsWith("." + raw) && classNames.containsKey(imp)) {
+                    return classNames.get(imp);
+                }
+            }
+        }
+        return null;
     }
 
     public static Bytecode.ProgramCode compile(Ast.Program program) {
-        return compile(program, NativeRegistry.standard());
+        return compile(program, NativeRegistry.standard(), null);
     }
 
     public static Bytecode.ProgramCode compile(Ast.Program program, NativeRegistry natives) {
-        Compiler compiler = new Compiler(program, natives);
+        return compile(program, natives, null);
+    }
+
+    /** 在已有类库符号表的条件下编译源码；符号表中的类只参与解析，不产出重复字节码。 */
+    public static Bytecode.ProgramCode compile(Ast.Program program, NativeRegistry natives,
+                                               List<Ast.ClassDecl> externalSignatures) {
+        Compiler compiler = new Compiler(program, natives, externalSignatures);
         compiler.compileAll();
         return compiler.out;
+    }
+
+    /**
+     * 独立编译一个 .z 类库单元为 ZBC3 单类字节码，不要求 main 入口。
+     * 调用方仅凭产出的 .zbc 即可做类型检查与执行，无需此源码。
+     */
+    public static byte[] compileClassSource(String source, List<Ast.ClassDecl> externalSignatures,
+                                            NativeRegistry natives) throws IOException {
+        Ast.Program unit = Parser.parse(source);
+        Sema.checkLibrary(unit, externalSignatures, natives);
+        Bytecode.ProgramCode code = compile(unit, natives, externalSignatures);
+        if (code.classes.size() != 1) {
+            throw new IOException("类库单元必须恰好包含一个类，实际 " + code.classes.size());
+        }
+        return Zbc3.writeClass(code.classes.values().iterator().next());
     }
 
     private void compileAll() {
@@ -136,6 +197,16 @@ public final class Compiler {
         private final Set<String> locals = new HashSet<>();
         private final Deque<Bytecode.Label[]> loops = new ArrayDeque<>();
         private final List<PendingHandler> pendingHandlers = new ArrayList<>();
+
+        /** 判断表达式是否为类名（局部变量优先），返回全限定类名。 */
+        private String resolveClassName(Ast.Expr expr) {
+            String name = Sema.qualifiedNameOf(expr);
+            if (name == null) return null;
+            if (locals.contains(name)) return null;
+            int dot = name.lastIndexOf('.');
+            if (dot >= 0 && locals.contains(name.substring(0, dot))) return null;
+            return resolveClass(name);
+        }
 
         List<Bytecode.Instr> finish() {
             for (Bytecode.Instr ins : code) {
@@ -260,6 +331,10 @@ public final class Compiler {
             }
             if (expr instanceof Ast.FieldAccess) {
                 Ast.FieldAccess f = (Ast.FieldAccess) expr;
+                String owner = resolveClassName(f.object);
+                if (owner != null) {
+                    throw new IllegalStateException("暂不支持静态字段访问: " + owner + "." + f.name);
+                }
                 expr(f.object);
                 if ("length".equals(f.name)) {
                     emit(Bytecode.Instr.of(Bytecode.Op.ARRAY_LENGTH));
@@ -348,6 +423,12 @@ public final class Compiler {
                 }
                 if (call.callee instanceof Ast.FieldAccess) {
                     Ast.FieldAccess f = (Ast.FieldAccess) call.callee;
+                    String owner = resolveClassName(f.object);
+                    if (owner != null) {
+                        for (Ast.Expr a : call.args) expr(a);
+                        emit(Bytecode.Instr.of(Bytecode.Op.CALL_STATIC, owner + "." + f.name, call.args.size()));
+                        return;
+                    }
                     expr(f.object);
                     for (Ast.Expr a : call.args) expr(a);
                     emit(Bytecode.Instr.of(Bytecode.Op.CALL_VIRTUAL, f.name, call.args.size()));

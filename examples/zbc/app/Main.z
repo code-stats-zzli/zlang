@@ -1,0 +1,11 @@
+import std.util.Counter;
+
+public static void main() {
+    Counter a = new Counter(3);
+    a.inc();
+    print(a.get());
+    Counter b = Counter.of(9);
+    print(b.get());
+    print(Counter.label());
+    print(count(std.util.Counter));
+}

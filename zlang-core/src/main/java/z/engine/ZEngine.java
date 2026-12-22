@@ -1,5 +1,6 @@
 package z.engine;
 
+import z.compiler.ZbcLibrary;
 import z.engine.api.LoadResult;
 import z.runtime.ObjectTable;
 
@@ -33,6 +34,8 @@ public final class ZEngine {
     private int lastFunctions;
     private int lastSources;
     private List<String> loadedSourceNames = new ArrayList<>();
+    private List<String> installedSources = new ArrayList<>();
+    private ZbcLibrary library = ZbcLibrary.empty();
 
     private ZEngine(Consumer<String> output) {
         this(output, null, null);
@@ -71,6 +74,22 @@ public final class ZEngine {
     public static ZEngine withStore(Consumer<String> sink, Supplier<ObjectTable> storeSupplier) {
         return new ZEngine(sink, null, storeSupplier);
     }
+
+    /** 创建引擎并挂载已编译 .zbc 类库（单文件或目录）。 */
+    public static ZEngine withLibrary(Consumer<String> sink, Path zbcPath) throws IOException {
+        ZEngine engine = new ZEngine(sink);
+        engine.loadLibrary(zbcPath);
+        return engine;
+    }
+
+    /** 挂载/替换 .zbc 类库；若已有源码则立即按新符号表重新校验安装。 */
+    public LoadResult loadLibrary(Path zbcPath) throws IOException {
+        library = ZbcLibrary.loadPath(zbcPath);
+        if (installedSources.isEmpty()) return null;
+        return install(installedSources, loadedSourceNames);
+    }
+
+    public ZbcLibrary library() { return library; }
 
     public LoadResult loadSource(String source) {
         return loadSource(source, "<source>.z");
@@ -135,6 +154,7 @@ public final class ZEngine {
         if (p == null) return new ArrayList<>();
         List<String> names = new ArrayList<>();
         for (z.lang.ast.Ast.ClassDecl c : p.classes) names.add(c.name);
+        for (z.lang.ast.Ast.ClassDecl c : library.signatures()) names.add(c.qualifiedName());
         return names;
     }
 
@@ -150,12 +170,13 @@ public final class ZEngine {
     private LoadResult install(List<String> sources, List<String> names) {
         boolean hadProgram = lastSources > 0;
         // 先让内核解析+校验+装配（失败则抛异常，旧版本保持不变）
-        kernel.install(sources);
+        kernel.install(sources, library);
         z.lang.ast.Ast.Program p = kernel.program();
         if (hadProgram) reloadCount++;
         lastSources = sources.size();
         lastClasses = p.classes.size();
         lastFunctions = p.functions.size();
+        installedSources = new ArrayList<>(sources);
         loadedSourceNames = new ArrayList<>(names);
         return new LoadResult("source", lastSources, lastClasses, lastFunctions, reloadCount);
     }

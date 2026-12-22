@@ -93,3 +93,88 @@ tag u8:
 - `callvirt`：先弹实参，再弹接收者；接收者放 `locals[0]`（`this`），参数从 `locals[1]` 起。
 - 类方法 `slot 0` 固定为 `this`；顶层函数从 `slot 0` 开始放参数。
 - 非 `void` 调用才把返回值压栈。
+
+---
+
+# 5. ZBC3：按类独立编译格式（当前实现）
+
+v1 格式保留作历史规格；当前 `z.compiler.Zbc3` 使用 **ZBC3**，不依赖 Java 序列化，
+可按单个类独立分发为 `.zbc`，也可打包为多类库包。所有整数为有符号 big-endian，
+字符串为 `i32 length + UTF-8 bytes`。
+
+## 5.1 单类文件（writeClass / readClass）
+
+```
+magic             4 bytes   = "ZBC3" (ASCII)
+version           i32       = 1
+pool_count        i32
+pool[]            UTF8                     // 字符串常量池（0-based）
+class_name        UTF8                     // 全限定名，如 std.util.Counter
+is_interface      u8
+interface_count   i32
+interfaces[]      UTF8
+type_param_count  i32
+type_params[]     UTF8
+field_count       i32
+fields[]          { name UTF8, type UTF8 }
+method_count      i32
+methods[]         { key UTF8, MethodCode }
+has_constructor   u8
+constructor       MethodCode?              // has_constructor == 1 时存在
+```
+
+`MethodCode`：
+
+```
+name              UTF8
+owner             UTF8
+return_type       UTF8
+is_static         u8
+param_count       i32
+params[]          { name UTF8, type UTF8 }
+code_count        i32
+code[]            { op i16, a Operand, b Operand }
+handler_count     i32
+handlers[]        { from i32, to i32, target i32, catch_type_idx i32 }  // -1 = finally
+```
+
+`Operand`：
+
+```
+tag u8:
+  0 = NULL
+  1 = INT      : i32
+  2 = LONG     : i64
+  3 = FLOAT    : f32
+  4 = DOUBLE   : f64
+  5 = BOOL     : u8
+  6 = STRING   : pool_idx i32
+  7 = TYPE     : pool_idx i32            // 池内为 ZType.persist() 文本
+  8 = LABEL    : target i32              // 已解析的绝对 pc
+```
+
+类型文本（`ZType.persist()` / `ZType.parse()`）：八基本类型与 `void`/`null` 直接写名字；
+引用写 `ref:全限定名` 或 `ref:名<参数,...>`；数组写 `array:元素类型`。
+
+操作码取 `Bytecode.Op.ordinal()`，**只能在枚举末尾追加**，不得重排或删除，
+以保证已分发的 `.zbc` 可跨版本读取。
+
+## 5.2 库包（writeLibrary / readLibrary）
+
+```
+magic             4 bytes   = "ZBC3"
+version           i32       = 1
+class_count       i32
+units[]           { length i32, bytes[length] = 单类 ZBC3 }
+```
+
+## 5.3 符号表与加载契约
+
+- `Zbc3.signature(ClassCode)` 从编译产物生成 `Ast.ClassDecl`（仅字段/方法/接口/泛型签名，
+  方法体为 `null`），供 `Sema.check(program, externalSignatures, natives)` 在**无源码**时做类型检查。
+- `ZbcLibrary` 按文件或目录加载 `.zbc`，同时提供 `signatures()` 与 `classes()`。
+- `Vm` 接收 `Map<String, ClassCode>` 外部类库，可执行库方法体；
+  `ZEngine` 通过 `z.runtime.LibraryBridge` 把库调用从源码解释器桥接到共享同一
+  `ObjectTable` 的 `Vm`，保证统一 OID 与双模式一致。
+- 命令行：`z.compiler.ZbcMain` 独立编译 `.z` → `.zbc`；`z.compiler.Main`/`z.vm.Main`
+  支持 `--lib <zbc-dir>` 挂载已编译类库。

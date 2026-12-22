@@ -5,10 +5,12 @@ import z.compiler.Compiler;
 import z.lang.Parser;
 import z.lang.Sema;
 import z.lang.ast.Ast;
+import z.runtime.NativeRegistry;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
+import java.util.List;
 
 /**
  * zc 入口：zc input.z -o output.zbc
@@ -23,17 +25,22 @@ public final class Main {
         }
         String input = args[0];
         String output = "out.zbc";
+        String libPath = null;
         for (int i = 1; i < args.length; i++) {
             if ("-o".equals(args[i]) && i + 1 < args.length) {
                 output = args[++i];
+            } else if ("--lib".equals(args[i]) && i + 1 < args.length) {
+                libPath = args[++i];
             }
         }
 
         try {
+            ZbcLibrary library = libPath == null ? ZbcLibrary.empty() : ZbcLibrary.loadPath(Paths.get(libPath));
+            List<Ast.ClassDecl> signatures = library.signatures();
             String source = new String(Files.readAllBytes(Paths.get(input)), StandardCharsets.UTF_8);
             Ast.Program program = Parser.parse(source);
-            Sema.check(program);
-            Bytecode.ProgramCode code = Compiler.compile(program);
+            Sema.check(program, signatures, NativeRegistry.standard());
+            Bytecode.ProgramCode code = Compiler.compile(program, NativeRegistry.standard(), signatures);
             byte[] bytes = Bytecode.write(code);
             Files.write(Paths.get(output), bytes);
 

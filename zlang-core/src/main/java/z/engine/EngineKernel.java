@@ -1,16 +1,19 @@
 package z.engine;
 
+import z.compiler.Bytecode;
+import z.compiler.ZbcLibrary;
 import z.lang.Parser;
 import z.lang.Sema;
 import z.lang.ast.Ast;
 import z.runtime.Interpreter;
+import z.runtime.LibraryBridge;
 import z.runtime.NativeRegistry;
 import z.runtime.ObjectHeap;
 import z.runtime.ObjectTable;
 import z.runtime.ZObject;
+import z.vm.Vm;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -47,6 +50,12 @@ final class EngineKernel {
 
     /** 原子安装：先解析+校验+构建新解释器，全部成功才替换旧版本。 */
     void install(List<String> sources) {
+        install(sources, ZbcLibrary.empty());
+    }
+
+    /** 原子安装源码与已编译 .zbc 类库；类库以签名参与 Sema，以字节码参与执行。 */
+    void install(List<String> sources, ZbcLibrary library) {
+        ZbcLibrary libs = library == null ? ZbcLibrary.empty() : library;
         List<Ast.ClassDecl> classes = new ArrayList<>();
         List<Ast.MethodDecl> functions = new ArrayList<>();
         List<Ast.ExternDecl> externs = new ArrayList<>();
@@ -60,9 +69,19 @@ final class EngineKernel {
             imports.addAll(parsed.imports);
             if (!parsed.packageName.isEmpty()) packageName = parsed.packageName;
         }
+        List<String> starImports = new ArrayList<>();
+        for (String imp : imports) if (imp.endsWith(".*")) starImports.add(imp);
+        for (String imp : starImports) {
+            String pkg = imp.substring(0, imp.length() - 1);
+            for (String full : libs.classes().keySet()) {
+                if (full.startsWith(pkg) && full.lastIndexOf('.') == pkg.length() - 1) {
+                    imports.add(full);
+                }
+            }
+        }
         Ast.Program merged = new Ast.Program(packageName, imports, classes, functions, externs);
         NativeRegistry natives = NativeRegistry.standard();
-        Sema.check(merged, Collections.emptyList(), natives);
+        Sema.check(merged, libs.signatures(), natives);
 
         ToIntFunction<String> effectiveCount = instanceCount;
         if (effectiveCount == null && storeSupplier != null) {
@@ -78,6 +97,10 @@ final class EngineKernel {
                             break;
                         }
                     }
+                    if (target.equals(name)) {
+                        String resolved = libs.resolve(name, loaded.packageName, loaded.imports);
+                        if (resolved != null) target = resolved;
+                    }
                 }
                 int n = 0;
                 for (ZObject o : t.all()) if (target.equals(o.className)) n++;
@@ -85,7 +108,25 @@ final class EngineKernel {
             };
         }
         ObjectHeap nextHeap = new ObjectHeap(storeSupplier);
-        Interpreter next = new Interpreter(merged, output, nextHeap, effectiveCount, storeSupplier, natives);
+        Vm libraryVm = new Vm(new Bytecode.ProgramCode(), output, effectiveCount,
+                nextHeap::table, natives, libs.classes());
+        final Ast.Program loaded = merged;
+        LibraryBridge bridge = new LibraryBridge() {
+            @Override public boolean hasClass(String fullName) {
+                return libs.resolve(fullName, loaded.packageName, loaded.imports) != null;
+            }
+            @Override public Object callMethod(ZObject object, String name, List<Object> args) {
+                return libraryVm.callMethod(object, name, args);
+            }
+            @Override public Object callStatic(String className, String name, List<Object> args) {
+                return libraryVm.callStatic(className, name, args);
+            }
+            @Override public ZObject newObject(String className, List<Object> args) {
+                return libraryVm.newObject(className, args);
+            }
+        };
+        Interpreter next = new Interpreter(merged, output, nextHeap, effectiveCount,
+                storeSupplier, natives, bridge);
         // 全部成功后才原子替换
         program = merged;
         heap = nextHeap;

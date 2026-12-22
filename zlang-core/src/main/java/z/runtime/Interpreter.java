@@ -29,6 +29,8 @@ public final class Interpreter {
     private final ToIntFunction<String> instanceCount;
     /** 原生函数白名单，与虚拟机共用。 */
     private final NativeRegistry natives;
+    /** 已编译 .zbc 类库调用桥；为空时仅执行源码类。 */
+    private final LibraryBridge bridge;
     /** 活动调用帧的局部环境，作为 GC 根集。 */
     private final Deque<Env> activeEnvs = new ArrayDeque<>();
     /** GC 根集视图：遍历所有活动帧链中的对象引用。 */
@@ -76,18 +78,46 @@ public final class Interpreter {
     public Interpreter(Ast.Program program, Consumer<String> out, ObjectHeap heap,
                        ToIntFunction<String> instanceCount, Supplier<ObjectTable> storeSupplier,
                        NativeRegistry natives) {
+        this(program, out, heap, instanceCount, storeSupplier, natives, null);
+    }
+
+    /** 完整注入并挂载已编译类库调用桥。 */
+    public Interpreter(Ast.Program program, Consumer<String> out, ObjectHeap heap,
+                       ToIntFunction<String> instanceCount, Supplier<ObjectTable> storeSupplier,
+                       NativeRegistry natives, LibraryBridge bridge) {
         this.program = program;
         this.out = out;
         this.heap = heap;
         this.instanceCount = instanceCount;
         this.storeSupplier = storeSupplier;
         this.natives = natives;
+        this.bridge = bridge;
         if (heap != null) heap.setRootSource(rootSource);
         for (Ast.ClassDecl c : program.classes) {
             classes.put(c.qualifiedName(), c);
             directParents.put(c.qualifiedName(), c.interfaces);
         }
         for (Ast.MethodDecl f : program.functions) functions.put(f.name, f);
+    }
+
+    /** 按当前包与 import 解析已编译类库的类名。 */
+    private String resolveLibraryClass(String raw) {
+        if (raw == null || bridge == null) return null;
+        if (bridge.hasClass(raw)) return raw;
+        if (raw.contains(".")) return null;
+        String pkg = program.packageName == null ? "" : program.packageName;
+        if (!pkg.isEmpty() && bridge.hasClass(pkg + "." + raw)) return pkg + "." + raw;
+        if (program.imports != null) {
+            for (String imp : program.imports) {
+                if (imp.endsWith(".*")) {
+                    String candidate = imp.substring(0, imp.length() - 1) + raw;
+                    if (bridge.hasClass(candidate)) return candidate;
+                } else if (imp.endsWith("." + raw) && bridge.hasClass(imp)) {
+                    return imp;
+                }
+            }
+        }
+        return null;
     }
 
     /** 按全限定名或唯一短名查找类声明。 */
@@ -162,6 +192,9 @@ public final class Interpreter {
 
     public Object callMethod(ZObject object, String name, List<Object> args) {
         if (object instanceof ZString) return StringMethods.invoke(table(), (ZString) object, name, args);
+        if (bridge != null && bridge.hasClass(object.className)) {
+            return bridge.callMethod(object, name, args);
+        }
         Ast.ClassDecl cls = classDecl(object.className);
         if (cls == null) throw new IllegalStateException("未定义类: " + object.className);
         Ast.MethodDecl m = selectMethod(cls, name, args, false);
@@ -172,7 +205,11 @@ public final class Interpreter {
     public ZObject newObject(String className, List<Object> args) {
         if ("String".equals(className)) throw new IllegalStateException("String 是内置类，请使用字符串字面量创建");
         Ast.ClassDecl cls = classDecl(className);
-        if (cls == null) throw new IllegalStateException("未定义类: " + className);
+        if (cls == null) {
+            String lib = resolveLibraryClass(className);
+            if (lib != null) return bridge.newObject(lib, args);
+            throw new IllegalStateException("未定义类: " + className);
+        }
         String full = cls.qualifiedName();
         List<String> parents = TypeHierarchy.collect(directParents, full);
         ZObject object;
@@ -382,6 +419,11 @@ public final class Interpreter {
         }
         if (expr instanceof Ast.FieldAccess) {
             Ast.FieldAccess f = (Ast.FieldAccess) expr;
+            String ownerName = z.lang.Sema.qualifiedNameOf(f.object);
+            if (ownerName != null && env.get(ownerName) == null
+                    && (classDecl(ownerName) != null || resolveLibraryClass(ownerName) != null)) {
+                throw new IllegalStateException("暂不支持静态字段访问: " + ownerName + "." + f.name);
+            }
             Object target = eval(f.object, env);
             if (target instanceof ZArray) {
                 if ("length".equals(f.name)) return ((ZArray) target).length();
@@ -477,9 +519,26 @@ public final class Interpreter {
 
         if (call.callee instanceof Ast.FieldAccess) {
             Ast.FieldAccess f = (Ast.FieldAccess) call.callee;
+            String ownerName = z.lang.Sema.qualifiedNameOf(f.object);
+            if (ownerName != null && env.get(ownerName) == null) {
+                int dot = ownerName.lastIndexOf('.');
+                if (dot < 0 || env.get(ownerName.substring(0, dot)) == null) {
+                    String lib = resolveLibraryClass(ownerName);
+                    if (lib != null) return bridge.callStatic(lib, f.name, args);
+                    Ast.ClassDecl ref = classDecl(ownerName);
+                    if (ref != null) {
+                        Ast.MethodDecl m = selectMethod(ref, f.name, args, true);
+                        if (m == null) throw new IllegalStateException(ref.name + " 没有匹配的静态方法 " + f.name);
+                        return call(m, null, args);
+                    }
+                }
+            }
             ZObject object = asObject(eval(f.object, env));
             if (object instanceof ZString) {
                 return StringMethods.invoke(table(), (ZString) object, f.name, args);
+            }
+            if (bridge != null && bridge.hasClass(object.className)) {
+                return bridge.callMethod(object, f.name, args);
             }
             Ast.ClassDecl cls = classDecl(object.className);
             if (cls == null) throw new IllegalStateException("未定义类: " + object.className);

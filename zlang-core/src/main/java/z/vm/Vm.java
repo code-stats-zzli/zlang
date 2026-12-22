@@ -32,34 +32,67 @@ public final class Vm {
     private final Supplier<ObjectTable> storeSupplier;
     /** 原生函数白名单，与解释器共用。 */
     private final NativeRegistry natives;
+    /** 外部 .zbc 类库（无源码，仅字节码与签名）。 */
+    private final Map<String, Bytecode.ClassCode> library;
 
     public Vm(Bytecode.ProgramCode program, Consumer<String> out) {
-        this(program, out, null, null, NativeRegistry.standard());
+        this(program, out, null, null, NativeRegistry.standard(), Collections.emptyMap());
     }
 
     public Vm(Bytecode.ProgramCode program, Consumer<String> out,
               ToIntFunction<String> instanceCount) {
-        this(program, out, instanceCount, null, NativeRegistry.standard());
+        this(program, out, instanceCount, null, NativeRegistry.standard(), Collections.emptyMap());
     }
 
     public Vm(Bytecode.ProgramCode program, Consumer<String> out,
               ToIntFunction<String> instanceCount, Supplier<ObjectTable> storeSupplier) {
-        this(program, out, instanceCount, storeSupplier, NativeRegistry.standard());
+        this(program, out, instanceCount, storeSupplier, NativeRegistry.standard(), Collections.emptyMap());
     }
 
     public Vm(Bytecode.ProgramCode program, Consumer<String> out,
               ToIntFunction<String> instanceCount, Supplier<ObjectTable> storeSupplier,
               NativeRegistry natives) {
+        this(program, out, instanceCount, storeSupplier, natives, Collections.emptyMap());
+    }
+
+    public Vm(Bytecode.ProgramCode program, Consumer<String> out,
+              ToIntFunction<String> instanceCount, Supplier<ObjectTable> storeSupplier,
+              NativeRegistry natives, Map<String, Bytecode.ClassCode> library) {
         this.program = program;
         this.out = out;
         this.instanceCount = instanceCount;
         this.storeSupplier = storeSupplier;
         this.natives = natives;
+        this.library = library == null ? Collections.emptyMap() : library;
+    }
+
+    private Map<String, Bytecode.ClassCode> allClasses() {
+        if (library.isEmpty()) return program.classes;
+        Map<String, Bytecode.ClassCode> all = new HashMap<>(program.classes);
+        all.putAll(library);
+        return all;
+    }
+
+    /** 按全限定名或唯一短名查找源码类 / 类库类。 */
+    private Bytecode.ClassCode classCode(String name) {
+        if (name == null) return null;
+        Bytecode.ClassCode exact = program.classes.get(name);
+        if (exact != null) return exact;
+        exact = library.get(name);
+        if (exact != null) return exact;
+        if (name.contains(".")) return null;
+        for (Bytecode.ClassCode cls : program.classes.values()) {
+            if (cls.name.equals(name) || cls.name.endsWith("." + name)) return cls;
+        }
+        for (Bytecode.ClassCode cls : library.values()) {
+            if (cls.name.equals(name) || cls.name.endsWith("." + name)) return cls;
+        }
+        return null;
     }
 
     private Map<String, List<String>> directParents() {
         Map<String, List<String>> out = new HashMap<>();
-        for (Bytecode.ClassCode cls : program.classes.values()) {
+        for (Bytecode.ClassCode cls : allClasses().values()) {
             out.put(cls.name, cls.interfaces);
         }
         return out;
@@ -83,29 +116,30 @@ public final class Vm {
 
     public Object callMethod(ZObject object, String name, List<Object> args) {
         if (object instanceof ZString) return StringMethods.invoke(table(), (ZString) object, name, args);
-        Bytecode.ClassCode cls = program.classes.get(object.className);
+        Bytecode.ClassCode cls = classCode(object.className);
         if (cls == null) throw new IllegalStateException("未定义类: " + object.className);
         Bytecode.MethodCode method = findMethod(cls, name, args, false);
         if (method == null) throw new IllegalStateException(object.className + " 没有匹配的方法 " + name);
         return invoke(method, args, object);
     }
 
+    /** 调用类库（或源码类）的静态方法。 */
+    public Object callStatic(String className, String name, List<Object> args) {
+        Bytecode.ClassCode cls = classCode(className);
+        if (cls == null) throw new IllegalStateException("未定义类: " + className);
+        Bytecode.MethodCode method = findMethod(cls, name, args, true);
+        if (method == null) throw new IllegalStateException(cls.name + " 没有匹配的静态方法 " + name);
+        return invoke(method, args, null);
+    }
+
     public ZObject newObject(String className, List<Object> args) {
         if ("String".equals(className)) throw new IllegalStateException("String 是内置类，请使用字符串字面量创建");
-        Bytecode.ClassCode cls = program.classes.get(className);
-        if (cls == null && className != null && !className.contains(".")) {
-            for (Bytecode.ClassCode candidate : program.classes.values()) {
-                if (candidate.name.equals(className) || candidate.name.endsWith("." + className)) {
-                    cls = candidate;
-                    break;
-                }
-            }
-        }
+        Bytecode.ClassCode cls = classCode(className);
         if (cls == null) throw new IllegalStateException("未定义类: " + className);
         ObjectTable t = table();
-        List<String> parents = TypeHierarchy.collect(directParents(), className);
-        ZObject object = t == null ? new ZObject(0, className, parents)
-                : new ZObject(t.allocateOid(), className, parents);
+        List<String> parents = TypeHierarchy.collect(directParents(), cls.name);
+        ZObject object = t == null ? new ZObject(0, cls.name, parents)
+                : new ZObject(t.allocateOid(), cls.name, parents);
         if (t != null) t.put(object);
         for (Bytecode.FieldCode field : cls.fields) object.fields.put(field.name, field.type.zeroValue());
         if (cls.constructor != null) invoke(cls.constructor, args, object);
@@ -117,7 +151,7 @@ public final class Vm {
         Frame frame = new Frame(method, self);
         frame.locals.put("$this", self);
         frame.locals.put("$class", method.owner);
-        Bytecode.ClassCode ownerCls = program.classes.get(method.owner);
+        Bytecode.ClassCode ownerCls = classCode(method.owner);
         List<String> typeParams = ownerCls == null ? Collections.emptyList() : ownerCls.typeParams;
         for (int i = 0; i < method.params.size(); i++) {
             ZType target = Generics.erase(method.paramTypes.get(i), typeParams);
@@ -226,7 +260,7 @@ public final class Vm {
                     if (target != null) {
                         frame.stack.add(invoke(target, args, null));
                     } else {
-                        Bytecode.ClassCode cls = program.classes.get(frame.locals.get("$class"));
+                        Bytecode.ClassCode cls = classCode((String) frame.locals.get("$class"));
                         boolean requireStatic = frame.locals.get("$this") == null;
                         Bytecode.MethodCode m = cls == null ? null : findMethod(cls, name, args, requireStatic);
                         if (m == null) throw new IllegalStateException("未定义函数或方法: " + name);
@@ -243,11 +277,20 @@ public final class Vm {
                         frame.stack.add(StringMethods.invoke(table(), (ZString) object, (String) ins.a, args));
                         break;
                     }
-                    Bytecode.ClassCode cls = program.classes.get(object.className);
+                    Bytecode.ClassCode cls = classCode(object.className);
                     if (cls == null) throw new IllegalStateException("未定义类: " + object.className);
                     Bytecode.MethodCode m = findMethod(cls, (String) ins.a, args, false);
                     if (m == null) throw new IllegalStateException(object.className + " 没有匹配的方法 " + ins.a);
                     frame.stack.add(invoke(m, args, object));
+                    break;
+                }
+                case CALL_STATIC: {
+                    int count = (Integer) ins.b;
+                    List<Object> args = popArgs(frame, count);
+                    String target = (String) ins.a;
+                    int dot = target.lastIndexOf('.');
+                    if (dot < 0) throw new IllegalStateException("非法静态方法目标: " + target);
+                    frame.stack.add(callStatic(target.substring(0, dot), target.substring(dot + 1), args));
                     break;
                 }
                 case NEW: {
@@ -304,7 +347,8 @@ public final class Vm {
                     break;
                 case INSTANCES: {
                     String className = (String) ins.a;
-                    int value = instanceCount == null ? 0 : instanceCount.applyAsInt(className);
+                    int value = instanceCount != null ? instanceCount.applyAsInt(className)
+                            : countInTable(className);
                     frame.stack.add(value);
                     break;
                 }
@@ -330,6 +374,22 @@ public final class Vm {
         return null;
     }
 
+    /** 未注入宿主计数源时，从统一对象表统计存活实例。 */
+    private int countInTable(String className) {
+        ObjectTable t = table();
+        if (t == null || className == null) return 0;
+        int n = 0;
+        for (z.runtime.ZObject obj : t.all()) {
+            if (className.equals(obj.className)) n++;
+        }
+        if (n > 0 || !className.contains(".")) return n;
+        String shortName = className.substring(className.lastIndexOf('.') + 1);
+        for (z.runtime.ZObject obj : t.all()) {
+            if (obj.className.endsWith("." + shortName)) n++;
+        }
+        return n;
+    }
+
     /** 按异常抛出位置与类型查找 catch；无匹配时返回 finally 处理器。 */
     private static Bytecode.ExceptionEntry findHandler(Bytecode.MethodCode method, int pc, Object payload) {
         Bytecode.ExceptionEntry fallback = null;
@@ -349,7 +409,7 @@ public final class Vm {
                                            List<Object> args, boolean requireStatic) {
         List<Bytecode.MethodCode> candidates = new ArrayList<>(cls.methods.values());
         if (cls.isInterface) {
-            for (Bytecode.ClassCode other : program.classes.values()) {
+            for (Bytecode.ClassCode other : allClasses().values()) {
                 if (other.isInterface || !other.interfaces.contains(cls.name)) continue;
                 candidates.addAll(other.methods.values());
             }

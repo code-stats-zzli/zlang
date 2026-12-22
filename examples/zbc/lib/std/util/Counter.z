@@ -1,0 +1,25 @@
+package std.util;
+
+class Counter {
+    private int value;
+
+    public Counter(int start) {
+        this.value = start;
+    }
+
+    public void inc() {
+        this.value = this.value + 1;
+    }
+
+    public int get() {
+        return this.value;
+    }
+
+    public static Counter of(int start) {
+        return new Counter(start);
+    }
+
+    public static String label() {
+        return "counter";
+    }
+}

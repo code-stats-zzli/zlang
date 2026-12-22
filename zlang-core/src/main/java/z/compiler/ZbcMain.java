@@ -1,0 +1,95 @@
+package z.compiler;
+
+import z.lang.Parser;
+import z.lang.ast.Ast;
+import z.runtime.NativeRegistry;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+/**
+ * ZBC3 独立类库编译入口：zc3 <输入.z 或目录> [-o 输出.zbc | --out-dir 目录] [--lib 已编译类库目录]。
+ *
+ * <p>每个源文件独立解析、校验并编译为 .zbc（按 package 生成子目录），
+ * 编译期只依赖 --lib 指向的已编译类库签名，不需要库源码。</p>
+ */
+public final class ZbcMain {
+    private ZbcMain() {}
+
+    public static void main(String[] args) {
+        if (args.length < 1) {
+            System.err.println("用法: zc3 <input.z|--lib-dir dir> [-o output.zbc|--out-dir dir] [--lib zbc-dir]");
+            System.exit(1);
+        }
+        try {
+            run(args);
+        } catch (Exception e) {
+            System.err.println("编译错误: " + e.getMessage());
+            System.exit(1);
+        }
+    }
+
+    public static void run(String[] args) throws IOException {
+        String input = null;
+        String output = null;
+        String outDir = null;
+        String libPath = null;
+        for (int i = 0; i < args.length; i++) {
+            String arg = args[i];
+            if ("-o".equals(arg) && i + 1 < args.length) output = args[++i];
+            else if ("--out-dir".equals(arg) && i + 1 < args.length) outDir = args[++i];
+            else if ("--lib".equals(arg) && i + 1 < args.length) libPath = args[++i];
+            else if (arg.startsWith("--lib=")) libPath = arg.substring("--lib=".length());
+            else if (input == null) input = arg;
+            else throw new IllegalArgumentException("未知参数: " + arg);
+        }
+        if (input == null) throw new IllegalArgumentException("缺少输入路径");
+
+        ZbcLibrary external = libPath == null ? ZbcLibrary.empty() : ZbcLibrary.loadPath(Paths.get(libPath));
+        List<Ast.ClassDecl> signatures = external.signatures();
+        NativeRegistry natives = NativeRegistry.standard();
+        Path in = Paths.get(input);
+        List<Path> sources = new ArrayList<>();
+        if (Files.isDirectory(in)) {
+            try (Stream<Path> stream = Files.walk(in)) {
+                sources.addAll(stream.filter(Files::isRegularFile)
+                        .filter(p -> p.getFileName().toString().endsWith(".z"))
+                        .sorted().collect(Collectors.toList()));
+            }
+        } else {
+            sources.add(in);
+        }
+        if (sources.isEmpty()) throw new IOException("目录中没有 .z 源文件: " + in);
+
+        List<byte[]> outputs = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        for (Path source : sources) {
+            String text = new String(Files.readAllBytes(source), StandardCharsets.UTF_8);
+            byte[] bytes = Compiler.compileClassSource(text, signatures, natives);
+            Bytecode.ClassCode cls = Zbc3.readClass(bytes);
+            outputs.add(bytes);
+            names.add(cls.name.replace('.', '/') + ".zbc");
+            System.out.println("编译成功: " + cls.name + " (" + bytes.length + " 字节)");
+        }
+        if (output != null) {
+            if (outputs.size() != 1) throw new IllegalArgumentException("-o 仅支持单文件输入");
+            Path out = Paths.get(output);
+            if (out.getParent() != null) Files.createDirectories(out.getParent());
+            Files.write(out, outputs.get(0));
+        } else {
+            Path root = outDir == null ? Paths.get(".") : Paths.get(outDir);
+            for (int i = 0; i < outputs.size(); i++) {
+                Path target = root.resolve(names.get(i));
+                if (target.getParent() != null) Files.createDirectories(target.getParent());
+                Files.write(target, outputs.get(i));
+            }
+        }
+    }
+}

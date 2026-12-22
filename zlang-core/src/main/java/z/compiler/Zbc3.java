@@ -260,7 +260,7 @@ public final class Zbc3 {
             e.to = in.readInt();
             e.target = in.readInt();
             int catchIndex = in.readInt();
-            e.catchType = catchIndex < 0 ? null : pool.get(catchIndex);
+            e.catchType = catchIndex < 0 ? null : poolText(pool, catchIndex);
             m.handlers.add(e);
         }
         return m;
@@ -301,8 +301,8 @@ public final class Zbc3 {
             case TAG_FLOAT: return in.readFloat();
             case TAG_DOUBLE: return in.readDouble();
             case TAG_BOOL: return in.readBoolean();
-            case TAG_STRING: return pool.get(in.readInt());
-            case TAG_TYPE: return ZType.parse(pool.get(in.readInt()));
+            case TAG_STRING: return poolText(pool, in.readInt());
+            case TAG_TYPE: return ZType.parse(poolText(pool, in.readInt()));
             case TAG_LABEL: {
                 Bytecode.Label label = new Bytecode.Label();
                 label.target = in.readInt();
@@ -310,6 +310,11 @@ public final class Zbc3 {
             }
             default: throw new IOException("未知操作数标签: " + tag);
         }
+    }
+
+    private static String poolText(List<String> pool, int index) throws IOException {
+        if (index < 0 || index >= pool.size()) throw new IOException("常量池索引越界: " + index);
+        return pool.get(index);
     }
 
     private static void writeUTF(DataOutputStream out, String value) throws IOException {
@@ -320,6 +325,7 @@ public final class Zbc3 {
 
     private static String readUTF(DataInputStream in) throws IOException {
         int length = in.readInt();
+        if (length < 0 || length > 1 << 24) throw new IOException("非法字符串长度: " + length);
         byte[] data = new byte[length];
         in.readFully(data);
         return new String(data, StandardCharsets.UTF_8);

@@ -30,11 +30,17 @@ public final class Sema {
     }
 
     public static void check(Ast.Program program) {
-        new Sema(program, Collections.emptyList(), NativeRegistry.standard()).checkAll();
+        new Sema(program, Collections.emptyList(), NativeRegistry.standard()).checkAll(true);
     }
 
     public static void check(Ast.Program program, List<Ast.ClassDecl> externalClasses, NativeRegistry natives) {
-        new Sema(program, externalClasses, natives).checkAll();
+        new Sema(program, externalClasses, natives).checkAll(true);
+    }
+
+    /** 校验独立类库单元：允许不含 main 入口，外部类签名通过 externalClasses 提供。 */
+    public static void checkLibrary(Ast.Program program, List<Ast.ClassDecl> externalClasses,
+                                    NativeRegistry natives) {
+        new Sema(program, externalClasses, natives).checkAll(false);
     }
 
     private void registerClass(Ast.ClassDecl c) {
@@ -45,7 +51,7 @@ public final class Sema {
         shortNames.computeIfAbsent(shortName, k -> new ArrayList<>()).add(full);
     }
 
-    private void checkAll() {
+    private void checkAll(boolean requireMain) {
         // 内置 String 标准库类：以 ZObject 承载，占 oid、进关系图、可被 count(String) 统计。
         registerClass(builtinStringClass());
         registerClass(builtinExceptionClass());
@@ -60,9 +66,13 @@ public final class Sema {
         }
         for (Ast.ExternDecl e : program.externs) checkExtern(e);
         Ast.MethodDecl main = functions.get("main");
-        if (main == null) throw typeError(null, "缺少 main 入口");
-        if (!main.isStatic || !main.returnType.isVoid() || !main.params.isEmpty()) {
-            throw typeError(main.token, "main 必须是 public static void main()");
+        if (requireMain) {
+            if (main == null) throw typeError(null, "缺少 main 入口");
+            if (!main.isStatic || !main.returnType.isVoid() || !main.params.isEmpty()) {
+                throw typeError(main.token, "main 必须是 public static void main()");
+            }
+        } else if (main != null) {
+            throw typeError(main.token, "类库单元不能包含 main 入口");
         }
 
         for (Ast.ClassDecl c : program.classes) checkClass(c);
@@ -112,6 +122,16 @@ public final class Sema {
     private Ast.ClassDecl classOf(ZType type) {
         if (type == null || type.className == null) return null;
         return classes.get(resolve(type.className));
+    }
+
+    /** 若表达式为类名（而非变量），返回对应的类声明，用于静态成员访问。 */
+    private Ast.ClassDecl classRef(Ast.Expr expr, TypeEnv env) {
+        String raw = qualifiedNameOf(expr);
+        if (raw == null || env.get(raw) != null) return null;
+        int dot = raw.lastIndexOf('.');
+        if (dot >= 0 && env.get(raw.substring(0, dot)) != null) return null;
+        String full = resolve(raw);
+        return full == null ? null : classes.get(full);
     }
 
     private static Ast.ClassDecl builtinStringClass() {
@@ -359,6 +379,15 @@ public final class Sema {
         }
         if (expr instanceof Ast.FieldAccess) {
             Ast.FieldAccess f = (Ast.FieldAccess) expr;
+            Ast.ClassDecl ref = classRef(f.object, env);
+            if (ref != null) {
+                Ast.FieldDecl field = findField(ref, f.name);
+                if (field == null) throw typeError(f.token, ref.name + " 没有字段 " + f.name);
+                if (field.isPrivate && owner != null && !owner.qualifiedName().equals(ref.qualifiedName())) {
+                    throw typeError(f.token, "不能访问私有字段 " + ref.name + "." + f.name);
+                }
+                return substitute(field.type, ref, ZType.ref(ref.qualifiedName()));
+            }
             ZType objectType = typeOf(f.object, env, owner, isStatic);
             if (objectType.isArray()) {
                 if ("length".equals(f.name)) return ZType.INT;
@@ -499,6 +528,14 @@ public final class Sema {
         }
         if (call.callee instanceof Ast.FieldAccess) {
             Ast.FieldAccess f = (Ast.FieldAccess) call.callee;
+            Ast.ClassDecl ref = classRef(f.object, env);
+            if (ref != null) {
+                Ast.MethodDecl m = findMethod(ref.methods, f.name, argTypes, true, f.token, ref.typeParams);
+                if (m.isPrivate && owner != null && !owner.qualifiedName().equals(ref.qualifiedName())) {
+                    throw typeError(f.token, "不能访问私有方法 " + ref.name + "." + f.name);
+                }
+                return substitute(m.returnType, ref, ZType.ref(ref.qualifiedName()));
+            }
             ZType objectType = typeOf(f.object, env, owner, isStatic);
             Ast.ClassDecl cls = classOf(objectType);
             if (cls == null) throw typeError(f.token, "未知类型: " + objectType);

@@ -418,6 +418,32 @@ Diagnostic(code, severity, position, message)
 
 ---
 
+## 14A. 独立类库契约（已实现）
+
+语言层已补齐独立类库所需的五项能力，改动必须同时通过源码直跑与编译执行：
+
+| 能力 | 实现落点 | 约定 |
+|---|---|---|
+| `package` / `import` / 全限定名 | `TokenType`/`Lexer`/`Ast.Program`/`Ast.ClassDecl`/`Parser`/`Sema` | 类表按 `qualifiedName` 建键；`resolve` 顺序为当前包 > 显式 import > 唯一短名；无包源码完全兼容 |
+| `T[]` 数组与下标 | `ZType.ARRAY`/`ZArray`/`Ast.ArrayNew|ArrayInit|Index`/`Bytecode.Op.NEW_ARRAY|ARRAY_*` | `new T[n]`、`new T[] {...}`、`a[i]`、`a.length`；GC 根遍历数组元素 |
+| `extern` 原生函数 | `NativeRegistry` 白名单、`Ast.ExternDecl`、`Bytecode.Op.EXTERN` | 仅允许已注册签名（math/time/io），`Sema` 校验返回与参数类型，禁止反射与任意静态方法调用 |
+| 接口 / 异常 / 泛型 | `Ast.ClassDecl.isInterface|interfaces|typeParams`、`ZThrowSignal`、`TypeHierarchy`、`Generics` | 接口方法契约由 `Sema` 校验；`try/catch/finally/throw` 双模式一致；泛型按类型擦除实现，运行时无类型实参 |
+| 按类编译 + ZBC3 符号表 | `Zbc3`/`ZbcLibrary`/`ZbcMain`/`LibraryBridge` | 详见 `spec/zbc-format.md` 第 5 节；`Sema.check(program, signatures, natives)` 可从 `.zbc` 读签名，无需源码 |
+
+**静态调用**：`ClassName.method(args)` / `pkg.ClassName.method(args)` 在 `Sema` 按 `classRef` 解析，
+`Compiler` 发 `CALL_STATIC`（操作数 `全限定类名.方法名`），`Vm` 与 `Interpreter` 分别按静态方法分派。
+静态字段访问暂未支持，编译期给出明确诊断。
+
+**类库调用桥**：`z.runtime.LibraryBridge` 由 `z.engine.EngineKernel` 实现并注入 `Interpreter`，
+把库方法调用转发到共享同一 `ObjectTable` 与 `NativeRegistry` 的 `Vm`。`runtime` 不得依赖 `compiler`/`vm`，
+跨层只走 `LibraryBridge` 接口；库对象分配必须走 `ObjectTable.allocateOid()+put`，保证统一 OID。
+
+**命令行**：`z.compiler.ZbcMain <源文件或目录> --out-dir <目录> [--lib <已编译目录>]` 独立编译 `.zbc`；
+`z.compiler.Main` 与 `z.vm.Main` 支持 `--lib <目录>` 挂载类库；`ZEngine.loadLibrary(Path)` 可在源码直跑模式挂载 `.zbc`。
+示例见 `examples/zbc/build.sh`，双模式与符号表测试见 `z.test.StdlibFeatureTest`、`z.test.ZbcLibraryTest`。
+
+---
+
 ## 15. 当前任务切片建议
 
 结合现有任务列表：
