@@ -269,7 +269,7 @@ AI 生成 Z2 代码时必须遵守：
 2. 基本类型用八种：`byte short int long float double char boolean`；文本用标准库 `String`（`"..."`，占 oid、按内容驻留、`==` 比较内容）。
 3. `void` 只用于不返回值的方法。
 4. 引用类型必须是已存在的类名；`null` 只能用于引用。
-5. 支持 `T[]` 数组、类继承 `extends`、`static` 字段与 `static {}`、`final`、`synchronized`、接口、异常与类级泛型（类型擦除）；`String` 已实现为内置类，但不支持 `new String(...)`；标准库在 `stdlib/`。
+5. 支持 `T[]` 数组、类继承 `extends`、`static` 字段与 `static {}`、`final`、`synchronized`、接口、异常与类级泛型（类型擦除）、`enum` 与 `switch`、`@interface` 注解与运行期读取、8 个包装类与自动装箱拆箱；`String` 已实现为内置类，但不支持 `new String(...)`；标准库在 `stdlib/`，标准异常体系由 `stdlib/std/lang/*.z` 实现，内核仅保留未加载类库时的兼容引导签名，加载标准库后短名优先解析到 `std.lang.*`。
 6. 整数字面量要匹配类型：`long` 用 `L`，`float` 用 `f`，`double` 用 `d` 或默认小数。
 7. 窄化转换必须显式强转。
 8. 优先写小而纯的方法，便于类型检查与测试。
@@ -426,13 +426,13 @@ Diagnostic(code, severity, position, message)
 |---|---|---|
 | `package` / `import` / 全限定名 | `TokenType`/`Lexer`/`Ast.Program`/`Ast.ClassDecl`/`Parser`/`Sema` | 类表按 `qualifiedName` 建键；`resolve` 顺序为当前包 > 显式 import > 唯一短名；无包源码完全兼容 |
 | `T[]` 数组与下标 | `ZType.ARRAY`/`ZArray`/`Ast.ArrayNew|ArrayInit|Index`/`Bytecode.Op.NEW_ARRAY|ARRAY_*` | `new T[n]`、`new T[] {...}`、`a[i]`、`a.length`；GC 根遍历数组元素 |
-| `extern` 原生函数 | `NativeRegistry` 白名单、`Ast.ExternDecl`、`Bytecode.Op.EXTERN` | 仅允许已注册签名（math/time/io），`Sema` 校验返回与参数类型，禁止反射与任意静态方法调用 |
+| `extern` 原生函数 | `NativeRegistry` 白名单、`Ast.ExternDecl`、`Bytecode.Op.EXTERN` | 仅允许已注册签名（math/time/io/str/object/annotation/concurrent），`Sema` 校验返回与参数类型，禁止反射与任意静态方法调用 |
 | 接口 / 异常 / 泛型 | `Ast.ClassDecl.isInterface|interfaces|typeParams`、`ZThrowSignal`、`TypeHierarchy`、`Generics` | 接口方法契约由 `Sema` 校验；`try/catch/finally/throw` 双模式一致；泛型按类型擦除实现，运行时无类型实参 |
 | 按类编译 + ZBC3 符号表 | `Zbc3`/`ZbcLibrary`/`ZbcMain`/`LibraryBridge` | 详见 `spec/zbc-format.md` 第 5 节；`Sema.check(program, signatures, natives)` 可从 `.zbc` 读签名，无需源码 |
 
 **静态调用**：`ClassName.method(args)` / `pkg.ClassName.method(args)` 在 `Sema` 按 `classRef` 解析，
 `Compiler` 发 `CALL_STATIC`（操作数 `全限定类名.方法名`），`Vm` 与 `Interpreter` 分别按静态方法分派。
-静态字段访问暂未支持，编译期给出明确诊断。
+静态字段支持 `GET_STATIC`/`PUT_STATIC` 与 `<clinit>` / `static {}`；源码直跑跨库访问静态字段经 `LibraryBridge` 转发到 `Vm`。
 
 **类库调用桥**：`z.runtime.LibraryBridge` 由 `z.engine.EngineKernel` 实现并注入 `Interpreter`，
 把库方法调用转发到共享同一 `ObjectTable` 与 `NativeRegistry` 的 `Vm`。`runtime` 不得依赖 `compiler`/`vm`，
@@ -443,10 +443,12 @@ Diagnostic(code, severity, position, message)
 **标准目录**：标准类库源码与构建工具统一放在仓库根 `stdlib/`，按 package 分目录（`stdlib/std/<pkg>/<Class>.z`），
 每个源文件恰好一个顶层类，可带顶层 `extern` 声明；禁止把标准库源码放进 `examples/`。
 `bash stdlib/build.sh [输出目录]` 逐文件编译为 ZBC3 `.zbc`（默认 `build/stdlib/lib/<pkg>/<Class>.zbc`）。
-当前已落地 18 个标准类，按包分目录：`std.concurrent.{Mutex,AtomicInt,Thread}`、
-`std.io.Console`、`std.json.Json`、`std.lang.{Double,Integer,StringBuilder}`、
-`std.math.{Math,MathExt}`、`std.text.Strings`、`std.time.{Clock,Time}`、
-`std.util.{ArrayUtil,Counter,IntList,Pair,StringList}`；`String` 仍由 `Sema.builtinStringClass()` 内置。
+当前 `z.stdlib` 版本 `2.5.0`（`minZbcVersion = 4`），共 57 个 Z 源码类，按包分目录：
+`std.concurrent.{Mutex,AtomicInt,Thread}`、`std.io.Console`、`std.json.Json`、
+`std.lang`（8 个包装类、`StringBuilder`、23 个标准异常/错误类）、
+`std.math.{Math,MathExt}`、`std.reflect.Annotations`、`std.text.Strings`、
+`std.time.{Clock,Time}`、`std.util.{List,ArrayList,Map,HashMap,Set,HashSet,Objects,Optional,Arrays,ArrayUtil,Counter,IntList,Pair,StringList}`；
+`String` 仍由 `Sema.builtinStringClass()` 内置。
 `stdlib/zlib.json` 是类库清单（名称、版本、最低 ZBC 版本、原生白名单与依赖），
 `z.compiler.ZbcDocMain` 可导出 `API.md`，`z.engine.ZTestMain` 运行 `stdlib/tests/*.z` 里的 `test*` 函数，
 Web 演示台通过 `/api/library` 与 `/api/library/load` 挂载白名单类库。
@@ -467,6 +469,21 @@ Web 演示台通过 `/api/library` 与 `/api/library/load` 挂载白名单类库
 **跨线程共享不变量**：Z 对象直接共享同一 `ZObject` 实例与 OID；对共享字段的复合读改写必须由
 `synchronized` / `Mutex` / `AtomicInt` 保护；禁止在 Z 线程中调用 `ZEngine.load`/`reload`（写锁会等待读锁释放导致自锁）。
 `ZType.OBJECT` 的文本形式为 `Object`，可作为 `extern` 参数类型并安全往返 `.zbc`。
+
+### 14C. 枚举、注解、集合、字符串工具与异常体系契约（已实现）
+
+| 能力 | 实现落点 | 约定 |
+|---|---|---|
+| `enum` 与 `switch` | `TokenType`/`Lexer`/`Parser.parseEnum|parseSwitch`/`Ast.ClassDecl.isFinal` | `enum` 降级为 `final class`，生成 `name()/ordinal()/toString()/values()/valueOf()`，常量为 `<clinit>` 构造的 `public static final` 字段；`switch` 降级为 `if/else` 链，支持 int/String/枚举常量与空 case 穿透 |
+| `@interface` 与运行期注解 | `Ast.Annotation`、`AnnotationStore`、`Zbc3.VERSION=4`、`std.reflect.Annotations` | 编译期内置 `@Override/@Deprecated` 校验；注解与 `@interface` 默认值写入 `.zbc`，运行期通过 `annotation.*` 原生与 `std.reflect.Annotations` 只读查询 |
+| 包装类与自动装箱拆箱 | `Values.unbox/convertWithTable/cast`、`Sema.isBoxingCompatible`、`Vm.matchesParam` | 8 个包装类为 `std.lang.*` 普通 `ZObject`（字段名 `value`）；赋值/传参走溢出检查，显式强转 `(byte)/(short)/(char)` 走回绕语义；`Object` 参数接受任意值并自动装箱 |
+| 集合框架 | `stdlib/std/util/{List,ArrayList,Map,HashMap,Set,HashSet}.z` | 泛型擦除后的 `Object` 元素；`HashMap` 开放定址 + 线性探测，依赖 `object.hash/object.equals`；`ArrayList` 基于可扩容 `Object[]` |
+| 字符串与工具 | `Sema.builtinStringClass()`、`StringMethods.invoke|invokeStatic`、`stdlib/std/lang/StringBuilder.z`、`stdlib/std/util/{Objects,Optional,Arrays}.z` | `StringBuilder` 以 `char[]` 缓冲倍增扩容；内置 `String` 与 `std.text.Strings` 提供 `split/join/format/startsWith/endsWith/repeat/...`；`Arrays.sort` 覆盖 `int[]/long[]/double[]/String[]` |
+| 标准异常体系 | `stdlib/std/lang/*.z`（23 个类）、`Sema.builtinClasses()`、`Compiler.builtinClassCodes()` | 标准异常由 Z 源码实现并通过 `TypeHierarchy` 层级匹配；内核仅保留未加载类库时的兼容引导签名；`Sema.resolve`、`Interpreter`（经 `LibraryBridge.resolveClassName`）与 `Vm.resolveShortName` 在同名冲突时优先带包的 `std.lang.*` |
+
+**构建注意**：标准库类间存在继承与前向引用，`stdlib/build.sh`、`StdlibLibraryTest.buildStdlib()` 与
+`ConcurrencyTest.buildStdlib()` 采用多遍编译（先容忍前向引用产出签名，最后一遍完整编译）。
+编译单文件时 `ZbcMain` 会排除当前源文件自身的旧签名，避免同名类重复定义。
 
 ---
 
