@@ -1,0 +1,28 @@
+package std.io;
+
+import std.lang.StringBuilder;
+
+/** 字符输出流抽象基类：子类实现 write(String)。 */
+public class Writer implements AutoCloseable {
+    public void write(String text) {
+        throw new UnsupportedOperationException("Writer.write 未实现");
+    }
+
+    public void writeChar(int c) {
+        StringBuilder sb = new StringBuilder();
+        sb.append((char) c);
+        write(sb.toString());
+    }
+
+    public void writeLine(String text) {
+        write(text);
+        write("\n");
+    }
+
+    public void flush() {
+    }
+
+    public void close() {
+        flush();
+    }
+}

@@ -1,0 +1,49 @@
+package std.io;
+
+/** 字节输入流抽象基类：子类实现 read()，其余方法基于它复用。 */
+public class InputStream implements AutoCloseable {
+    /** 读取下一个字节（0..255），到达流末尾返回 -1。 */
+    public int read() {
+        return -1;
+    }
+
+    /** 读取最多 max 个字节，返回实际读到的字节数组。 */
+    public byte[] readExact(int max) {
+        byte[] data = new byte[max];
+        int count = 0;
+        while (count < max) {
+            int b = read();
+            if (b < 0) break;
+            data[count] = (byte) b;
+            count = count + 1;
+        }
+        return copyOf(data, count);
+    }
+
+    /** 读取流内剩余全部字节。 */
+    public byte[] readAll() {
+        byte[] data = new byte[256];
+        int count = 0;
+        while (true) {
+            int b = read();
+            if (b < 0) break;
+            if (count == data.length) {
+                byte[] next = new byte[data.length * 2];
+                for (int i = 0; i < count; i++) next[i] = data[i];
+                data = next;
+            }
+            data[count] = (byte) b;
+            count = count + 1;
+        }
+        return copyOf(data, count);
+    }
+
+    private byte[] copyOf(byte[] src, int len) {
+        byte[] out = new byte[len];
+        for (int i = 0; i < len; i++) out[i] = src[i];
+        return out;
+    }
+
+    public void close() {
+    }
+}

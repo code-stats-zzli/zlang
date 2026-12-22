@@ -1,0 +1,6 @@
+package std.io;
+
+/** 可关闭资源契约；try-with-resources 会自动调用 close()。 */
+public interface AutoCloseable {
+    void close();
+}

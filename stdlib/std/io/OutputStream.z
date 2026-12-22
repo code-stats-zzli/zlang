@@ -1,0 +1,24 @@
+package std.io;
+
+/** 字节输出流抽象基类：子类实现 write(int)，其余方法基于它复用。 */
+public class OutputStream implements AutoCloseable {
+    /** 写出一个字节（取低 8 位）。 */
+    public void write(int b) {
+        throw new UnsupportedOperationException("OutputStream.write 未实现");
+    }
+
+    public void write(byte[] data) {
+        write(data, 0, data.length);
+    }
+
+    public void write(byte[] data, int off, int len) {
+        for (int i = 0; i < len; i++) write(data[off + i]);
+    }
+
+    public void flush() {
+    }
+
+    public void close() {
+        flush();
+    }
+}
