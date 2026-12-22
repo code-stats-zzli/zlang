@@ -19,7 +19,7 @@ mkdir -p "$OUT"
 SOURCES=$(find "$ROOT/stdlib" -path "$ROOT/stdlib/tests" -prune -o -type f -name '*.z' -print | sort)
 
 # 前几遍容忍类间前向引用失败，逐轮产出签名；最后一遍在完整签名表上重新编译全部类。
-for pass in 1 2 3; do
+for pass in 1 2 3 4 5 6; do
   for src in $SOURCES; do
     java -cp "$JAR" z.compiler.ZbcMain "$src" --out-dir "$OUT" --lib "$OUT" 2>/dev/null || true
   done
