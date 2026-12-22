@@ -215,6 +215,15 @@ public final class Vm {
         return target == null ? value : Values.convertWithTable(value, target, table());
     }
 
+    private List<String> typeParamsOf(String className) {
+        Bytecode.ClassCode cls = classCode(className);
+        return cls == null ? Collections.emptyList() : cls.typeParams;
+    }
+
+    private ZType eraseType(ZType type, String className) {
+        return type == null ? null : Generics.erase(type, typeParamsOf(className));
+    }
+
     private Object invoke(Bytecode.MethodCode method, List<Object> args, ZObject self) {
         Frame frame = new Frame(method, self);
         frame.locals.put("$this", self);
@@ -256,7 +265,8 @@ public final class Vm {
                     break;
                 case STORE: {
                     String name = (String) ins.a;
-                    frame.locals.put(name, coerce(pop(frame), frame.method.localTypes.get(name)));
+                    frame.locals.put(name, coerce(pop(frame),
+                            eraseType(frame.method.localTypes.get(name), frame.method.owner)));
                     break;
                 }
                 case LOAD_FIELD: {
@@ -307,7 +317,8 @@ public final class Vm {
                     frame.stack.add(Values.unary(unaryToken(ins.op), pop(frame)));
                     break;
                 case CONVERT:
-                    frame.stack.add(Values.cast(pop(frame), (ZType) ins.a, table()));
+                    frame.stack.add(Values.cast(pop(frame),
+                            eraseType((ZType) ins.a, frame.method.owner), table()));
                     break;
                 case JMP: {
                     int next = target(ins.a);
@@ -501,7 +512,8 @@ public final class Vm {
                 case RETURN: {
                     releaseAllMonitors(frame);
                     Object result = frame.stack.isEmpty() ? null : pop(frame);
-                    return method.returnType.isVoid() ? null : coerce(result, method.returnType);
+                    return method.returnType.isVoid() ? null
+                            : coerce(result, eraseType(method.returnType, method.owner));
                 }
                 case HALT:
                     releaseAllMonitors(frame);
@@ -591,7 +603,7 @@ public final class Vm {
             boolean ok = true;
             int rank = 0;
             for (int i = 0; i < args.size(); i++) {
-                ZType expected = m.paramTypes.get(i);
+                ZType expected = Generics.erase(m.paramTypes.get(i), typeParamsOf(m.owner));
                 if (!matchesParam(expected, args.get(i))) { ok = false; break; }
                 rank += Math.max(0, expected.rank());
             }
@@ -603,8 +615,12 @@ public final class Vm {
     private ZType fieldType(String className, String name) {
         for (Bytecode.ClassCode p = classCode(className); p != null;
              p = p.superClass == null ? null : classCode(p.superClass)) {
-            for (Bytecode.FieldCode f : p.fields) if (f.name.equals(name)) return f.type;
-            for (Bytecode.FieldCode f : p.staticFields) if (f.name.equals(name)) return f.type;
+            for (Bytecode.FieldCode f : p.fields) {
+                if (f.name.equals(name)) return Generics.erase(f.type, p.typeParams);
+            }
+            for (Bytecode.FieldCode f : p.staticFields) {
+                if (f.name.equals(name)) return Generics.erase(f.type, p.typeParams);
+            }
         }
         return null;
     }

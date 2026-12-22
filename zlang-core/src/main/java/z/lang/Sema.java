@@ -971,14 +971,17 @@ public final class Sema {
         return a.rank() >= b.rank() ? a : b;
     }
 
-    private static boolean compatibleForEquality(ZType a, ZType b) {
+    private boolean compatibleForEquality(ZType a, ZType b) {
         if (a.isNumeric() && b.isNumeric()) return true;
         if (a.isReference() && b.isReference()) {
             if (a.isArray() && b.isArray()) return true;
             if (a.className == null || b.className == null) return true;
-            return a.className.equals(b.className);
+            return a.className.equals(b.className) || isSubtype(a.className, b.className)
+                    || isSubtype(b.className, a.className);
         }
-        return a.equals(b);
+        if (a.kind == ZType.Kind.REF && a.className == null && b.isNumeric()) return true;
+        if (b.kind == ZType.Kind.REF && b.className == null && a.isNumeric()) return true;
+        return isBoxingCompatible(a, b) || a.equals(b);
     }
 
     /** 目标类型是否为源类型的同类型、接口或父类。 */
