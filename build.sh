@@ -35,10 +35,12 @@ find_jar() {
 
 JAR="$(find_jar)" || { echo "找不到 JDK 的 jar 工具"; exit 1; }
 
-echo "[1/2] 编译全部源码..."
-javac -encoding UTF-8 -d "$BUILD/classes" $(find src/main/java -name "*.java")
+echo "[1/2] 编译 zlang-core 全部源码..."
+rm -rf "$BUILD/classes"
+mkdir -p "$BUILD/classes"
+javac -encoding UTF-8 -d "$BUILD/classes" $(find "$ROOT/zlang-core/src/main/java" -name "*.java")
 
 echo "[2/2] 打包 zlang.jar..."
-"$JAR" cfe "$BUILD/zlang.jar" zlang.Launcher -C "$BUILD/classes" .
+"$JAR" cfe "$BUILD/zlang.jar" z.Launcher -C "$BUILD/classes" .
 
 echo "完成: $BUILD/zlang.jar"

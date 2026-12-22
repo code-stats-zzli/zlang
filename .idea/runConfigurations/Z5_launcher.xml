@@ -1,9 +1,7 @@
 <component name="ProjectRunConfigurationManager">
   <configuration default="false" name="Z5 启动器（源码直跑示例）" type="Application" factoryName="Application">
-    <option name="ALTERNATIVE_JRE_PATH" value="openjdk-26" />
-    <option name="ALTERNATIVE_JRE_PATH_ENABLED" value="true" />
     <option name="MAIN_CLASS_NAME" value="z.Launcher" />
-    <module name="zlang-parent" />
+    <module name="zlang-core" />
     <method v="2">
       <option name="Make" enabled="true" />
     </method>

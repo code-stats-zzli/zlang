@@ -6,10 +6,10 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD="$ROOT/build"
 GOLDEN="$ROOT/tests/golden"
-JAR="$ROOT/target/zlang.jar"
+JAR="$ROOT/zlang-core/target/z.jar"
 
 if [ ! -f "$JAR" ]; then
-  echo "请先运行 ./mvnw package" >&2
+  echo "请先运行 ./mvnw clean package" >&2
   exit 1
 fi
 
@@ -42,7 +42,10 @@ for src in "$ROOT"/examples/*.z; do
     continue
   fi
 
-  if diff -u "$expected" "$actual" > "$BUILD/test-out/$name.diff"; then
+  # Windows JVM 的 println 输出 CRLF，golden 为 LF；归一化行尾后比对。
+  tr -d '\r' < "$actual" > "$BUILD/test-out/$name.norm"
+
+  if diff -u "$expected" "$BUILD/test-out/$name.norm" > "$BUILD/test-out/$name.diff"; then
     echo "PASS $name"
     pass=$((pass + 1))
   else

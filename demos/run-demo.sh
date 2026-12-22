@@ -3,8 +3,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-JAR="$ROOT/target/zlang.jar"
-[ -f "$JAR" ] || { echo "请先运行 ./mvnw package" >&2; exit 1; }
+JAR="$ROOT/zlang-core/target/z.jar"
+[ -f "$JAR" ] || { echo "请先运行 ./mvnw clean package" >&2; exit 1; }
 
 if [[ "$OSTYPE" == msys* || "$OSTYPE" == cygwin* ]]; then SEP=';'; else SEP=':'; fi
 OUT="$ROOT/build/demo-classes"
@@ -16,10 +16,10 @@ if command -v cygpath >/dev/null 2>&1; then
   JAR="$(cygpath -w "$JAR")"
   OUT="$(cygpath -w "$OUT")"
   DEMO_DIR="$(cygpath -w "$DEMO_DIR")"
-  DEMO_JAVA="$(cygpath -w "$ROOT/src/test/java/zlang/demo/DynamicRenderDemo.java")"
+  DEMO_JAVA="$(cygpath -w "$ROOT/demos/DynamicRenderDemo.java")"
 else
-  DEMO_JAVA="$ROOT/src/test/java/zlang/demo/DynamicRenderDemo.java"
+  DEMO_JAVA="$ROOT/demos/DynamicRenderDemo.java"
 fi
 
 javac -encoding UTF-8 -cp "$JAR" -d "$OUT" "$DEMO_JAVA"
-java -cp "$JAR$SEP$OUT" zlang.demo.DynamicRenderDemo "$DEMO_DIR"
+java -cp "$JAR$SEP$OUT" DynamicRenderDemo "$DEMO_DIR"

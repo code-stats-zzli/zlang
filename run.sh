@@ -11,10 +11,10 @@ fi
 
 SRC="$1"
 OUT="${2:-$ROOT/build/out.zbc}"
-JAR="$ROOT/target/zlang.jar"
+JAR="$ROOT/zlang-core/target/z.jar"
 
 if [ ! -f "$JAR" ]; then
-  echo "请先运行 ./mvnw package" >&2
+  echo "请先运行 ./mvnw clean package" >&2
   exit 1
 fi
 

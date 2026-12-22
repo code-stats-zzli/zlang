@@ -1,7 +1,7 @@
 <component name="ProjectRunConfigurationManager">
   <configuration default="false" name="Z2 运行字节码 (zlang.runtime.Main)" type="Application" factoryName="Application">
     <option name="MAIN_CLASS_NAME" value="z.runtime.Main" />
-    <module name="zlang" />
+    <module name="zlang-core" />
     <option name="PROGRAM_PARAMETERS" value="out.zbc" />
     <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$" />
     <method v="2">
