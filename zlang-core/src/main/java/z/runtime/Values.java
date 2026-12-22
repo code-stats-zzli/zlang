@@ -424,7 +424,8 @@ public final class Values {
             return a instanceof ZString && b instanceof ZString
                     && ((ZString) a).value().equals(((ZString) b).value());
         }
-        if (a instanceof Number && b instanceof Number) {
+        if ((a instanceof Number || a instanceof Character)
+                && (b instanceof Number || b instanceof Character)) {
             Object[] p = promote(a, b);
             if (p[0] instanceof Double) return ((Double) p[0]).doubleValue() == ((Double) p[1]).doubleValue();
             if (p[0] instanceof Float) return ((Float) p[0]).floatValue() == ((Float) p[1]).floatValue();
