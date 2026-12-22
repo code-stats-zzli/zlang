@@ -276,7 +276,7 @@ public final class Compiler {
         Emitter e = new Emitter();
         for (Ast.Param p : f.params) {
             mc.params.add(p.name);
-            mc.paramTypes.addp.type.erase();
+            mc.paramTypes.add(p.type);
             e.locals.add(p.name);
         }
         e.exec(f.body);
