@@ -4,6 +4,7 @@ import z.lang.ast.Ast;
 import z.runtime.Generics;
 import z.runtime.NativeRegistry;
 import z.runtime.TypeHierarchy;
+import z.runtime.Values;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -581,8 +582,8 @@ public final class Sema {
         }
         if (expr instanceof Ast.Binary) {
             Ast.Binary b = (Ast.Binary) expr;
-            ZType left = typeOf(b.left, env, owner, isStatic);
-            ZType right = typeOf(b.right, env, owner, isStatic);
+            ZType left = unboxType(typeOf(b.left, env, owner, isStatic));
+            ZType right = unboxType(typeOf(b.right, env, owner, isStatic));
             if (b.op.type == TokenType.AND_AND || b.op.type == TokenType.OR_OR) {
                 requireBoolean(left, b.op);
                 requireBoolean(right, b.op);
@@ -602,7 +603,7 @@ public final class Sema {
         }
         if (expr instanceof Ast.Unary) {
             Ast.Unary u = (Ast.Unary) expr;
-            ZType t = typeOf(u.operand, env, owner, isStatic);
+            ZType t = unboxType(typeOf(u.operand, env, owner, isStatic));
             if (u.op.type == TokenType.BANG) {
                 requireBoolean(t, u.op);
                 return ZType.BOOLEAN;
@@ -617,7 +618,7 @@ public final class Sema {
         if (expr instanceof Ast.Postfix) {
             Ast.Postfix p = (Ast.Postfix) expr;
             checkNotFinal(p.target, env, owner, isStatic);
-            return requireNumeric(typeOf(p.target, env, owner, isStatic), p.op);
+            return requireNumeric(unboxType(typeOf(p.target, env, owner, isStatic)), p.op);
         }
         if (expr instanceof Ast.Assign) {
             Ast.Assign a = (Ast.Assign) expr;
@@ -813,11 +814,12 @@ public final class Sema {
         if (call.callee instanceof Ast.Var) {
             String name = ((Ast.Var) call.callee).name;
             if (name.equals("print")) {
-                if (argTypes.size() != 1 || (!argTypes.get(0).isNumeric()
-                        && !argTypes.get(0).equals(ZType.BOOLEAN)
-                        && !argTypes.get(0).equals(ZType.CHAR)
-                        && !argTypes.get(0).isString())) {
-                    throw typeError(call.token, "print 参数必须是八种基本类型或 String");
+                ZType arg = argTypes.size() == 1 ? unboxType(argTypes.get(0)) : null;
+                if (arg == null || (!arg.isNumeric()
+                        && !arg.equals(ZType.BOOLEAN)
+                        && !arg.equals(ZType.CHAR)
+                        && !arg.isString())) {
+                    throw typeError(call.token, "print 参数必须是八种基本类型、包装类或 String");
                 }
                 return ZType.VOID;
             }
@@ -989,6 +991,26 @@ public final class Sema {
             if (target.equals(ZType.SHORT)) return v >= Short.MIN_VALUE && v <= Short.MAX_VALUE;
             if (target.equals(ZType.CHAR)) return v >= Character.MIN_VALUE && v <= Character.MAX_VALUE;
         }
+        return isBoxingCompatible(target, source);
+    }
+
+    private static ZType unboxType(ZType type) {
+        if (type != null && type.kind == ZType.Kind.REF && type.typeArgs.isEmpty()) {
+            ZType primitive = Values.primitiveOfWrapper(type.className);
+            return primitive == null ? type : primitive;
+        }
+        return type;
+    }
+
+    /** 8 个包装类与基本类型之间的自动装箱/拆箱兼容。 */
+    private static boolean isBoxingCompatible(ZType target, ZType source) {
+        ZType tp = target.kind == ZType.Kind.REF && target.typeArgs.isEmpty()
+                ? Values.primitiveOfWrapper(target.className) : null;
+        ZType sp = source.kind == ZType.Kind.REF && source.typeArgs.isEmpty()
+                ? Values.primitiveOfWrapper(source.className) : null;
+        if (tp != null && sp != null) return (tp.isNumeric() && sp.isNumeric()) || tp.equals(sp);
+        if (tp != null && source.isNumeric()) return tp.isNumeric() || tp.equals(source);
+        if (sp != null && target.isNumeric()) return sp.isNumeric() || sp.equals(target);
         return false;
     }
 
@@ -999,6 +1021,7 @@ public final class Sema {
         if (target.kind == ZType.Kind.REF && source.kind == ZType.Kind.REF
                 && isSubtype(target.className, source.className)) return;
         if (target.isNumeric() && source.kind == ZType.Kind.REF && target.className == null && source.className == null) return;
+        if (isBoxingCompatible(target, source)) return;
         throw typeError(token, context + " 类型不匹配: 期望 " + target + "，实际 " + source);
     }
 

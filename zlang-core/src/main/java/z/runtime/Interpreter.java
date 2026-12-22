@@ -264,13 +264,14 @@ public final class Interpreter {
         for (int i = 0; i < method.params.size(); i++) {
             Ast.Param p = method.params.get(i);
             Object value = i < args.size() ? args.get(i) : p.type.zeroValue();
-            env.define(p.name, Values.convert(value, Generics.erase(p.type, typeParams)));
+            ZType paramType = Generics.erase(p.type, typeParams);
+            env.define(p.name, coerce(value, paramType), paramType);
         }
         activeEnvs.push(env);
         try {
             exec(method.body, env);
         } catch (ReturnSignal r) {
-            return r.value;
+            return method.returnType.isVoid() ? null : coerce(r.value, Generics.erase(method.returnType, typeParams));
         } finally {
             activeEnvs.pop();
         }
@@ -396,8 +397,7 @@ public final class Interpreter {
         for (int i = 0; i < ctor.params.size(); i++) {
             Ast.Param p = ctor.params.get(i);
             ZType target = Generics.erase(p.type, cls.typeParams);
-            env.define(p.name,
-                    Values.convert(i < args.size() ? args.get(i) : target.zeroValue(), target));
+            env.define(p.name, coerce(i < args.size() ? args.get(i) : target.zeroValue(), target), target);
         }
         return env;
     }
@@ -428,7 +428,7 @@ public final class Interpreter {
             ZType fieldType = Generics.erase(field.type, cls.typeParams);
             Object value = field.initializer == null
                     ? fieldType.zeroValue()
-                    : Values.convert(eval(field.initializer, fieldEnv), fieldType);
+                    : coerce(eval(field.initializer, fieldEnv), fieldType);
             object.fields.put(field.name, value);
         }
     }
@@ -441,8 +441,8 @@ public final class Interpreter {
         }
         if (stmt instanceof Ast.VarDecl) {
             Ast.VarDecl v = (Ast.VarDecl) stmt;
-            Object value = v.initializer == null ? v.type.zeroValue() : Values.convert(eval(v.initializer, env), v.type);
-            env.define(v.name, value);
+            Object value = v.initializer == null ? v.type.zeroValue() : coerce(eval(v.initializer, env), v.type);
+            env.define(v.name, value, v.type);
             return;
         }
         if (stmt instanceof Ast.ExprStmt) {
@@ -639,9 +639,10 @@ public final class Interpreter {
         }
         if (expr instanceof Ast.ArrayInit) {
             Ast.ArrayInit init = (Ast.ArrayInit) expr;
+            ZType elem = init.elementType.erase();
             List<Object> values = new ArrayList<>();
-            for (Ast.Expr e : init.elements) values.add(eval(e, env));
-            return new ZArray(init.elementType.erase(), values);
+            for (Ast.Expr e : init.elements) values.add(coerce(eval(e, env), elem));
+            return new ZArray(elem, values);
         }
         if (expr instanceof Ast.Call) return evalCall((Ast.Call) expr, env);
         if (expr instanceof Ast.New) {
@@ -673,9 +674,15 @@ public final class Interpreter {
         }
         String nativeName = z.lang.Sema.qualifiedNameOf(call.callee);
         if (nativeName != null && natives != null && natives.contains(nativeName)) {
+            NativeRegistry.Entry entry = natives.find(nativeName);
             List<Object> args = new ArrayList<>();
-            for (Ast.Expr a : call.args) args.add(eval(a, env));
-            return natives.find(nativeName).fn.invoke(args, new NativeRegistry.Context(out, table()));
+            for (int i = 0; i < call.args.size(); i++) {
+                Object value = eval(call.args.get(i), env);
+                if (i < entry.paramTypes.size()) value = coerce(value, entry.paramTypes.get(i));
+                args.add(value);
+            }
+            return entry.fn.invoke(args,
+                    new NativeRegistry.Context(out, table(), natives.annotations()));
         }
         List<Object> args = new ArrayList<>();
         for (Ast.Expr a : call.args) args.add(eval(a, env));
@@ -789,10 +796,12 @@ public final class Interpreter {
                     && ((ZArray) value).elementType.equals(type.elementType.erase());
         }
         if (type.isReference()) {
+            if (Values.primitiveOfWrapper(type.className) != null) return true;
             if (value instanceof ZArray) return type.className == null;
             return value instanceof ZObject
                     && (type.className == null || ((ZObject) value).isInstanceOf(type.className));
         }
+        if (value instanceof ZObject && Values.primitiveOfWrapper(((ZObject) value).className) != null) return true;
         return Values.convertSafe(value, type) != null;
     }
 
@@ -808,10 +817,11 @@ public final class Interpreter {
             String owner = ownerStaticField(name, env);
             if (owner != null) {
                 ensureInitialized(owner);
-                staticStore.put(owner, name, value);
+                Ast.FieldDecl fd = findDeclaredField(classDecl(owner), name);
+                staticStore.put(owner, name, fd == null ? value : coerce(value, Generics.erase(fd.type, classDecl(owner).typeParams)));
                 return;
             }
-            env.set(name, value);
+            env.set(name, coerce(value, env.typeOf(name)));
             return;
         }
         if (target instanceof Ast.FieldAccess) {
@@ -819,19 +829,26 @@ public final class Interpreter {
             String owner = staticFieldOwner(f.object, f.name, env);
             if (owner != null) {
                 ensureInitialized(owner);
-                staticStore.put(owner, f.name, value);
+                Ast.ClassDecl cls = classDecl(owner);
+                Ast.FieldDecl fd = findDeclaredField(cls, f.name);
+                staticStore.put(owner, f.name, fd == null || cls == null
+                        ? value : coerce(value, Generics.erase(fd.type, cls.typeParams)));
                 return;
             }
             ZObject object = asObject(eval(f.object, env));
             if (!object.fields.containsKey(f.name)) throw new IllegalStateException("没有字段 " + f.name);
-            object.fields.put(f.name, value);
+            Ast.ClassDecl cls = classDecl(object.className);
+            Ast.FieldDecl fd = findDeclaredField(cls, f.name);
+            object.fields.put(f.name, fd == null || cls == null
+                    ? value : coerce(value, Generics.erase(fd.type, cls.typeParams)));
             return;
         }
         if (target instanceof Ast.Index) {
             Ast.Index idx = (Ast.Index) target;
             Object array = eval(idx.target, env);
             if (!(array instanceof ZArray)) throw new IllegalStateException("不是数组: " + array);
-            ((ZArray) array).set(((Number) eval(idx.index, env)).intValue(), value);
+            ZArray zarr = (ZArray) array;
+            zarr.set(((Number) eval(idx.index, env)).intValue(), coerce(value, zarr.elementType));
             return;
         }
         throw new IllegalStateException("非法赋值目标: " + target);
@@ -845,6 +862,17 @@ public final class Interpreter {
             return staticStore.get(owner, var.name);
         }
         throw new IllegalStateException("未定义变量: " + var.name);
+    }
+
+    private Object coerce(Object value, ZType target) {
+        return target == null ? value : Values.convertWithTable(value, target, table());
+    }
+
+    private Ast.FieldDecl findDeclaredField(Ast.ClassDecl cls, String name) {
+        for (Ast.ClassDecl p = cls; p != null; p = parentOf(p)) {
+            for (Ast.FieldDecl f : p.fields) if (f.name.equals(name)) return f;
+        }
+        return null;
     }
 
     /** 当前类方法体内无类名引用的静态字段。 */
@@ -898,11 +926,22 @@ public final class Interpreter {
 
     private static final class Env {
         private final Map<String, Object> values = new HashMap<>();
+        private final Map<String, ZType> types = new HashMap<>();
         private final Env parent;
 
         Env(Env parent) { this.parent = parent; }
 
-        void define(String name, Object value) { values.put(name, value); }
+        void define(String name, Object value) { define(name, value, null); }
+
+        void define(String name, Object value, ZType type) {
+            values.put(name, value);
+            if (type != null) types.put(name, type);
+        }
+
+        ZType typeOf(String name) {
+            if (types.containsKey(name)) return types.get(name);
+            return parent == null ? null : parent.typeOf(name);
+        }
 
         /** 当前作用域及父链的所有值，供 GC 根集遍历。 */
         List<Object> allValues() {

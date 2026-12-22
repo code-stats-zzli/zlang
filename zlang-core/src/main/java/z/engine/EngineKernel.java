@@ -1,10 +1,12 @@
 package z.engine;
 
 import z.compiler.Bytecode;
+import z.compiler.Compiler;
 import z.compiler.ZbcLibrary;
 import z.lang.Parser;
 import z.lang.Sema;
 import z.lang.ast.Ast;
+import z.runtime.AnnotationStore;
 import z.runtime.ExecutionGate;
 import z.runtime.Interpreter;
 import z.runtime.LibraryBridge;
@@ -16,7 +18,9 @@ import z.runtime.ZObject;
 import z.vm.Vm;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
@@ -126,6 +130,7 @@ final class EngineKernel {
         ZThreads threads = new ZThreads(merged, output, nextHeap, effectiveCount,
                 storeSupplier, bridgeRef::get, staticStore, gate);
         NativeRegistry threadAware = threads.natives();
+        threadAware.setAnnotations(buildAnnotations(merged, libs));
         Vm libraryVm = new Vm(new Bytecode.ProgramCode(), output, effectiveCount,
                 nextHeap::table, threadAware, libs.classes(), staticStore);
         LibraryBridge bridge = new LibraryBridge() {
@@ -149,6 +154,50 @@ final class EngineKernel {
         program = merged;
         heap = nextHeap;
         interpreter = next;
+    }
+
+    /** 从源码 AST 与已加载 .zbc 类库收集注解元数据，注入运行期只读视图。 */
+    private static AnnotationStore buildAnnotations(Ast.Program merged, ZbcLibrary libs) {
+        AnnotationStore store = new AnnotationStore();
+        for (Ast.ClassDecl c : merged.classes) {
+            Map<String, Map<String, Map<String, Object>>> methods = new LinkedHashMap<>();
+            for (Ast.MethodDecl m : c.methods) {
+                if ("<clinit>".equals(m.name)) continue;
+                Map<String, Map<String, Object>> data = Compiler.annotationData(m.annotations);
+                if (!data.isEmpty()) methods.put(m.name, data);
+            }
+            Map<String, Map<String, Map<String, Object>>> fields = new LinkedHashMap<>();
+            for (Ast.FieldDecl f : c.fields) {
+                Map<String, Map<String, Object>> data = Compiler.annotationData(f.annotations);
+                if (!data.isEmpty()) fields.put(f.name, data);
+            }
+            store.register(c.qualifiedName(), Compiler.annotationData(c.annotations), methods, fields);
+            if (c.isAnnotation) {
+                Map<String, Object> defaults = new LinkedHashMap<>();
+                for (Ast.MethodDecl m : c.methods) {
+                    if (m.annotationDefault != null) {
+                        defaults.put(m.name, Compiler.annotationValue(m.annotationDefault));
+                    }
+                }
+                store.registerDefaults(c.qualifiedName(), defaults);
+            }
+        }
+        for (Bytecode.ClassCode cc : libs.classes().values()) {
+            Map<String, Map<String, Map<String, Object>>> methods = new LinkedHashMap<>();
+            for (Bytecode.MethodCode m : cc.methods.values()) {
+                if (!m.annotations.isEmpty()) methods.put(m.name, m.annotations);
+            }
+            Map<String, Map<String, Map<String, Object>>> fields = new LinkedHashMap<>();
+            for (Bytecode.FieldCode f : cc.fields) {
+                if (!f.annotations.isEmpty()) fields.put(f.name, f.annotations);
+            }
+            for (Bytecode.FieldCode f : cc.staticFields) {
+                if (!f.annotations.isEmpty()) fields.put(f.name, f.annotations);
+            }
+            store.register(cc.name, cc.annotations, methods, fields);
+            if (cc.isAnnotation) store.registerDefaults(cc.name, cc.annotationDefaults);
+        }
+        return store;
     }
 
     Object runMain() {

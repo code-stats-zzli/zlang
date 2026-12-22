@@ -28,10 +28,16 @@ public final class NativeRegistry {
     public static final class Context {
         public final Consumer<String> out;
         public final ObjectTable table;
+        public final AnnotationStore annotations;
 
         public Context(Consumer<String> out, ObjectTable table) {
+            this(out, table, new AnnotationStore());
+        }
+
+        public Context(Consumer<String> out, ObjectTable table, AnnotationStore annotations) {
             this.out = out;
             this.table = table;
+            this.annotations = annotations == null ? new AnnotationStore() : annotations;
         }
     }
 
@@ -51,6 +57,7 @@ public final class NativeRegistry {
 
     private final Map<String, Entry> entries = new HashMap<>();
     private final Random random = new Random();
+    private AnnotationStore annotations = new AnnotationStore();
 
     public NativeRegistry() {}
 
@@ -105,7 +112,16 @@ public final class NativeRegistry {
             return null;
         });
         r.register("str", "valueOf", ZType.INT, ZType.STRING, (a, c) -> newString(c, Values.print(a.get(0))));
+        r.register("str", "valueOfLong", ZType.LONG, ZType.STRING, (a, c) -> newString(c, Values.print(a.get(0))));
+        r.register("str", "valueOfBoolean", ZType.BOOLEAN, ZType.STRING, (a, c) -> newString(c, Values.print(a.get(0))));
+        r.register("str", "valueOfChar", ZType.CHAR, ZType.STRING, (a, c) -> newString(c, Values.print(a.get(0))));
         r.register("str", "fromDouble", ZType.DOUBLE, ZType.STRING, (a, c) -> newString(c, Values.print(a.get(0))));
+        r.register("str", "parseLong", ZType.STRING, ZType.LONG,
+                (a, c) -> Long.parseLong(stringArg(a, 0)));
+        r.register("str", "parseDouble", ZType.STRING, ZType.DOUBLE,
+                (a, c) -> Double.parseDouble(stringArg(a, 0)));
+        r.register("str", "parseBoolean", ZType.STRING, ZType.BOOLEAN,
+                (a, c) -> Boolean.parseBoolean(stringArg(a, 0)));
         r.register("str", "length", ZType.STRING, ZType.INT, (a, c) -> stringArg(a, 0).length());
         r.register("str", "charAt", Arrays.asList(ZType.STRING, ZType.INT), ZType.CHAR,
                 (a, c) -> stringArg(a, 0).charAt(intArg(a, 1)));
@@ -162,6 +178,37 @@ public final class NativeRegistry {
             Thread.yield();
             return null;
         });
+        ZType stringArray = ZType.array(ZType.STRING);
+        r.register("annotation", "classNames", ZType.VOID, stringArray,
+                (a, c) -> newStringArray(c, c.annotations.classNames()));
+        r.register("annotation", "classAnnotations", ZType.STRING, stringArray,
+                (a, c) -> newStringArray(c, c.annotations.namesOf(stringArg(a, 0))));
+        r.register("annotation", "methodAnnotations",
+                Arrays.asList(ZType.STRING, ZType.STRING), stringArray,
+                (a, c) -> newStringArray(c, c.annotations.namesOf(stringArg(a, 0) + "#" + stringArg(a, 1))));
+        r.register("annotation", "fieldAnnotations",
+                Arrays.asList(ZType.STRING, ZType.STRING), stringArray,
+                (a, c) -> newStringArray(c, c.annotations.namesOf(stringArg(a, 0) + "." + stringArg(a, 1))));
+        r.register("annotation", "hasClass",
+                Arrays.asList(ZType.STRING, ZType.STRING), ZType.BOOLEAN,
+                (a, c) -> c.annotations.has(stringArg(a, 0), stringArg(a, 1)));
+        r.register("annotation", "hasMethod",
+                Arrays.asList(ZType.STRING, ZType.STRING, ZType.STRING), ZType.BOOLEAN,
+                (a, c) -> c.annotations.has(stringArg(a, 0) + "#" + stringArg(a, 1), stringArg(a, 2)));
+        r.register("annotation", "hasField",
+                Arrays.asList(ZType.STRING, ZType.STRING, ZType.STRING), ZType.BOOLEAN,
+                (a, c) -> c.annotations.has(stringArg(a, 0) + "." + stringArg(a, 1), stringArg(a, 2)));
+        r.register("annotation", "value",
+                Arrays.asList(ZType.STRING, ZType.STRING, ZType.STRING), ZType.STRING,
+                (a, c) -> newString(c, orEmpty(c.annotations.valueOf(stringArg(a, 0), stringArg(a, 1), stringArg(a, 2)))));
+        r.register("annotation", "methodValue",
+                Arrays.asList(ZType.STRING, ZType.STRING, ZType.STRING, ZType.STRING), ZType.STRING,
+                (a, c) -> newString(c, orEmpty(c.annotations.valueOf(
+                        stringArg(a, 0) + "#" + stringArg(a, 1), stringArg(a, 2), stringArg(a, 3)))));
+        r.register("annotation", "fieldValue",
+                Arrays.asList(ZType.STRING, ZType.STRING, ZType.STRING, ZType.STRING), ZType.STRING,
+                (a, c) -> newString(c, orEmpty(c.annotations.valueOf(
+                        stringArg(a, 0) + "." + stringArg(a, 1), stringArg(a, 2), stringArg(a, 3)))));
         return r;
     }
 
@@ -217,6 +264,16 @@ public final class NativeRegistry {
         return c.table == null ? new ZString(0, text) : c.table.intern(text);
     }
 
+    private static String orEmpty(String value) {
+        return value == null ? "" : value;
+    }
+
+    private static ZArray newStringArray(Context c, List<String> values) {
+        List<Object> items = new ArrayList<>();
+        for (String value : values) items.add(newString(c, value));
+        return new ZArray(ZType.STRING, items);
+    }
+
     private static int intArg(List<Object> args, int index) {
         return ((Number) args.get(index)).intValue();
     }
@@ -245,5 +302,13 @@ public final class NativeRegistry {
 
     public boolean contains(String fullName) {
         return entries.containsKey(fullName);
+    }
+
+    public AnnotationStore annotations() {
+        return annotations;
+    }
+
+    public void setAnnotations(AnnotationStore store) {
+        this.annotations = store == null ? new AnnotationStore() : store;
     }
 }

@@ -3,8 +3,63 @@ package z.runtime;
 import z.lang.TokenType;
 import z.lang.ZType;
 
+import java.util.HashMap;
+import java.util.Map;
+
 public final class Values {
     private Values() {}
+
+    /** 8 个标准包装类到基本类型的映射，支撑自动装箱拆箱。 */
+    private static final Map<String, ZType> WRAPPER_PRIMITIVES = new HashMap<>();
+    static {
+        WRAPPER_PRIMITIVES.put("std.lang.Boolean", ZType.BOOLEAN);
+        WRAPPER_PRIMITIVES.put("std.lang.Byte", ZType.BYTE);
+        WRAPPER_PRIMITIVES.put("std.lang.Short", ZType.SHORT);
+        WRAPPER_PRIMITIVES.put("std.lang.Character", ZType.CHAR);
+        WRAPPER_PRIMITIVES.put("std.lang.Integer", ZType.INT);
+        WRAPPER_PRIMITIVES.put("std.lang.Long", ZType.LONG);
+        WRAPPER_PRIMITIVES.put("std.lang.Float", ZType.FLOAT);
+        WRAPPER_PRIMITIVES.put("std.lang.Double", ZType.DOUBLE);
+    }
+
+    public static ZType primitiveOfWrapper(String className) {
+        return WRAPPER_PRIMITIVES.get(className);
+    }
+
+    public static String wrapperOfPrimitive(ZType primitive) {
+        for (Map.Entry<String, ZType> e : WRAPPER_PRIMITIVES.entrySet()) {
+            if (e.getValue().equals(primitive)) return e.getKey();
+        }
+        return null;
+    }
+
+    /** 拆箱：包装类 ZObject 返回其 value 字段；其他值原样返回。 */
+    public static Object unbox(Object value) {
+        if (!(value instanceof ZObject)) return value;
+        ZObject obj = (ZObject) value;
+        if (!WRAPPER_PRIMITIVES.containsKey(obj.className)) return value;
+        return obj.fields.get("value");
+    }
+
+    /**
+     * 按目标类型执行隐式装箱/拆箱与数值转换；装箱对象进入统一对象表并占用 oid。
+     */
+    public static Object convertWithTable(Object value, ZType target, ObjectTable table) {
+        Object unwrapped = unbox(value);
+        if (unwrapped != value) value = unwrapped;
+        if (target.kind == ZType.Kind.REF && target.className != null
+                && WRAPPER_PRIMITIVES.containsKey(target.className)) {
+            if (value instanceof ZObject && ((ZObject) value).isInstanceOf(target.className)) return value;
+            ZType primitive = WRAPPER_PRIMITIVES.get(target.className);
+            Object boxed = convert(value, primitive);
+            long oid = table == null ? 0 : table.allocateOid();
+            ZObject obj = new ZObject(oid, target.className);
+            obj.fields.put("value", boxed);
+            if (table != null) table.put(obj);
+            return obj;
+        }
+        return convert(value, target);
+    }
 
     /** SQL 层使用的 checked 转换：先判断可否转换，溢出返回 null，绝不回绕。 */
     public static Object convertSafe(Object value, ZType target) {
@@ -153,8 +208,10 @@ public final class Values {
         return binary(op, left, right, null);
     }
 
-    /** 带统一对象表的二元运算：支持 String 拼接与内容相等。 */
+    /** 带统一对象表的二元运算：支持 String 拼接、内容相等与包装类拆箱。 */
     public static Object binary(TokenType op, Object left, Object right, ObjectTable table) {
+        left = unbox(left);
+        right = unbox(right);
         switch (op) {
             case AND_AND:
                 return ((Boolean) left) && ((Boolean) right);
@@ -272,6 +329,7 @@ public final class Values {
     }
 
     public static Object unary(TokenType op, Object value) {
+        value = unbox(value);
         switch (op) {
             case BANG:
                 if (!(value instanceof Boolean)) throw new IllegalArgumentException("! 只能用于 boolean");
@@ -293,6 +351,8 @@ public final class Values {
 
     public static String print(Object value) {
         if (value == null) return "null";
+        Object unwrapped = unbox(value);
+        if (unwrapped != value) return print(unwrapped);
         if (value instanceof Boolean) return ((Boolean) value) ? "true" : "false";
         return String.valueOf(value);
     }
@@ -302,6 +362,8 @@ public final class Values {
     }
 
     private static boolean valueEquals(Object a, Object b) {
+        a = unbox(a);
+        b = unbox(b);
         if (a == null || b == null) return a == b;
         if (a instanceof ZString || b instanceof ZString) {
             return a instanceof ZString && b instanceof ZString

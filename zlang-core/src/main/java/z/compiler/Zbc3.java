@@ -57,6 +57,13 @@ public final class Zbc3 {
         writeUTF(out, cls.name);
         out.writeBoolean(cls.isInterface);
         out.writeBoolean(cls.isFinal);
+        out.writeBoolean(cls.isAnnotation);
+        writeAnnotations(out, cls.annotations, poolIndex);
+        out.writeInt(cls.annotationDefaults.size());
+        for (Map.Entry<String, Object> d : cls.annotationDefaults.entrySet()) {
+            out.writeInt(poolIndex.get(d.getKey()));
+            writeOperand(out, d.getValue(), poolIndex);
+        }
         out.writeInt(cls.interfaces.size());
         for (String iface : cls.interfaces) writeUTF(out, iface);
         out.writeBoolean(cls.superClass != null);
@@ -68,11 +75,13 @@ public final class Zbc3 {
         for (Bytecode.FieldCode field : cls.fields) {
             writeUTF(out, field.name);
             writeUTF(out, field.type.persist());
+            writeAnnotations(out, field.annotations, poolIndex);
         }
         out.writeInt(cls.staticFields.size());
         for (Bytecode.FieldCode field : cls.staticFields) {
             writeUTF(out, field.name);
             writeUTF(out, field.type.persist());
+            writeAnnotations(out, field.annotations, poolIndex);
         }
 
         out.writeInt(cls.methods.size());
@@ -104,7 +113,16 @@ public final class Zbc3 {
 
         Bytecode.ClassCode cls = new Bytecode.ClassCode(readUTF(in));
         cls.isInterface = in.readBoolean();
-        if (version >= 4) cls.isFinal = in.readBoolean();
+        if (version >= 4) {
+            cls.isFinal = in.readBoolean();
+            cls.isAnnotation = in.readBoolean();
+            cls.annotations.putAll(readAnnotations(in, pool));
+            int defaultCount = in.readInt();
+            for (int i = 0; i < defaultCount; i++) {
+                String key = poolText(pool, in.readInt());
+                cls.annotationDefaults.put(key, readOperand(in, pool));
+            }
+        }
         int ifaceCount = in.readInt();
         for (int i = 0; i < ifaceCount; i++) cls.interfaces.add(readUTF(in));
         if (version >= 3 && in.readBoolean()) cls.superClass = readUTF(in);
@@ -115,14 +133,18 @@ public final class Zbc3 {
         for (int i = 0; i < fieldCount; i++) {
             String name = readUTF(in);
             ZType type = ZType.parse(readUTF(in));
-            cls.fields.add(new Bytecode.FieldCode(name, type));
+            Bytecode.FieldCode fc = new Bytecode.FieldCode(name, type);
+            if (version >= 4) fc.annotations.putAll(readAnnotations(in, pool));
+            cls.fields.add(fc);
         }
         if (version >= 2) {
             int staticFieldCount = in.readInt();
             for (int i = 0; i < staticFieldCount; i++) {
                 String name = readUTF(in);
                 ZType type = ZType.parse(readUTF(in));
-                cls.staticFields.add(new Bytecode.FieldCode(name, type));
+                Bytecode.FieldCode fc = new Bytecode.FieldCode(name, type);
+                if (version >= 4) fc.annotations.putAll(readAnnotations(in, pool));
+                cls.staticFields.add(fc);
             }
         }
 
@@ -176,10 +198,12 @@ public final class Zbc3 {
     public static Ast.ClassDecl signature(Bytecode.ClassCode cls) {
         List<Ast.FieldDecl> fields = new ArrayList<>();
         for (Bytecode.FieldCode f : cls.fields) {
-            fields.add(new Ast.FieldDecl(f.name, f.type, null, false, false, false));
+            fields.add(new Ast.FieldDecl(f.name, f.type, null, false, false, false,
+                    signatureAnnotations(f.annotations)));
         }
         for (Bytecode.FieldCode f : cls.staticFields) {
-            fields.add(new Ast.FieldDecl(f.name, f.type, null, false, true, false));
+            fields.add(new Ast.FieldDecl(f.name, f.type, null, false, true, false,
+                    signatureAnnotations(f.annotations)));
         }
         List<Ast.MethodDecl> methods = new ArrayList<>();
         for (Bytecode.MethodCode m : cls.methods.values()) {
@@ -188,8 +212,11 @@ public final class Zbc3 {
             for (int i = 0; i < m.paramTypes.size(); i++) {
                 params.add(new Ast.Param(m.params.get(i), m.paramTypes.get(i)));
             }
+            Ast.Expr defaultExpr = cls.annotationDefaults.containsKey(m.name)
+                    ? signatureValue(cls.annotationDefaults.get(m.name)) : null;
             methods.add(new Ast.MethodDecl(m.name, m.returnType, params, null,
-                    m.isStatic, false, null, false, null, new ArrayList<String>(), m.isFinal));
+                    m.isStatic, false, null, false, null, new ArrayList<String>(), m.isFinal,
+                    signatureAnnotations(m.annotations), defaultExpr));
         }
         Ast.ConstructorDecl constructor = null;
         if (cls.constructor != null) {
@@ -200,7 +227,38 @@ public final class Zbc3 {
             constructor = new Ast.ConstructorDecl(params, null);
         }
         return new Ast.ClassDecl(simpleName(cls.name), cls.name, fields, methods, constructor,
-                cls.isInterface, cls.isFinal, cls.superClass, cls.interfaces, cls.typeParams);
+                cls.isInterface, cls.isFinal, cls.superClass, cls.interfaces, cls.typeParams,
+                signatureAnnotations(cls.annotations), cls.isAnnotation);
+    }
+
+    private static List<Ast.Annotation> signatureAnnotations(Map<String, Map<String, Object>> anns) {
+        List<Ast.Annotation> out = new ArrayList<>();
+        for (Map.Entry<String, Map<String, Object>> a : anns.entrySet()) {
+            Map<String, Ast.Expr> values = new LinkedHashMap<>();
+            for (Map.Entry<String, Object> kv : a.getValue().entrySet()) {
+                values.put(kv.getKey(), signatureValue(kv.getValue()));
+            }
+            out.add(new Ast.Annotation(a.getKey(), values, null));
+        }
+        return out;
+    }
+
+    private static Ast.Expr signatureValue(Object value) {
+        Token at = new Token(TokenType.STRING_LIT, String.valueOf(value), value, 0, 0);
+        if (value == null) return new Ast.Literal(at, null, ZType.NULL);
+        if (value instanceof String) return new Ast.Literal(at, value, ZType.STRING);
+        if (value instanceof Integer) return new Ast.Literal(at, value, ZType.INT);
+        if (value instanceof Long) return new Ast.Literal(at, value, ZType.LONG);
+        if (value instanceof Float) return new Ast.Literal(at, value, ZType.FLOAT);
+        if (value instanceof Double) return new Ast.Literal(at, value, ZType.DOUBLE);
+        if (value instanceof Boolean) return new Ast.Literal(at, value, ZType.BOOLEAN);
+        if (value instanceof Character) return new Ast.Literal(at, value, ZType.CHAR);
+        if (value instanceof Object[]) {
+            List<Ast.Expr> items = new ArrayList<>();
+            for (Object item : (Object[]) value) items.add(signatureValue(item));
+            return new Ast.ArrayInit(at, ZType.STRING, items);
+        }
+        return new Ast.Literal(at, String.valueOf(value), ZType.STRING);
     }
 
     private static String simpleName(String full) {
@@ -209,18 +267,48 @@ public final class Zbc3 {
     }
 
     private static void collectStrings(Bytecode.ClassCode cls, List<String> pool, Map<String, Integer> index) {
+        collectAnnotationStrings(cls.annotations, pool, index);
+        for (Map.Entry<String, Object> d : cls.annotationDefaults.entrySet()) {
+            addPool(d.getKey(), pool, index);
+            collectOperandStrings(d.getValue(), pool, index);
+        }
         for (Bytecode.FieldCode f : cls.fields) {
             addPool(f.type.persist(), pool, index);
+            collectAnnotationStrings(f.annotations, pool, index);
         }
         for (Bytecode.FieldCode f : cls.staticFields) {
             addPool(f.type.persist(), pool, index);
+            collectAnnotationStrings(f.annotations, pool, index);
         }
         for (Bytecode.MethodCode m : cls.methods.values()) collectMethodStrings(m, pool, index);
         if (cls.constructor != null) collectMethodStrings(cls.constructor, pool, index);
         if (cls.staticInitializer != null) collectMethodStrings(cls.staticInitializer, pool, index);
     }
 
+    private static void collectAnnotationStrings(Map<String, Map<String, Object>> anns,
+                                                 List<String> pool, Map<String, Integer> index) {
+        for (Map.Entry<String, Map<String, Object>> a : anns.entrySet()) {
+            addPool(a.getKey(), pool, index);
+            for (Map.Entry<String, Object> kv : a.getValue().entrySet()) {
+                addPool(kv.getKey(), pool, index);
+                collectOperandStrings(kv.getValue(), pool, index);
+            }
+        }
+    }
+
+    private static void collectOperandStrings(Object value, List<String> pool, Map<String, Integer> index) {
+        if (value instanceof String) addPool((String) value, pool, index);
+        else if (value instanceof Object[]) {
+            for (Object item : (Object[]) value) collectOperandStrings(item, pool, index);
+        }
+    }
+
     private static void collectMethodStrings(Bytecode.MethodCode m, List<String> pool, Map<String, Integer> index) {
+        collectAnnotationStrings(m.annotations, pool, index);
+        for (Map.Entry<String, ZType> e : m.localTypes.entrySet()) {
+            addPool(e.getKey(), pool, index);
+            addPool(e.getValue().persist(), pool, index);
+        }
         for (ZType t : m.paramTypes) addPool(t.persist(), pool, index);
         addPool(m.returnType.persist(), pool, index);
         for (Bytecode.Instr ins : m.code) {
@@ -266,6 +354,43 @@ public final class Zbc3 {
             if (e.catchType == null) out.writeInt(-1);
             else out.writeInt(poolIndex.get(e.catchType));
         }
+        writeAnnotations(out, m.annotations, poolIndex);
+        out.writeInt(m.localTypes.size());
+        for (Map.Entry<String, ZType> e : m.localTypes.entrySet()) {
+            out.writeInt(poolIndex.get(e.getKey()));
+            out.writeInt(poolIndex.get(e.getValue().persist()));
+        }
+    }
+
+    private static void writeAnnotations(DataOutputStream out,
+                                         Map<String, Map<String, Object>> anns,
+                                         Map<String, Integer> poolIndex) throws IOException {
+        out.writeInt(anns.size());
+        for (Map.Entry<String, Map<String, Object>> a : anns.entrySet()) {
+            out.writeInt(poolIndex.get(a.getKey()));
+            out.writeInt(a.getValue().size());
+            for (Map.Entry<String, Object> kv : a.getValue().entrySet()) {
+                out.writeInt(poolIndex.get(kv.getKey()));
+                writeOperand(out, kv.getValue(), poolIndex);
+            }
+        }
+    }
+
+    private static Map<String, Map<String, Object>> readAnnotations(DataInputStream in,
+                                                                     List<String> pool) throws IOException {
+        Map<String, Map<String, Object>> out = new LinkedHashMap<>();
+        int count = in.readInt();
+        for (int i = 0; i < count; i++) {
+            String name = poolText(pool, in.readInt());
+            Map<String, Object> values = new LinkedHashMap<>();
+            int n = in.readInt();
+            for (int j = 0; j < n; j++) {
+                String key = poolText(pool, in.readInt());
+                values.put(key, readOperand(in, pool));
+            }
+            out.put(name, values);
+        }
+        return out;
     }
 
     private static Bytecode.MethodCode readMethod(DataInputStream in, List<String> pool,
@@ -299,6 +424,15 @@ public final class Zbc3 {
             e.catchType = catchIndex < 0 ? null : poolText(pool, catchIndex);
             m.handlers.add(e);
         }
+        if (version >= 4) {
+            m.annotations.putAll(readAnnotations(in, pool));
+            int localCount = in.readInt();
+            for (int i = 0; i < localCount; i++) {
+                String name = poolText(pool, in.readInt());
+                ZType type = ZType.parse(poolText(pool, in.readInt()));
+                m.localTypes.put(name, type);
+            }
+        }
         return m;
     }
 
@@ -326,6 +460,13 @@ public final class Zbc3 {
             out.writeInt(((Bytecode.Label) value).target);
             return;
         }
+        if (value instanceof Object[]) {
+            out.writeByte(TAG_ARRAY);
+            Object[] items = (Object[]) value;
+            out.writeInt(items.length);
+            for (Object item : items) writeOperand(out, item, poolIndex);
+            return;
+        }
         throw new IOException("不支持的字节码操作数: " + value.getClass());
     }
 
@@ -345,6 +486,12 @@ public final class Zbc3 {
                 Bytecode.Label label = new Bytecode.Label();
                 label.target = in.readInt();
                 return label;
+            }
+            case TAG_ARRAY: {
+                int length = in.readInt();
+                Object[] items = new Object[length];
+                for (int i = 0; i < length; i++) items[i] = readOperand(in, pool);
+                return items;
             }
             default: throw new IOException("未知操作数标签: " + tag);
         }

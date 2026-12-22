@@ -1,0 +1,46 @@
+package std.lang;
+
+extern String str.valueOfBoolean(boolean v);
+extern boolean str.parseBoolean(String text);
+
+/** boolean 包装类。 */
+public class Boolean {
+    private final boolean value;
+
+    public Boolean(boolean value) {
+        this.value = value;
+    }
+
+    public static Boolean of(boolean value) {
+        return new Boolean(value);
+    }
+
+    public static Boolean valueOf(boolean value) {
+        return new Boolean(value);
+    }
+
+    public static Boolean valueOf(String text) {
+        return new Boolean(str.parseBoolean(text));
+    }
+
+    public boolean booleanValue() {
+        return this.value;
+    }
+
+    public String toString() {
+        return str.valueOfBoolean(this.value);
+    }
+
+    public static String toString(boolean value) {
+        return str.valueOfBoolean(value);
+    }
+
+    public boolean equals(boolean other) {
+        return this.value == other;
+    }
+
+    public int compareTo(boolean other) {
+        if (this.value == other) return 0;
+        return this.value ? 1 : -1;
+    }
+}

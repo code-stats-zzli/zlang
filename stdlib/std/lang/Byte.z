@@ -1,0 +1,47 @@
+package std.lang;
+
+extern String str.valueOf(int v);
+
+/** byte 包装类。 */
+public class Byte {
+    private final byte value;
+
+    public Byte(byte value) {
+        this.value = value;
+    }
+
+    public static Byte of(byte value) {
+        return new Byte(value);
+    }
+
+    public static Byte valueOf(byte value) {
+        return new Byte(value);
+    }
+
+    public static byte parse(String text) {
+        return (byte) Integer.parse(text);
+    }
+
+    public byte byteValue() {
+        return this.value;
+    }
+
+    public String toString() {
+        return str.valueOf((int) this.value);
+    }
+
+    public static String toString(byte value) {
+        return str.valueOf((int) value);
+    }
+
+    public boolean equals(byte other) {
+        return this.value == other;
+    }
+
+    public int compareTo(byte other) {
+        return (int) this.value - (int) other;
+    }
+
+    public static final byte MIN_VALUE = -128;
+    public static final byte MAX_VALUE = 127;
+}

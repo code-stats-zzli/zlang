@@ -1,0 +1,57 @@
+package std.reflect;
+
+extern String[] annotation.classNames();
+extern String[] annotation.classAnnotations(String className);
+extern String[] annotation.methodAnnotations(String className, String methodName);
+extern String[] annotation.fieldAnnotations(String className, String fieldName);
+extern boolean annotation.hasClass(String className, String annotationName);
+extern boolean annotation.hasMethod(String className, String methodName, String annotationName);
+extern boolean annotation.hasField(String className, String fieldName, String annotationName);
+extern String annotation.value(String className, String annotationName, String key);
+extern String annotation.methodValue(String className, String methodName, String annotationName, String key);
+extern String annotation.fieldValue(String className, String fieldName, String annotationName, String key);
+
+/** 运行期读取类、方法、字段上的注解元数据（不提供反射调用能力）。 */
+public class Annotations {
+    public static String[] classNames() {
+        return annotation.classNames();
+    }
+
+    public static String[] ofClass(String className) {
+        return annotation.classAnnotations(className);
+    }
+
+    public static String[] ofMethod(String className, String methodName) {
+        return annotation.methodAnnotations(className, methodName);
+    }
+
+    public static String[] ofField(String className, String fieldName) {
+        return annotation.fieldAnnotations(className, fieldName);
+    }
+
+    public static boolean hasClass(String className, String annotationName) {
+        return annotation.hasClass(className, annotationName);
+    }
+
+    public static boolean hasMethod(String className, String methodName, String annotationName) {
+        return annotation.hasMethod(className, methodName, annotationName);
+    }
+
+    public static boolean hasField(String className, String fieldName, String annotationName) {
+        return annotation.hasField(className, fieldName, annotationName);
+    }
+
+    public static String value(String className, String annotationName, String key) {
+        return annotation.value(className, annotationName, key);
+    }
+
+    public static String methodValue(String className, String methodName,
+                                     String annotationName, String key) {
+        return annotation.methodValue(className, methodName, annotationName, key);
+    }
+
+    public static String fieldValue(String className, String fieldName,
+                                    String annotationName, String key) {
+        return annotation.fieldValue(className, fieldName, annotationName, key);
+    }
+}

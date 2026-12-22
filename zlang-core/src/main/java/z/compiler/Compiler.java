@@ -138,6 +138,13 @@ public final class Compiler {
         cc.isFinal = cls.isFinal;
         cc.isAnnotation = cls.isAnnotation;
         cc.annotations.putAll(annotationData(cls.annotations));
+        if (cls.isAnnotation) {
+            for (Ast.MethodDecl m : cls.methods) {
+                if (m.annotationDefault != null) {
+                    cc.annotationDefaults.put(m.name, annotationValue(m.annotationDefault));
+                }
+            }
+        }
         cc.superClass = cls.superClass == null ? null : resolveClass(cls.superClass);
         for (String iface : cls.interfaces) {
             String full = resolveClass(iface);
@@ -209,6 +216,7 @@ public final class Compiler {
         e.emit(Bytecode.Instr.of(Bytecode.Op.RETURN));
         mc.code.addAll(e.finish());
         mc.handlers.addAll(e.handlers());
+        mc.localTypes.putAll(e.localTypes);
         return mc;
     }
 
@@ -240,6 +248,7 @@ public final class Compiler {
         else e.emit(Bytecode.Instr.of(Bytecode.Op.PUSH_CONST, m.returnType.zeroValue()), Bytecode.Instr.of(Bytecode.Op.RETURN));
         mc.code.addAll(e.finish());
         mc.handlers.addAll(e.handlers());
+        mc.localTypes.putAll(e.localTypes);
         return mc;
     }
 
@@ -260,6 +269,7 @@ public final class Compiler {
         else e.emit(Bytecode.Instr.of(Bytecode.Op.PUSH_CONST, f.returnType.zeroValue()), Bytecode.Instr.of(Bytecode.Op.RETURN));
         mc.code.addAll(e.finish());
         mc.handlers.addAll(e.handlers());
+        mc.localTypes.putAll(e.localTypes);
         return mc;
     }
 
@@ -268,6 +278,7 @@ public final class Compiler {
         private final Set<String> locals = new HashSet<>();
         private final Deque<Bytecode.Label[]> loops = new ArrayDeque<>();
         private final List<PendingHandler> pendingHandlers = new ArrayList<>();
+        private final Map<String, ZType> localTypes = new LinkedHashMap<>();
         private String ownerClass;
         private Set<String> ownerStaticFields = java.util.Collections.emptySet();
 
@@ -675,6 +686,7 @@ public final class Compiler {
                 else expr(v.initializer);
                 emit(Bytecode.Instr.of(Bytecode.Op.STORE, v.name));
                 locals.add(v.name);
+                localTypes.put(v.name, v.type.erase());
                 return;
             }
             if (stmt instanceof Ast.ExprStmt) {
@@ -834,7 +846,7 @@ public final class Compiler {
     }
 
     /** 把源码注解常量化为可写入 ZBC3 的元数据。 */
-    private static Map<String, Map<String, Object>> annotationData(List<Ast.Annotation> annotations) {
+    public static Map<String, Map<String, Object>> annotationData(List<Ast.Annotation> annotations) {
         Map<String, Map<String, Object>> out = new LinkedHashMap<>();
         for (Ast.Annotation a : annotations) {
             Map<String, Object> values = new LinkedHashMap<>();
@@ -846,7 +858,7 @@ public final class Compiler {
         return out;
     }
 
-    private static Object annotationValue(Ast.Expr expr) {
+    public static Object annotationValue(Ast.Expr expr) {
         if (expr instanceof Ast.Literal) return ((Ast.Literal) expr).value;
         if (expr instanceof Ast.ArrayInit) {
             List<Ast.Expr> items = ((Ast.ArrayInit) expr).elements;

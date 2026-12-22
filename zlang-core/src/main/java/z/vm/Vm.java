@@ -194,6 +194,10 @@ public final class Vm {
         return object;
     }
 
+    private Object coerce(Object value, ZType target) {
+        return target == null ? value : Values.convertWithTable(value, target, table());
+    }
+
     private Object invoke(Bytecode.MethodCode method, List<Object> args, ZObject self) {
         Frame frame = new Frame(method, self);
         frame.locals.put("$this", self);
@@ -203,7 +207,7 @@ public final class Vm {
         for (int i = 0; i < method.params.size(); i++) {
             ZType target = Generics.erase(method.paramTypes.get(i), typeParams);
             Object value = i < args.size() ? args.get(i) : target.zeroValue();
-            frame.locals.put(method.params.get(i), Values.convert(value, target));
+            frame.locals.put(method.params.get(i), coerce(value, target));
         }
         return execute(method, frame);
     }
@@ -233,9 +237,11 @@ public final class Vm {
                     if (!frame.locals.containsKey(loadName)) throw new IllegalStateException("未定义局部变量: " + loadName);
                     frame.stack.add(frame.locals.get(loadName));
                     break;
-                case STORE:
-                    frame.locals.put((String) ins.a, pop(frame));
+                case STORE: {
+                    String name = (String) ins.a;
+                    frame.locals.put(name, coerce(pop(frame), frame.method.localTypes.get(name)));
                     break;
+                }
                 case LOAD_FIELD: {
                     ZObject object = asObject(pop(frame));
                     if (!object.fields.containsKey(ins.a)) throw new IllegalStateException("没有字段 " + ins.a);
@@ -245,6 +251,7 @@ public final class Vm {
                 case STORE_FIELD: {
                     Object value = pop(frame);
                     ZObject object = asObject(pop(frame));
+                    value = coerce(value, fieldType(object.className, (String) ins.a));
                     object.fields.put((String) ins.a, value);
                     frame.stack.add(value);
                     break;
@@ -283,7 +290,7 @@ public final class Vm {
                     frame.stack.add(Values.unary(unaryToken(ins.op), pop(frame)));
                     break;
                 case CONVERT:
-                    frame.stack.add(Values.convert(pop(frame), (ZType) ins.a));
+                    frame.stack.add(coerce(pop(frame), (ZType) ins.a));
                     break;
                 case JMP: {
                     int next = target(ins.a);
@@ -389,8 +396,9 @@ public final class Vm {
                     if (dot < 0) throw new IllegalStateException("非法静态字段: " + key);
                     String owner = key.substring(0, dot);
                     ensureInitialized(owner);
-                    Object value = pop(frame);
-                    staticStore.put(owner, key.substring(dot + 1), value);
+                    String fieldName = key.substring(dot + 1);
+                    Object value = coerce(pop(frame), fieldType(owner, fieldName));
+                    staticStore.put(owner, fieldName, value);
                     frame.stack.add(value);
                     break;
                 }
@@ -416,6 +424,7 @@ public final class Vm {
                     Object value = pop(frame);
                     int index = ((Number) pop(frame)).intValue();
                     ZArray array = asArray(pop(frame));
+                    value = coerce(value, array.elementType);
                     array.set(index, value);
                     frame.stack.add(value);
                     break;
@@ -429,7 +438,7 @@ public final class Vm {
                     Object old = array.get(index);
                     int delta = ((Number) ins.a).intValue();
                     Object next = Values.binary(delta > 0 ? TokenType.PLUS : TokenType.MINUS, old, Math.abs(delta));
-                    array.set(index, next);
+                    array.set(index, coerce(next, array.elementType));
                     frame.stack.add(Boolean.TRUE.equals(ins.b) ? next : old);
                     break;
                 }
@@ -439,7 +448,11 @@ public final class Vm {
                     String name = (String) ins.a;
                     NativeRegistry.Entry entry = natives == null ? null : natives.find(name);
                     if (entry == null) throw new IllegalStateException("未注册的原生函数: " + name);
-                    frame.stack.add(entry.fn.invoke(args, new NativeRegistry.Context(out, table())));
+                    for (int i = 0; i < args.size() && i < entry.paramTypes.size(); i++) {
+                        args.set(i, coerce(args.get(i), entry.paramTypes.get(i)));
+                    }
+                    frame.stack.add(entry.fn.invoke(args,
+                            new NativeRegistry.Context(out, table(), natives.annotations())));
                     break;
                 }
                 case PRINT:
@@ -468,9 +481,11 @@ public final class Vm {
                     Monitors.exit(frame.monitors.remove(frame.monitors.size() - 1).lock);
                     break;
                 }
-                case RETURN:
+                case RETURN: {
                     releaseAllMonitors(frame);
-                    return frame.stack.isEmpty() ? null : pop(frame);
+                    Object result = frame.stack.isEmpty() ? null : pop(frame);
+                    return method.returnType.isVoid() ? null : coerce(result, method.returnType);
+                }
                 case HALT:
                     releaseAllMonitors(frame);
                     return null;
@@ -568,6 +583,15 @@ public final class Vm {
         return best;
     }
 
+    private ZType fieldType(String className, String name) {
+        for (Bytecode.ClassCode p = classCode(className); p != null;
+             p = p.superClass == null ? null : classCode(p.superClass)) {
+            for (Bytecode.FieldCode f : p.fields) if (f.name.equals(name)) return f.type;
+            for (Bytecode.FieldCode f : p.staticFields) if (f.name.equals(name)) return f.type;
+        }
+        return null;
+    }
+
     private static boolean matchesParam(ZType type, Object value) {
         if (value == null) return type.isReference();
         if (type.isArray()) {
@@ -575,10 +599,12 @@ public final class Vm {
                     && ((ZArray) value).elementType.equals(type.elementType.erase());
         }
         if (type.isReference()) {
+            if (Values.primitiveOfWrapper(type.className) != null) return true;
             if (value instanceof ZArray) return type.className == null;
             return value instanceof ZObject
                     && (type.className == null || ((ZObject) value).isInstanceOf(type.className));
         }
+        if (value instanceof ZObject && Values.primitiveOfWrapper(((ZObject) value).className) != null) return true;
         return Values.convertSafe(value, type) != null;
     }
 

@@ -1,8 +1,8 @@
 {
   "name": "z.stdlib",
-  "version": "2.1.0",
-  "description": "Z2 标准类库：math / lang / util / text / time / io / json / concurrent",
-  "minZbcVersion": 3,
+  "version": "2.2.0",
+  "description": "Z2 标准类库：math / lang / util / text / time / io / json / concurrent / reflect",
+  "minZbcVersion": 4,
   "natives": [
     "math.abs", "math.min", "math.max", "math.sqrt", "math.pow", "math.sin", "math.cos", "math.random",
     "math.floor", "math.ceil", "math.round", "math.log", "math.exp", "math.tan", "math.absd", "math.sign", "math.seed",
@@ -11,7 +11,10 @@
     "str.indexOf", "str.contains", "str.trim", "str.toUpper", "str.toLower", "str.replace",
     "concurrent.mutexLock", "concurrent.mutexUnlock", "concurrent.mutexTryLock",
     "concurrent.threadStart", "concurrent.threadJoin", "concurrent.threadAlive",
-    "concurrent.threadActiveCount", "concurrent.sleep", "concurrent.yield"
+    "concurrent.threadActiveCount", "concurrent.sleep", "concurrent.yield",
+    "annotation.classNames", "annotation.classAnnotations", "annotation.methodAnnotations",
+    "annotation.fieldAnnotations", "annotation.hasClass", "annotation.hasMethod", "annotation.hasField",
+    "annotation.value", "annotation.methodValue", "annotation.fieldValue"
   ],
   "deps": []
 }
