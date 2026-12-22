@@ -1,0 +1,17 @@
+import std.text.Strings;
+import std.lang.Integer;
+import std.json.Json;
+
+public static void testUpperLower() {
+    if (std.text.Strings.upper("ab").equals("AB") == false) throw new AssertionError("upper");
+    if (std.text.Strings.lower("AB").equals("ab") == false) throw new AssertionError("lower");
+}
+
+public static void testInteger() {
+    if (std.lang.Integer.parse("456") != 456) throw new AssertionError("parse");
+    if (std.lang.Integer.toString(123).equals("123") == false) throw new AssertionError("toString");
+}
+
+public static void testJson() {
+    if (std.json.Json.field("a", "1").equals("\"a\":1") == false) throw new AssertionError("field");
+}

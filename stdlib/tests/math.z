@@ -1,0 +1,19 @@
+import std.math.Math;
+import std.math.MathExt;
+
+public static void testClamp() {
+    if (std.math.Math.clamp(99, 0, 10) != 10) throw new AssertionError("clamp");
+}
+
+public static void testSqrt() {
+    if (std.math.Math.sqrt(9.0) != 3.0) throw new AssertionError("sqrt");
+}
+
+public static void testFloorCeil() {
+    if (std.math.MathExt.floor(2.9) != 2.0) throw new AssertionError("floor");
+    if (std.math.MathExt.ceil(2.1) != 3.0) throw new AssertionError("ceil");
+}
+
+public static void testSign() {
+    if (std.math.MathExt.sign(-3.5) != -1) throw new AssertionError("sign");
+}

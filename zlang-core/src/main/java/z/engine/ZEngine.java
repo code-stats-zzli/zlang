@@ -89,6 +89,13 @@ public final class ZEngine {
         return install(installedSources, loadedSourceNames);
     }
 
+    /** 直接挂载已加载的 ZbcLibrary（供测试 runner 复用）。 */
+    public LoadResult loadLibrary(ZbcLibrary loaded) throws IOException {
+        library = loaded == null ? ZbcLibrary.empty() : loaded;
+        if (installedSources.isEmpty()) return null;
+        return install(installedSources, loadedSourceNames);
+    }
+
     public ZbcLibrary library() { return library; }
 
     public LoadResult loadSource(String source) {

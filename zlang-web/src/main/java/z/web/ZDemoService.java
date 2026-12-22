@@ -2,9 +2,11 @@ package z.web;
 
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.stereotype.Service;
+import z.compiler.ZbcLibrary;
 import z.host.SourceClasses;
 import z.host.ZHost;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -92,6 +94,47 @@ public class ZDemoService implements DisposableBean {
         out.put("loaded", loaded);
         out.put("result", executed);
         return out;
+    }
+
+    /** 可挂载的已编译类库（白名单，避免把任意服务器路径暴露给演示接口）。 */
+    private static final Map<String, String> LIB_DIRS = new LinkedHashMap<>();
+    static {
+        LIB_DIRS.put("stdlib", "build/stdlib/lib");
+    }
+
+    /** 类库信息：路径、清单版本与导出类清单。 */
+    public Map<String, Object> libraryInfo() {
+        List<Map<String, Object>> libs = new ArrayList<>();
+        for (Map.Entry<String, String> e : LIB_DIRS.entrySet()) {
+            Path dir = projectRoot().resolve(e.getValue()).toAbsolutePath().normalize();
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", e.getKey());
+            item.put("path", dir.toString());
+            item.put("exists", Files.isDirectory(dir));
+            if (Files.isDirectory(dir)) {
+                try {
+                    ZbcLibrary library = ZbcLibrary.loadPath(dir);
+                    item.put("name", library.manifest().name);
+                    item.put("version", library.manifest().version);
+                    item.put("classes", new ArrayList<>(library.classes().keySet()));
+                } catch (Exception ex) {
+                    item.put("error", describe(ex));
+                }
+            }
+            libs.add(item);
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("libraries", libs);
+        return out;
+    }
+
+    /** 为会话挂载白名单类库并重新加载已载入源码。 */
+    public Map<String, Object> loadLibrary(String sessionId, String id) throws Exception {
+        String rel = LIB_DIRS.get(id);
+        if (rel == null) throw new IllegalArgumentException("未知类库: " + id);
+        Path dir = projectRoot().resolve(rel).toAbsolutePath().normalize();
+        if (!Files.isDirectory(dir)) throw new IOException("类库未构建，请先运行 bash stdlib/build.sh: " + dir);
+        return host(sessionId).loadLibrary(dir);
     }
 
     /** 前端下拉框可用的示例目录清单。 */

@@ -1,5 +1,6 @@
 package z.host;
 
+import z.compiler.ZbcLibrary;
 import z.db.data.engine.SchemaSource;
 import z.db.data.engine.SqlEngine;
 import z.db.data.engine.SqlResult;
@@ -160,6 +161,28 @@ public final class ZHost {
                 lastError = describe(e);
                 throw e;
             }
+        }
+    }
+
+    /** 挂载已编译 .zbc 类库（单文件或目录），并重新加载当前源码使其获得新符号表。 */
+    public Map<String, Object> loadLibrary(Path path) throws IOException {
+        synchronized (lock) {
+            if (path == null) throw new IllegalArgumentException("类库路径为空");
+            ZEngine engine = ZEngine.withStore(this::recordOutput, () -> ensureSqlEngine().store());
+            engine.loadLibrary(path);
+            if (loadedSource != null && !loadedSource.trim().isEmpty()) {
+                engine.loadSource(catalogSourcePrefix(loadedSource), "<host>");
+            }
+            zEngine = engine;
+            ZbcLibrary library = engine.library();
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("loaded", true);
+            m.put("path", path.toAbsolutePath().normalize().toString());
+            m.put("name", library.manifest().name);
+            m.put("version", library.manifest().version);
+            m.put("classes", new ArrayList<>(library.classes().keySet()));
+            m.put("output", new ArrayList<>(output));
+            return m;
         }
     }
 

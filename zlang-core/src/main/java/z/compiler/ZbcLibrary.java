@@ -20,36 +20,47 @@ import java.util.stream.Stream;
  * 读取类型契约，Vm 通过 {@link #classes()} 执行方法体。</p>
  */
 public final class ZbcLibrary {
-    private static final ZbcLibrary EMPTY = new ZbcLibrary(Collections.emptyMap());
+    private static final ZbcLibrary EMPTY = new ZbcLibrary(Collections.emptyMap(), ZbcManifest.empty());
 
     private final Map<String, Bytecode.ClassCode> classes;
     private final List<Ast.ClassDecl> signatures;
+    private final ZbcManifest manifest;
 
-    private ZbcLibrary(Map<String, Bytecode.ClassCode> classes) {
+    private ZbcLibrary(Map<String, Bytecode.ClassCode> classes, ZbcManifest manifest) {
         this.classes = Collections.unmodifiableMap(new LinkedHashMap<>(classes));
         List<Ast.ClassDecl> sigs = new ArrayList<>();
         for (Bytecode.ClassCode cls : this.classes.values()) sigs.add(Zbc3.signature(cls));
         this.signatures = Collections.unmodifiableList(sigs);
+        this.manifest = manifest == null ? ZbcManifest.empty() : manifest;
     }
 
     public static ZbcLibrary empty() { return EMPTY; }
 
     public static ZbcLibrary of(Map<String, Bytecode.ClassCode> classes) {
-        return classes == null || classes.isEmpty() ? EMPTY : new ZbcLibrary(classes);
+        return of(classes, null);
+    }
+
+    public static ZbcLibrary of(Map<String, Bytecode.ClassCode> classes, ZbcManifest manifest) {
+        return classes == null || classes.isEmpty() ? EMPTY : new ZbcLibrary(classes, manifest);
     }
 
     public static ZbcLibrary merge(ZbcLibrary... parts) {
         Map<String, Bytecode.ClassCode> all = new LinkedHashMap<>();
+        ZbcManifest primary = null;
         if (parts != null) {
             for (ZbcLibrary part : parts) {
-                if (part != null) all.putAll(part.classes);
+                if (part == null) continue;
+                all.putAll(part.classes);
+                if (primary == null && part.manifest != null
+                        && !part.manifest.name.equals("unnamed")) primary = part.manifest;
             }
         }
-        return of(all);
+        return of(all, primary);
     }
 
     public Map<String, Bytecode.ClassCode> classes() { return classes; }
     public List<Ast.ClassDecl> signatures() { return signatures; }
+    public ZbcManifest manifest() { return manifest; }
     public boolean isEmpty() { return classes.isEmpty(); }
     public int size() { return classes.size(); }
 
@@ -108,8 +119,18 @@ public final class ZbcLibrary {
         }
     }
 
-    /** 加载目录下所有 *.zbc（递归，按路径排序）。 */
+    /** 加载目录下所有 *.zbc（递归，按路径排序），并解析 zlib.json 与依赖。 */
     public static ZbcLibrary loadDirectory(Path dir) throws IOException {
+        return loadDirectory(dir, new java.util.HashSet<>());
+    }
+
+    private static ZbcLibrary loadDirectory(Path dir, java.util.Set<Path> visited) throws IOException {
+        Path key = dir.toAbsolutePath().normalize();
+        if (!visited.add(key)) return ZbcLibrary.empty();
+        ZbcManifest manifest = ZbcManifest.empty();
+        Path manifestFile = dir.resolve(ZbcManifest.FILE_NAME);
+        if (Files.isRegularFile(manifestFile)) manifest = ZbcManifest.load(manifestFile);
+
         List<Path> files;
         try (Stream<Path> stream = Files.walk(dir)) {
             files = stream.filter(Files::isRegularFile)
@@ -119,12 +140,27 @@ public final class ZbcLibrary {
         }
         Map<String, Bytecode.ClassCode> all = new LinkedHashMap<>();
         for (Path file : files) all.putAll(load(file).classes);
-        return of(all);
+
+        for (String dep : manifest.deps) {
+            Path candidate = dir.resolve(dep).normalize();
+            if (!Files.exists(candidate) && dir.getParent() != null) {
+                candidate = dir.getParent().resolve(dep).normalize();
+            }
+            if (!Files.exists(candidate)) {
+                throw new IOException("类库 " + manifest.name + " 的依赖不存在: " + dep);
+            }
+            all.putAll(loadPath(candidate, visited).classes);
+        }
+        return of(all, manifest);
     }
 
-    /** 按路径加载：文件直接读，目录递归读。 */
+    /** 按路径加载：文件直接读，目录递归读并解析清单依赖。 */
     public static ZbcLibrary loadPath(Path path) throws IOException {
-        return Files.isDirectory(path) ? loadDirectory(path) : load(path);
+        return loadPath(path, new java.util.HashSet<>());
+    }
+
+    private static ZbcLibrary loadPath(Path path, java.util.Set<Path> visited) throws IOException {
+        return Files.isDirectory(path) ? loadDirectory(path, visited) : load(path);
     }
 
     /** 把单个类的编译结果写成 ZBC3 字节。 */

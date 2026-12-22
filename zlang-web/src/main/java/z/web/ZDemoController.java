@@ -52,6 +52,19 @@ public class ZDemoController {
         return call(() -> ok("directories", service.directories()));
     }
 
+    /** 已编译类库清单（含 manifest 版本与导出类）。 */
+    @GetMapping("/library")
+    public Map<String, Object> library() {
+        return call(() -> ok("libraries", service.libraryInfo().get("libraries")));
+    }
+
+    /** 为会话挂载白名单 .zbc 类库。 */
+    @PostMapping("/library/load")
+    public Map<String, Object> loadLibrary(@RequestBody Map<String, Object> body) {
+        return call(() -> ok("result", service.loadLibrary(
+                str(body, "sessionId"), str(body, "id"))));
+    }
+
     /** 「代码」页签：白名单源码目录 + 文件清单（含文件内容）。 */
     @GetMapping("/source/tree")
     public Map<String, Object> sourceTree() {

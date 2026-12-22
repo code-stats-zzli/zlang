@@ -15,8 +15,13 @@ fi
 
 mkdir -p "$OUT"
 
-for src in $(find "$ROOT/stdlib" -type f -name '*.z' | sort); do
+for src in $(find "$ROOT/stdlib" -path "$ROOT/stdlib/tests" -prune -o -type f -name '*.z' -print | sort); do
   java -cp "$JAR" z.compiler.ZbcMain "$src" --out-dir "$OUT"
 done
+
+if [ -f "$ROOT/stdlib/zlib.json" ]; then
+  cp "$ROOT/stdlib/zlib.json" "$OUT/zlib.json"
+  java -cp "$JAR" z.compiler.ZbcDocMain "$OUT" -o "$OUT/API.md"
+fi
 
 echo "标准类库输出: $OUT"

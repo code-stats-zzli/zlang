@@ -163,7 +163,9 @@ public final class Sema {
             {"NullPointerException", "RuntimeException"},
             {"IllegalStateException", "RuntimeException"},
             {"ArithmeticException", "RuntimeException"},
-            {"UnsupportedOperationException", "RuntimeException"}
+            {"UnsupportedOperationException", "RuntimeException"},
+            {"Error", "Throwable"},
+            {"AssertionError", "Error"}
     };
 
     /** 供 Sema、解释器与编译器共享的内置异常类声明。 */

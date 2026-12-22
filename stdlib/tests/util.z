@@ -1,0 +1,27 @@
+import std.util.IntList;
+import std.util.StringList;
+import std.util.Pair;
+
+public static void testIntList() {
+    std.util.IntList list = new std.util.IntList();
+    list.add(3);
+    list.add(5);
+    if (list.size() != 2) throw new AssertionError("size");
+    if (list.get(1) != 5) throw new AssertionError("get");
+    if (list.indexOf(5) != 1) throw new AssertionError("indexOf");
+}
+
+public static void testStringList() {
+    std.util.StringList list = new std.util.StringList();
+    list.add("a");
+    list.add("b");
+    if (list.get(0).equals("a") == false) throw new AssertionError("get");
+    if (list.remove(0) == false) throw new AssertionError("remove");
+    if (list.get(0).equals("b") == false) throw new AssertionError("shift");
+}
+
+public static void testPair() {
+    std.util.Pair<String, String> pair = new std.util.Pair<String, String>("k", "v");
+    if (pair.getFirst().equals("k") == false) throw new AssertionError("first");
+    if (pair.getSecond().equals("v") == false) throw new AssertionError("second");
+}

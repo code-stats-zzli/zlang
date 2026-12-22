@@ -88,6 +88,7 @@ class StdlibLibraryTest {
         NativeRegistry natives = NativeRegistry.standard();
         try (Stream<Path> paths = Files.walk(Paths.get("stdlib"))) {
             List<Path> sources = paths.filter(Files::isRegularFile)
+                    .filter(p -> !p.toString().replace('\\', '/').contains("/tests/"))
                     .filter(p -> p.getFileName().toString().endsWith(".z"))
                     .sorted().collect(Collectors.toList());
             for (Path source : sources) {
