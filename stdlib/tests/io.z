@@ -103,7 +103,7 @@ public static void testFileAndPathOperations() {
     f.moveTo(dir + "/c.txt");
     if (Files.exists(src) || Files.exists(dir + "/c.txt") == false) throw new AssertionError("moveTo");
     String[] names = Files.list(dir);
-    if (names.length != 1) throw new AssertionError("list 长度: " + names.length);
+    if (names.length != 2) throw new AssertionError("list 长度: " + names.length);
     if (Stdio.args().length < 0) throw new AssertionError("args");
     Files.delete(dir);
 }

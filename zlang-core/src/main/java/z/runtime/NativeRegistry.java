@@ -60,6 +60,8 @@ public final class NativeRegistry {
     private final Random random = new Random();
     private AnnotationStore annotations = new AnnotationStore();
     private FsService fs;
+    private CodecService codec = new CodecService();
+    private NetService net = new NetService(false, null);
 
     public NativeRegistry() {}
 

@@ -359,12 +359,15 @@ public final class Vm {
                     if (target != null) {
                         frame.stack.add(invoke(target, args, null));
                     } else {
-                        Bytecode.ClassCode cls = classCode((String) frame.locals.get("$class"));
-                        boolean requireStatic = frame.locals.get("$this") == null;
+                        ZObject self = (ZObject) frame.locals.get("$this");
+                        // 与解释器一致：裸调用的方法按运行时对象类型虚分派，保证子类重写生效。
+                        Bytecode.ClassCode cls = self != null
+                                ? classCode(self.className)
+                                : classCode((String) frame.locals.get("$class"));
+                        boolean requireStatic = self == null;
                         Bytecode.MethodCode m = cls == null ? null : findMethod(cls, name, args, requireStatic);
                         if (m == null) throw new IllegalStateException("未定义函数或方法: " + name);
-                        ZObject self = m.isStatic ? null : (ZObject) frame.locals.get("$this");
-                        frame.stack.add(invoke(m, args, self));
+                        frame.stack.add(invoke(m, args, m.isStatic ? null : self));
                     }
                     break;
                 }
