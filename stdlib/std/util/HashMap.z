@@ -1,0 +1,144 @@
+package std.util;
+
+import std.util.Map;
+
+extern int object.hash(Object value);
+extern boolean object.equals(Object a, Object b);
+
+/** 开放定址 + 线性探测的键值映射；哈希与相等性遵循 Z 语言语义。 */
+public class HashMap implements Map {
+    private Object[] keys;
+    private Object[] values;
+    private boolean[] used;
+    private int size;
+
+    public HashMap() {
+        this.keys = new Object[16];
+        this.values = new Object[16];
+        this.used = new boolean[16];
+        this.size = 0;
+    }
+
+    private int slot(Object key) {
+        int mask = this.keys.length - 1;
+        int i = object.hash(key) & mask;
+        while (this.used[i] && !object.equals(this.keys[i], key)) i = (i + 1) & mask;
+        return i;
+    }
+
+    private void grow() {
+        Object[] oldKeys = this.keys;
+        Object[] oldValues = this.values;
+        boolean[] oldUsed = this.used;
+        this.keys = new Object[oldKeys.length * 2];
+        this.values = new Object[oldKeys.length * 2];
+        this.used = new boolean[oldKeys.length * 2];
+        for (int i = 0; i < oldKeys.length; i++) {
+            if (oldUsed[i]) {
+                int j = slot(oldKeys[i]);
+                this.keys[j] = oldKeys[i];
+                this.values[j] = oldValues[i];
+                this.used[j] = true;
+            }
+        }
+    }
+
+    public int size() {
+        return this.size;
+    }
+
+    public boolean isEmpty() {
+        return this.size == 0;
+    }
+
+    public Object get(Object key) {
+        int i = slot(key);
+        return this.used[i] ? this.values[i] : null;
+    }
+
+    public Object put(Object key, Object value) {
+        if ((this.size + 1) * 2 > this.keys.length) grow();
+        int i = slot(key);
+        Object previous = null;
+        if (this.used[i]) {
+            previous = this.values[i];
+        } else {
+            this.size = this.size + 1;
+            this.keys[i] = key;
+            this.used[i] = true;
+        }
+        this.values[i] = value;
+        return previous;
+    }
+
+    public Object remove(Object key) {
+        int i = slot(key);
+        if (!this.used[i]) return null;
+        Object previous = this.values[i];
+        this.used[i] = false;
+        this.keys[i] = null;
+        this.values[i] = null;
+        // 重新插入后继冲突链，保持探测链完整。
+        int mask = this.keys.length - 1;
+        int j = (i + 1) & mask;
+        while (this.used[j]) {
+            Object movedKey = this.keys[j];
+            Object movedValue = this.values[j];
+            this.used[j] = false;
+            this.keys[j] = null;
+            this.values[j] = null;
+            int k = slot(movedKey);
+            this.keys[k] = movedKey;
+            this.values[k] = movedValue;
+            this.used[k] = true;
+            j = (j + 1) & mask;
+        }
+        this.size = this.size - 1;
+        return previous;
+    }
+
+    public boolean containsKey(Object key) {
+        int i = slot(key);
+        return this.used[i];
+    }
+
+    public boolean containsValue(Object value) {
+        for (int i = 0; i < this.keys.length; i++) {
+            if (this.used[i] && object.equals(this.values[i], value)) return true;
+        }
+        return false;
+    }
+
+    public void clear() {
+        for (int i = 0; i < this.keys.length; i++) {
+            this.used[i] = false;
+            this.keys[i] = null;
+            this.values[i] = null;
+        }
+        this.size = 0;
+    }
+
+    public Object[] keys() {
+        Object[] out = new Object[this.size];
+        int n = 0;
+        for (int i = 0; i < this.keys.length; i++) {
+            if (this.used[i]) {
+                out[n] = this.keys[i];
+                n = n + 1;
+            }
+        }
+        return out;
+    }
+
+    public Object[] values() {
+        Object[] out = new Object[this.size];
+        int n = 0;
+        for (int i = 0; i < this.values.length; i++) {
+            if (this.used[i]) {
+                out[n] = this.values[i];
+                n = n + 1;
+            }
+        }
+        return out;
+    }
+}

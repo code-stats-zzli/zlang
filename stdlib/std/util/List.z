@@ -1,0 +1,15 @@
+package std.util;
+
+/** 线性表契约（泛型擦除后元素统一为 Object）。 */
+public interface List {
+    int size();
+    boolean isEmpty();
+    void add(Object value);
+    Object get(int index);
+    void set(int index, Object value);
+    boolean contains(Object value);
+    int indexOf(Object value);
+    void remove(int index);
+    void clear();
+    Object[] toArray();
+}

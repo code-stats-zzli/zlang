@@ -1,0 +1,45 @@
+package std.util;
+
+import std.util.Set;
+import std.util.HashMap;
+
+/** 基于 HashMap 的散列集合。 */
+public class HashSet implements Set {
+    private HashMap map;
+
+    public HashSet() {
+        this.map = new HashMap();
+    }
+
+    public int size() {
+        return this.map.size();
+    }
+
+    public boolean isEmpty() {
+        return this.map.isEmpty();
+    }
+
+    public boolean add(Object value) {
+        if (this.map.containsKey(value)) return false;
+        this.map.put(value, true);
+        return true;
+    }
+
+    public boolean remove(Object value) {
+        if (!this.map.containsKey(value)) return false;
+        this.map.remove(value);
+        return true;
+    }
+
+    public boolean contains(Object value) {
+        return this.map.containsKey(value);
+    }
+
+    public void clear() {
+        this.map.clear();
+    }
+
+    public Object[] toArray() {
+        return this.map.keys();
+    }
+}

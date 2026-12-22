@@ -42,6 +42,6 @@ public class Short {
         return (int) this.value - (int) other;
     }
 
-    public static final short MIN_VALUE = -32768;
-    public static final short MAX_VALUE = 32767;
+    public static final short MIN_VALUE = (short) 0x8000;
+    public static final short MAX_VALUE = 0x7fff;
 }

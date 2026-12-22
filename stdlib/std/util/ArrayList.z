@@ -1,0 +1,90 @@
+package std.util;
+
+import std.util.List;
+
+extern boolean object.equals(Object a, Object b);
+
+/** 基于可扩容 Object[] 的线性表。 */
+public class ArrayList implements List {
+    private Object[] data;
+    private int size;
+
+    public ArrayList() {
+        this.data = new Object[8];
+        this.size = 0;
+    }
+
+    public static ArrayList of(Object[] values) {
+        ArrayList list = new ArrayList();
+        for (int i = 0; i < values.length; i++) list.add(values[i]);
+        return list;
+    }
+
+    private void grow() {
+        Object[] next = new Object[this.data.length * 2];
+        for (int i = 0; i < this.size; i++) next[i] = this.data[i];
+        this.data = next;
+    }
+
+    public int size() {
+        return this.size;
+    }
+
+    public boolean isEmpty() {
+        return this.size == 0;
+    }
+
+    public void add(Object value) {
+        if (this.size == this.data.length) grow();
+        this.data[this.size] = value;
+        this.size = this.size + 1;
+    }
+
+    public Object get(int index) {
+        if (index < 0 || index >= this.size) throw new IndexOutOfBoundsException("ArrayList.get: " + index);
+        return this.data[index];
+    }
+
+    public void set(int index, Object value) {
+        if (index < 0 || index >= this.size) throw new IndexOutOfBoundsException("ArrayList.set: " + index);
+        this.data[index] = value;
+    }
+
+    public boolean contains(Object value) {
+        return indexOf(value) >= 0;
+    }
+
+    public int indexOf(Object value) {
+        for (int i = 0; i < this.size; i++) {
+            if (object.equals(this.data[i], value)) return i;
+        }
+        return -1;
+    }
+
+    public void remove(int index) {
+        if (index < 0 || index >= this.size) throw new IndexOutOfBoundsException("ArrayList.remove: " + index);
+        for (int i = index; i < this.size - 1; i++) this.data[i] = this.data[i + 1];
+        this.size = this.size - 1;
+    }
+
+    public void clear() {
+        this.size = 0;
+    }
+
+    public Object[] toArray() {
+        Object[] out = new Object[this.size];
+        for (int i = 0; i < this.size; i++) out[i] = this.data[i];
+        return out;
+    }
+
+    public String toString() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("[");
+        for (int i = 0; i < this.size; i++) {
+            if (i > 0) sb.append(", ");
+            sb.append(object.toString(this.data[i]));
+        }
+        sb.append("]");
+        return sb.toString();
+    }
+}
