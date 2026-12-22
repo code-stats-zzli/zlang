@@ -145,6 +145,9 @@ public final class ZEngine {
         return kernel.invoke(functionName, args);
     }
 
+    /** 宿主执行门：宿主可用 atSafepoint 等待所有 Z 执行结束后做维护操作。 */
+    public z.runtime.ExecutionGate gate() { return kernel.gate(); }
+
     public int gcCount() { return kernel.gcCount(); }
     public int liveCount() { return kernel.liveCount(); }
     public int maxCallDepth() { return kernel.maxCallDepth(); }

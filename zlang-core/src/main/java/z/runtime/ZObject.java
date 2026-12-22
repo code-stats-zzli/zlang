@@ -5,6 +5,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Z2 运行时对象。
@@ -17,9 +18,11 @@ public class ZObject {
     public final String className;
     /** 类实现的接口与继承的父类型（含传递闭包），支撑多态、catch 匹配与类型检查。 */
     public final List<String> interfaces;
-    public final Map<String, Object> fields = new LinkedHashMap<>();
+    public final Map<String, Object> fields = Collections.synchronizedMap(new LinkedHashMap<>());
     /** 标记-清除 GC 的标记位，由 ObjectHeap 管理。 */
     public boolean marked;
+    /** 语言级 synchronized 使用的可重入对象监视器。 */
+    public final ReentrantLock monitor = new ReentrantLock(true);
 
     public ZObject(long oid, String className) {
         this(oid, className, Collections.emptyList());

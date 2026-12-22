@@ -5,6 +5,9 @@ import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
 import java.util.function.Supplier;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Z2 对象堆：以统一对象表 {@link ObjectTable} 为唯一对象存储，并在此之上执行标记-清除 GC。
@@ -18,12 +21,12 @@ public final class ObjectHeap {
     private final Supplier<ObjectTable> tableSupplier;
     private final List<ZObject> objects = new ArrayList<>();
     private final List<Integer> freeList = new ArrayList<>();
-    private long fallbackOid = 1;
-    private int sinceGC = 0;
-    private int gcCount = 0;
+    private final AtomicLong fallbackOid = new AtomicLong(1);
+    private final AtomicInteger sinceGC = new AtomicInteger(0);
+    private final AtomicInteger gcCount = new AtomicInteger(0);
 
-    /** 由解释器提供当前 GC 根（活跃 Env 中的所有对象引用）。 */
-    private Iterable<Object> rootSource = Collections.emptyList();
+    /** 由各解释器实例提供当前 GC 根（活跃 Env 中的所有对象引用），支持多线程各自注册。 */
+    private final List<Iterable<Object>> rootSources = new CopyOnWriteArrayList<>();
 
     public ObjectHeap() {
         this(null);
@@ -35,7 +38,16 @@ public final class ObjectHeap {
     }
 
     public void setRootSource(Iterable<Object> source) {
-        this.rootSource = source == null ? Collections.emptyList() : source;
+        rootSources.clear();
+        addRootSource(source);
+    }
+
+    public void addRootSource(Iterable<Object> source) {
+        if (source != null) rootSources.add(source);
+    }
+
+    public void removeRootSource(Iterable<Object> source) {
+        if (source != null) rootSources.remove(source);
     }
 
     public ObjectTable table() {
@@ -48,11 +60,11 @@ public final class ObjectHeap {
     }
 
     /** 分配对象并写入其接口/父类型列表。 */
-    public ZObject alloc(String className, List<String> interfaces) {
+    public synchronized ZObject alloc(String className, List<String> interfaces) {
         maybeCollect();
         ObjectTable t = table();
         ZObject obj = t == null
-                ? new ZObject(fallbackOid++, className, interfaces)
+                ? new ZObject(fallbackOid.getAndIncrement(), className, interfaces)
                 : new ZObject(t.allocateOid(), className, interfaces);
         if (freeList.isEmpty()) {
             objects.add(obj);
@@ -64,16 +76,18 @@ public final class ObjectHeap {
     }
 
     private void maybeCollect() {
-        if (++sinceGC >= GC_INTERVAL) {
+        if (sinceGC.incrementAndGet() >= GC_INTERVAL) {
             collect();
-            sinceGC = 0;
-            gcCount++;
+            sinceGC.set(0);
+            gcCount.incrementAndGet();
         }
     }
 
-    public void collect() {
+    public synchronized void collect() {
         for (ZObject o : objects) if (o != null) o.marked = false;
-        for (Object root : rootSource) mark(root);
+        for (Iterable<Object> source : rootSources) {
+            for (Object root : source) mark(root);
+        }
         ObjectTable t = table();
         if (t != null) for (Object root : t.roots()) mark(root);
         reclaimUnmarked();
@@ -88,7 +102,11 @@ public final class ObjectHeap {
         ZObject obj = (ZObject) value;
         if (obj.marked) return;
         obj.marked = true;
-        for (Object field : obj.fields.values()) mark(field);
+        List<Object> refs;
+        synchronized (obj.fields) {
+            refs = new ArrayList<>(obj.fields.values());
+        }
+        for (Object field : refs) mark(field);
     }
 
     private void reclaimUnmarked() {
@@ -106,13 +124,14 @@ public final class ObjectHeap {
         }
     }
 
-    public int gcCount() { return gcCount; }
+    public int gcCount() { return gcCount.get(); }
 
-    public int liveCount() {
+    public synchronized int liveCount() {
         int n = 0;
         for (ZObject o : objects) if (o != null) n++;
         return n;
     }
 
-    public List<ZObject> objects() { return objects; }
+    /** 返回快照，避免调用方并发遍历与分配/回收互相干扰。 */
+    public synchronized List<ZObject> objects() { return new ArrayList<>(objects); }
 }

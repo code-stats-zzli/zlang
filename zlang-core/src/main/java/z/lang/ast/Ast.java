@@ -287,6 +287,15 @@ public final class Ast {
         public Throw(Token token, Expr value) { super(token); this.value = value; }
     }
 
+    /** synchronized (lock) { ... }：对对象监视器加锁的语句。 */
+    public static final class Synchronized extends Stmt {
+        public final Expr lock;
+        public final Block body;
+        public Synchronized(Token token, Expr lock, Block body) {
+            super(token); this.lock = lock; this.body = body;
+        }
+    }
+
     /** 构造器内的 super(args) 调用。 */
     public static final class SuperCall extends Stmt {
         public final List<Expr> args;

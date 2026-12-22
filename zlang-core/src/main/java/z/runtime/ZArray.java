@@ -5,6 +5,7 @@ import z.lang.ZType;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Z 语言数组值：由 ZType.ARRAY 描述的定长引用值，不占 ObjectStore 的 oid。
@@ -15,6 +16,8 @@ import java.util.List;
 public final class ZArray implements Serializable {
     public final ZType elementType;
     public final Object[] data;
+    /** 语言级 synchronized 使用的可重入数组监视器。 */
+    public final transient ReentrantLock monitor = new ReentrantLock(true);
 
     public ZArray(ZType elementType, int size) {
         if (elementType == null || size < 0) throw new IllegalArgumentException("非法数组分配");

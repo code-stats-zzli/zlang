@@ -5,6 +5,7 @@ import z.compiler.ZbcLibrary;
 import z.lang.Parser;
 import z.lang.Sema;
 import z.lang.ast.Ast;
+import z.runtime.ExecutionGate;
 import z.runtime.Interpreter;
 import z.runtime.LibraryBridge;
 import z.runtime.NativeRegistry;
@@ -30,6 +31,7 @@ final class EngineKernel {
     private final Consumer<String> output;
     private final ToIntFunction<String> instanceCount;
     private final Supplier<ObjectTable> storeSupplier;
+    private final ExecutionGate gate = new ExecutionGate();
     private Ast.Program program;
     private Interpreter interpreter;
     private ObjectHeap heap;
@@ -54,8 +56,17 @@ final class EngineKernel {
         install(sources, ZbcLibrary.empty());
     }
 
+    ExecutionGate gate() { return gate; }
+
     /** 原子安装源码与已编译 .zbc 类库；类库以签名参与 Sema，以字节码参与执行。 */
     void install(List<String> sources, ZbcLibrary library) {
+        gate.write(() -> {
+            installLocked(sources, library);
+            return null;
+        });
+    }
+
+    private void installLocked(List<String> sources, ZbcLibrary library) {
         ZbcLibrary libs = library == null ? ZbcLibrary.empty() : library;
         List<Ast.ClassDecl> classes = new ArrayList<>();
         List<Ast.MethodDecl> functions = new ArrayList<>();
@@ -81,8 +92,7 @@ final class EngineKernel {
             }
         }
         Ast.Program merged = new Ast.Program(packageName, imports, classes, functions, externs);
-        NativeRegistry natives = NativeRegistry.standard();
-        Sema.check(merged, libs.signatures(), natives);
+        Sema.check(merged, libs.signatures(), NativeRegistry.standard());
 
         ToIntFunction<String> effectiveCount = instanceCount;
         if (effectiveCount == null && storeSupplier != null) {
@@ -110,9 +120,14 @@ final class EngineKernel {
         }
         ObjectHeap nextHeap = new ObjectHeap(storeSupplier);
         StaticStore staticStore = new StaticStore();
-        Vm libraryVm = new Vm(new Bytecode.ProgramCode(), output, effectiveCount,
-                nextHeap::table, natives, libs.classes(), staticStore);
         final Ast.Program loaded = merged;
+        java.util.concurrent.atomic.AtomicReference<LibraryBridge> bridgeRef =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        ZThreads threads = new ZThreads(merged, output, nextHeap, effectiveCount,
+                storeSupplier, bridgeRef::get, staticStore, gate);
+        NativeRegistry threadAware = threads.natives();
+        Vm libraryVm = new Vm(new Bytecode.ProgramCode(), output, effectiveCount,
+                nextHeap::table, threadAware, libs.classes(), staticStore);
         LibraryBridge bridge = new LibraryBridge() {
             @Override public boolean hasClass(String fullName) {
                 return libs.resolve(fullName, loaded.packageName, loaded.imports) != null;
@@ -127,8 +142,9 @@ final class EngineKernel {
                 return libraryVm.newObject(className, args);
             }
         };
+        bridgeRef.set(bridge);
         Interpreter next = new Interpreter(merged, output, nextHeap, effectiveCount,
-                storeSupplier, natives, bridge, staticStore);
+                storeSupplier, threadAware, bridge, staticStore);
         // 全部成功后才原子替换
         program = merged;
         heap = nextHeap;
@@ -136,23 +152,29 @@ final class EngineKernel {
     }
 
     Object runMain() {
-        requireLoaded();
-        return interpreter.runMain(new ArrayList<>());
+        return gate.read(() -> {
+            requireLoaded();
+            return interpreter.runMain(new ArrayList<>());
+        });
     }
 
     /** 当前解释器堆里的存活对象，供宿主把真实执行结果并入统一对象库。 */
     List<ZObject> liveObjects() {
-        if (heap == null) return new ArrayList<>();
-        List<ZObject> alive = new ArrayList<>();
-        for (ZObject obj : heap.objects()) if (obj != null) alive.add(obj);
-        return alive;
+        return gate.read(() -> {
+            if (heap == null) return new ArrayList<>();
+            List<ZObject> alive = new ArrayList<>();
+            for (ZObject obj : heap.objects()) if (obj != null) alive.add(obj);
+            return alive;
+        });
     }
 
     Object invoke(String name, Object... args) {
-        requireLoaded();
-        List<Object> argv = new ArrayList<>();
-        for (Object a : args) argv.add(a);
-        return interpreter.callFunction(name, argv);
+        return gate.read(() -> {
+            requireLoaded();
+            List<Object> argv = new ArrayList<>();
+            for (Object a : args) argv.add(a);
+            return interpreter.callFunction(name, argv);
+        });
     }
 
     Ast.Program program() { return program; }

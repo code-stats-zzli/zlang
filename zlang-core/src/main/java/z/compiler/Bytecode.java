@@ -26,7 +26,8 @@ public final class Bytecode {
         INSTANCES, LDC_STRING, NEW_ARRAY, ARRAY_LOAD, ARRAY_STORE, ARRAY_LENGTH, ARRAY_INC,
         EXTERN, THROW, RETHROW, CALL_STATIC,
         GET_STATIC, PUT_STATIC,
-        CALL_SUPER, INVOKE_SUPER
+        CALL_SUPER, INVOKE_SUPER,
+        MONITOR_ENTER, MONITOR_EXIT
     }
 
     /** 方法表键：方法名 + 参数类型列表（重载按签名区分，不含返回类型）。 */

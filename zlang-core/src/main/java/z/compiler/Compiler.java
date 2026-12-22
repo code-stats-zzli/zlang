@@ -280,7 +280,8 @@ public final class Compiler {
 
         List<Bytecode.Instr> finish() {
             for (Bytecode.Instr ins : code) {
-                if ((ins.op == Bytecode.Op.JMP || ins.op == Bytecode.Op.JMP_IF_FALSE || ins.op == Bytecode.Op.JMP_IF_TRUE)
+                if ((ins.op == Bytecode.Op.JMP || ins.op == Bytecode.Op.JMP_IF_FALSE
+                        || ins.op == Bytecode.Op.JMP_IF_TRUE || ins.op == Bytecode.Op.MONITOR_ENTER)
                         && ins.a instanceof Bytecode.Label) {
                     ins.a = ((Bytecode.Label) ins.a).target;
                 }
@@ -761,6 +762,25 @@ public final class Compiler {
                 emit(Bytecode.Instr.of(Bytecode.Op.RETHROW));
                 mark(afterTry);
                 if (s.finallyBlock != null) exec(s.finallyBlock);
+                return;
+            }
+            if (stmt instanceof Ast.Synchronized) {
+                Ast.Synchronized s = (Ast.Synchronized) stmt;
+                Bytecode.Label tryStart = label();
+                Bytecode.Label tryEnd = label();
+                Bytecode.Label handler = label();
+                Bytecode.Label done = label();
+                expr(s.lock);
+                emit(Bytecode.Instr.of(Bytecode.Op.MONITOR_ENTER, done));
+                mark(tryStart);
+                exec(s.body);
+                emit(Bytecode.Instr.of(Bytecode.Op.MONITOR_EXIT));
+                mark(tryEnd);
+                emit(Bytecode.Instr.of(Bytecode.Op.JMP, done));
+                mark(handler);
+                emit(Bytecode.Instr.of(Bytecode.Op.MONITOR_EXIT), Bytecode.Instr.of(Bytecode.Op.RETHROW));
+                mark(done);
+                pendingHandlers.add(new PendingHandler(tryStart, tryEnd, handler, null));
                 return;
             }
             if (stmt instanceof Ast.Throw) {

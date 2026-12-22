@@ -73,6 +73,7 @@ public final class Lexer {
         KEYWORDS.put("try", TokenType.TRY);
         KEYWORDS.put("catch", TokenType.CATCH);
         KEYWORDS.put("finally", TokenType.FINALLY);
+        KEYWORDS.put("synchronized", TokenType.SYNCHRONIZED);
         KEYWORDS.put("throw", TokenType.THROW);
         KEYWORDS.put("throws", TokenType.THROWS);
         KEYWORDS.put("new", TokenType.NEW);

@@ -333,6 +333,13 @@ public final class Parser {
         Token t = peek();
         if (is(TokenType.VAR)) return parseV1VarDecl();
         if (is(TokenType.LBRACE)) return parseBlock();
+        if (match(TokenType.SYNCHRONIZED)) {
+            expect(TokenType.LPAREN);
+            Ast.Expr lock = parseExpression();
+            expect(TokenType.RPAREN);
+            Ast.Block body = parseBlock();
+            return new Ast.Synchronized(t, lock, body);
+        }
         if (match(TokenType.TRY)) {
             Ast.Block body = parseBlock();
             List<Ast.Catch> catches = new ArrayList<>();
@@ -625,13 +632,14 @@ public final class Parser {
                 advance();
                 name.append('.').append(advance().text);
             }
+            String rawName = name.toString();
             if (match(TokenType.LT)) {
                 List<ZType> args = new ArrayList<>();
                 do { args.add(parseType()); } while (match(TokenType.COMMA));
                 expect(TokenType.GT);
-                base = ZType.generic(name.toString(), args);
+                base = ZType.generic(rawName, args);
             } else {
-                base = ZType.ref(name.toString());
+                base = "Object".equals(rawName) ? ZType.OBJECT : ZType.ref(rawName);
             }
         } else {
             throw error(t, "期望类型，实际为 " + t.type);

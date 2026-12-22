@@ -5,6 +5,7 @@ import z.lang.TokenType;
 import z.lang.ZType;
 import z.runtime.NativeRegistry;
 import z.runtime.Generics;
+import z.runtime.Monitors;
 import z.runtime.ObjectTable;
 import z.runtime.StaticStore;
 import z.runtime.StringMethods;
@@ -208,6 +209,7 @@ public final class Vm {
         List<Bytecode.Instr> code = method.code;
         int pc = 0;
         ZThrowSignal pending = null;
+        try {
         while (pc < code.size()) {
           try {
             Bytecode.Instr ins = code.get(pc++);
@@ -280,9 +282,12 @@ public final class Vm {
                 case CONVERT:
                     frame.stack.add(Values.convert(pop(frame), (ZType) ins.a));
                     break;
-                case JMP:
-                    pc = target(ins.a);
+                case JMP: {
+                    int next = target(ins.a);
+                    releaseMonitors(frame, next);
+                    pc = next;
                     break;
+                }
                 case JMP_IF_FALSE: {
                     Object cond = pop(frame);
                     if (!(cond instanceof Boolean)) throw new IllegalStateException("条件必须是 boolean");
@@ -449,9 +454,22 @@ public final class Vm {
                     throw new ZThrowSignal(pop(frame));
                 case RETHROW:
                     throw pending == null ? new ZThrowSignal(null) : pending;
+                case MONITOR_ENTER: {
+                    Object lock = pop(frame);
+                    Monitors.enter(lock);
+                    frame.monitors.add(new MonitorScope(lock, pc - 1, target(ins.a)));
+                    break;
+                }
+                case MONITOR_EXIT: {
+                    if (frame.monitors.isEmpty()) throw new IllegalStateException("未持有对象监视器");
+                    Monitors.exit(frame.monitors.remove(frame.monitors.size() - 1).lock);
+                    break;
+                }
                 case RETURN:
+                    releaseAllMonitors(frame);
                     return frame.stack.isEmpty() ? null : pop(frame);
                 case HALT:
+                    releaseAllMonitors(frame);
                     return null;
                 default:
                     throw new IllegalStateException("未知指令: " + ins.op);
@@ -465,6 +483,24 @@ public final class Vm {
           }
         }
         return null;
+        } finally {
+            releaseAllMonitors(frame);
+        }
+    }
+
+    /** 非正常跳转（break/continue/return/异常）离开 synchronized 作用域时释放监视器。 */
+    private static void releaseMonitors(Frame frame, int nextPc) {
+        while (!frame.monitors.isEmpty()) {
+            MonitorScope top = frame.monitors.get(frame.monitors.size() - 1);
+            if (nextPc >= top.startPc && nextPc < top.endPc) break;
+            Monitors.exit(frame.monitors.remove(frame.monitors.size() - 1).lock);
+        }
+    }
+
+    private static void releaseAllMonitors(Frame frame) {
+        while (!frame.monitors.isEmpty()) {
+            Monitors.exit(frame.monitors.remove(frame.monitors.size() - 1).lock);
+        }
     }
 
     /** 未注入宿主计数源时，从统一对象表统计存活实例。 */
@@ -601,9 +637,22 @@ public final class Vm {
         }
     }
 
+    private static final class MonitorScope {
+        final Object lock;
+        final int startPc;
+        final int endPc;
+
+        MonitorScope(Object lock, int startPc, int endPc) {
+            this.lock = lock;
+            this.startPc = startPc;
+            this.endPc = endPc;
+        }
+    }
+
     private static final class Frame {
         final Map<String, Object> locals = new HashMap<>();
         final List<Object> stack = new ArrayList<>();
+        final List<MonitorScope> monitors = new ArrayList<>();
         final Bytecode.MethodCode method;
         final ZObject self;
 

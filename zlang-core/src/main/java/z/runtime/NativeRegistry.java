@@ -54,8 +54,28 @@ public final class NativeRegistry {
 
     public NativeRegistry() {}
 
-    /** 默认安全原生库：math / time / io / str，不含文件系统与任意反射。 */
+    /** 未装配线程启动器时的占位实现：编译与类库加载可用，真正启动线程给出明确诊断。 */
+    private static final ThreadLauncher NO_THREADS = new ThreadLauncher() {
+        private IllegalStateException unsupported() {
+            return new IllegalStateException("当前宿主未装配 Z 线程启动器；请通过 ZEngine 运行");
+        }
+        @Override public long start(String target) { throw unsupported(); }
+        @Override public void join(long threadId) { throw unsupported(); }
+        @Override public boolean isAlive(long threadId) { return false; }
+        @Override public int activeCount() { return 0; }
+    };
+
+    /** 默认安全原生库：math / time / io / str / concurrent，不含文件系统与任意反射。 */
     public static NativeRegistry standard() {
+        return create(NO_THREADS);
+    }
+
+    /** 在标准白名单上装配真实的 Z 线程启动器（由引擎注入）。 */
+    public static NativeRegistry withThreads(ThreadLauncher launcher) {
+        return create(launcher == null ? NO_THREADS : launcher);
+    }
+
+    private static NativeRegistry create(ThreadLauncher launcher) {
         NativeRegistry r = new NativeRegistry();
         r.register("math", "abs", ZType.INT, ZType.INT, (a, c) -> Math.abs(intArg(a, 0)));
         r.register("math", "min", Arrays.asList(ZType.INT, ZType.INT), ZType.INT, (a, c) -> Math.min(intArg(a, 0), intArg(a, 1)));
@@ -103,6 +123,45 @@ public final class NativeRegistry {
                 (a, c) -> newString(c, stringArg(a, 0).toLowerCase(java.util.Locale.ROOT)));
         r.register("str", "replace", Arrays.asList(ZType.STRING, ZType.STRING, ZType.STRING), ZType.STRING,
                 (a, c) -> newString(c, stringArg(a, 0).replace(stringArg(a, 1), stringArg(a, 2))));
+        r.register("concurrent", "mutexLock", ZType.OBJECT, ZType.VOID, (a, c) -> {
+            Monitors.enter(a.get(0));
+            return null;
+        });
+        r.register("concurrent", "mutexUnlock", ZType.OBJECT, ZType.VOID, (a, c) -> {
+            Monitors.exit(a.get(0));
+            return null;
+        });
+        r.register("concurrent", "mutexTryLock", ZType.OBJECT, ZType.BOOLEAN,
+                (a, c) -> {
+                    Object lock = a.get(0);
+                    if (lock instanceof ZObject) return ((ZObject) lock).monitor.tryLock();
+                    if (lock instanceof ZArray) return ((ZArray) lock).monitor.tryLock();
+                    throw new IllegalArgumentException("mutex 需要对象或数组作为锁");
+                });
+        r.register("concurrent", "threadStart", ZType.STRING, ZType.LONG,
+                (a, c) -> launcher.start(stringArg(a, 0)));
+        r.register("concurrent", "threadJoin", ZType.LONG, ZType.VOID,
+                (a, c) -> {
+                    launcher.join(((Number) a.get(0)).longValue());
+                    return null;
+                });
+        r.register("concurrent", "threadAlive", ZType.LONG, ZType.BOOLEAN,
+                (a, c) -> launcher.isAlive(((Number) a.get(0)).longValue()));
+        r.register("concurrent", "threadActiveCount", ZType.VOID, ZType.INT,
+                (a, c) -> launcher.activeCount());
+        r.register("concurrent", "sleep", ZType.LONG, ZType.VOID, (a, c) -> {
+            try {
+                Thread.sleep(Math.max(0L, ((Number) a.get(0)).longValue()));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("线程休眠被中断", e);
+            }
+            return null;
+        });
+        r.register("concurrent", "yield", ZType.VOID, ZType.VOID, (a, c) -> {
+            Thread.yield();
+            return null;
+        });
         return r;
     }
 

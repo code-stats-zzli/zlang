@@ -81,6 +81,7 @@ public final class ZType implements Serializable {
     }
 
     private static ZType parseRef(String text) {
+        if ("Object".equals(text)) return OBJECT;
         int lt = text.indexOf('<');
         if (lt < 0 || !text.endsWith(">")) return ref(text);
         String name = text.substring(0, lt);
@@ -93,6 +94,7 @@ public final class ZType implements Serializable {
     /** 持久化用的稳定文本形式。 */
     public String persist() {
         if (kind == Kind.ARRAY) return "array:" + elementType.persist();
+        if (kind == Kind.REF && className == null) return "Object";
         if (kind == Kind.REF && className != null) {
             if (typeArgs.isEmpty()) return "ref:" + className;
             StringBuilder sb = new StringBuilder("ref:").append(className).append('<');

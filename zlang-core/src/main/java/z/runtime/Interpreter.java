@@ -106,7 +106,7 @@ public final class Interpreter {
         this.natives = natives;
         this.bridge = bridge;
         this.staticStore = staticStore == null ? new StaticStore() : staticStore;
-        if (heap != null) heap.setRootSource(rootSource);
+        if (heap != null) heap.addRootSource(rootSource);
         for (Ast.ClassDecl c : z.lang.Sema.builtinClasses()) {
             classes.putIfAbsent(c.qualifiedName(), c);
         }
@@ -273,6 +273,26 @@ public final class Interpreter {
         }
         if (!method.returnType.isVoid()) return method.returnType.zeroValue();
         return null;
+    }
+
+    /** 活跃调用帧的 GC 根视图，供宿主在多解释器共享堆时注册/注销。 */
+    public Iterable<Object> rootSource() { return rootSource; }
+
+    /** 并发线程入口：支持无参顶层函数或 ClassName.staticMethod 全限定名。 */
+    public void callTarget(String target) {
+        int dot = target.lastIndexOf('.');
+        if (dot < 0) {
+            callFunction(target, Collections.emptyList());
+            return;
+        }
+        String className = target.substring(0, dot);
+        String methodName = target.substring(dot + 1);
+        Ast.ClassDecl cls = classDecl(className);
+        if (cls == null) throw new IllegalStateException("未定义类: " + className);
+        ensureInitialized(cls.name);
+        Ast.MethodDecl m = selectMethod(cls, methodName, Collections.emptyList(), true);
+        if (m == null) throw new IllegalStateException(cls.name + " 没有无参静态方法 " + methodName);
+        call(m, null, Collections.emptyList());
     }
 
     public Object callFunction(String name, List<Object> args) {
@@ -502,6 +522,17 @@ public final class Interpreter {
             }
             if (s.finallyBlock != null) exec(s.finallyBlock, new Env(env));
             if (pending) throw new ZThrowSignal(thrown);
+            return;
+        }
+        if (stmt instanceof Ast.Synchronized) {
+            Ast.Synchronized s = (Ast.Synchronized) stmt;
+            Object lock = eval(s.lock, env);
+            Monitors.enter(lock);
+            try {
+                exec(s.body, new Env(env));
+            } finally {
+                Monitors.exit(lock);
+            }
             return;
         }
         if (stmt instanceof Ast.Throw) {

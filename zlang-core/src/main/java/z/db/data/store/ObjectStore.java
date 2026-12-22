@@ -5,16 +5,18 @@ import z.runtime.ZObject;
 import z.runtime.ZString;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentSkipListMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 /** 对象表：oid 到对象的索引，提供事务深拷贝、按类查询与字符串驻留。 */
 public final class ObjectStore implements ObjectTable {
-    private final Map<Long, ZObject> objects = new LinkedHashMap<>();
-    private final Map<String, ZString> interned = new HashMap<>();
-    private long nextOid = 1;
+    private final Map<Long, ZObject> objects = new ConcurrentSkipListMap<>();
+    private final Map<String, ZString> interned = new ConcurrentHashMap<>();
+    private final AtomicLong nextOid = new AtomicLong(1);
 
     @Override
     public ZObject get(long oid) {
@@ -28,13 +30,13 @@ public final class ObjectStore implements ObjectTable {
     /** 全引擎唯一 oid 分配器。 */
     @Override
     public long allocateOid() {
-        return nextOid++;
+        return nextOid.getAndIncrement();
     }
 
     @Override
     public void put(ZObject object) {
         objects.put(object.oid, object);
-        if (nextOid <= object.oid) nextOid = object.oid + 1;
+        nextOid.accumulateAndGet(object.oid + 1, Math::max);
         if (object instanceof ZString) interned.put(((ZString) object).value(), (ZString) object);
     }
 
@@ -52,11 +54,11 @@ public final class ObjectStore implements ObjectTable {
     @Override
     public ZString intern(String value) {
         String text = value == null ? "" : value;
-        ZString hit = interned.get(text);
-        if (hit != null && get(hit.oid) == hit) return hit;
-        ZString s = new ZString(allocateOid(), text);
-        put(s);
-        return s;
+        return interned.computeIfAbsent(text, key -> {
+            ZString s = new ZString(nextOid.getAndIncrement(), key);
+            objects.put(s.oid, s);
+            return s;
+        });
     }
 
     /** 驻留池是 GC 常驻根，避免字面量被回收。 */
@@ -83,7 +85,7 @@ public final class ObjectStore implements ObjectTable {
     /** 深拷贝对象；引用字段按 oid 重新解析到副本，并重建字符串驻留表。 */
     public ObjectStore copy() {
         ObjectStore copy = new ObjectStore();
-        copy.nextOid = this.nextOid;
+        copy.nextOid.set(this.nextOid.get());
         for (ZObject src : objects.values()) {
             ZObject dst = src instanceof ZString
                     ? new ZString(src.oid, ((ZString) src).value())
@@ -138,7 +140,7 @@ public final class ObjectStore implements ObjectTable {
         }
         long maxOid = 0;
         for (ZObject o : store.objects.values()) maxOid = Math.max(maxOid, o.oid);
-        store.nextOid = maxOid + 1;
+        store.nextOid.set(maxOid + 1);
         return store;
     }
 

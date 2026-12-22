@@ -415,6 +415,15 @@ public final class Sema {
             if (s.finallyBlock != null) exec(s.finallyBlock, new TypeEnv(env), owner, isStatic, returnType);
             return;
         }
+        if (stmt instanceof Ast.Synchronized) {
+            Ast.Synchronized s = (Ast.Synchronized) stmt;
+            ZType lockType = typeOf(s.lock, env, owner, isStatic);
+            if (!lockType.isReference() && !lockType.isArray()) {
+                throw typeError(s.token, "synchronized 需要对象或数组作为锁");
+            }
+            exec(s.body, new TypeEnv(env), owner, isStatic, returnType);
+            return;
+        }
         if (stmt instanceof Ast.Throw) {
             Ast.Throw s = (Ast.Throw) stmt;
             ZType value = typeOf(s.value, env, owner, isStatic);
