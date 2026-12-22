@@ -526,6 +526,9 @@ public final class Compiler {
                     for (Ast.Expr a : call.args) expr(a);
                     if (name.equals("print")) {
                         emit(Bytecode.Instr.of(Bytecode.Op.PRINT));
+                    } else if (natives != null && natives.contains(name)) {
+                        // 语法降级可能生成带点号的原生调用（如 instanceof -> object.instanceOf）。
+                        emit(Bytecode.Instr.of(Bytecode.Op.EXTERN, name, call.args.size()));
                     } else {
                         emit(Bytecode.Instr.of(Bytecode.Op.CALL, name, call.args.size()));
                     }

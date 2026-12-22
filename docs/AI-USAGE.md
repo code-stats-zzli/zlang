@@ -269,7 +269,7 @@ AI 生成 Z2 代码时必须遵守：
 2. 基本类型用八种：`byte short int long float double char boolean`；文本用标准库 `String`（`"..."`，占 oid、按内容驻留、`==` 比较内容）。
 3. `void` 只用于不返回值的方法。
 4. 引用类型必须是已存在的类名；`null` 只能用于引用。
-5. 支持 `T[]` 数组、类继承 `extends`、`static` 字段与 `static {}`、`final`、`synchronized`、接口、异常与类级泛型（类型擦除）、`enum` 与 `switch`、`@interface` 注解与运行期读取、8 个包装类与自动装箱拆箱；`String` 已实现为内置类，但不支持 `new String(...)`；标准库在 `stdlib/`，标准异常体系由 `stdlib/std/lang/*.z` 实现，内核仅保留未加载类库时的兼容引导签名，加载标准库后短名优先解析到 `std.lang.*`。
+5. 支持 `T[]` 数组、类继承 `extends`、`static` 字段与 `static {}`、`final`、`synchronized`、接口、异常与类级泛型（类型擦除）、`enum` 与 `switch`、`@interface` 注解与运行期读取、8 个包装类与自动装箱拆箱、`try (AutoCloseable r = ...)`、增强 `for (T x : array)`、`instanceof`；`abstract` 仅保留 token，暂不可用于声明抽象类/方法；`String` 已实现为内置类，但不支持 `new String(...)`；标准库在 `stdlib/`，标准异常体系由 `stdlib/std/lang/*.z` 实现，内核仅保留未加载类库时的兼容引导签名，加载标准库后短名优先解析到 `std.lang.*`。
 6. 整数字面量要匹配类型：`long` 用 `L`，`float` 用 `f`，`double` 用 `d` 或默认小数。
 7. 窄化转换必须显式强转。
 8. 优先写小而纯的方法，便于类型检查与测试。
@@ -426,7 +426,7 @@ Diagnostic(code, severity, position, message)
 |---|---|---|
 | `package` / `import` / 全限定名 | `TokenType`/`Lexer`/`Ast.Program`/`Ast.ClassDecl`/`Parser`/`Sema` | 类表按 `qualifiedName` 建键；`resolve` 顺序为当前包 > 显式 import > 唯一短名；无包源码完全兼容 |
 | `T[]` 数组与下标 | `ZType.ARRAY`/`ZArray`/`Ast.ArrayNew|ArrayInit|Index`/`Bytecode.Op.NEW_ARRAY|ARRAY_*` | `new T[n]`、`new T[] {...}`、`a[i]`、`a.length`；GC 根遍历数组元素 |
-| `extern` 原生函数 | `NativeRegistry` 白名单、`Ast.ExternDecl`、`Bytecode.Op.EXTERN` | 仅允许已注册签名（math/time/io/str/object/annotation/concurrent），`Sema` 校验返回与参数类型，禁止反射与任意静态方法调用 |
+| `extern` 原生函数 | `NativeRegistry` 白名单、`Ast.ExternDecl`、`Bytecode.Op.EXTERN` | 仅允许已注册签名（math/time/io/str/object/annotation/concurrent/fs/codec/regex/net），`Sema` 校验返回与参数类型，禁止反射与任意静态方法调用 |
 | 接口 / 异常 / 泛型 | `Ast.ClassDecl.isInterface|interfaces|typeParams`、`ZThrowSignal`、`TypeHierarchy`、`Generics` | 接口方法契约由 `Sema` 校验；`try/catch/finally/throw` 双模式一致；泛型按类型擦除实现，运行时无类型实参 |
 | 按类编译 + ZBC3 符号表 | `Zbc3`/`ZbcLibrary`/`ZbcMain`/`LibraryBridge` | 详见 `spec/zbc-format.md` 第 5 节；`Sema.check(program, signatures, natives)` 可从 `.zbc` 读签名，无需源码 |
 
@@ -443,11 +443,16 @@ Diagnostic(code, severity, position, message)
 **标准目录**：标准类库源码与构建工具统一放在仓库根 `stdlib/`，按 package 分目录（`stdlib/std/<pkg>/<Class>.z`），
 每个源文件恰好一个顶层类，可带顶层 `extern` 声明；禁止把标准库源码放进 `examples/`。
 `bash stdlib/build.sh [输出目录]` 逐文件编译为 ZBC3 `.zbc`（默认 `build/stdlib/lib/<pkg>/<Class>.zbc`）。
-当前 `z.stdlib` 版本 `2.5.0`（`minZbcVersion = 4`），共 57 个 Z 源码类，按包分目录：
-`std.concurrent.{Mutex,AtomicInt,Thread}`、`std.io.Console`、`std.json.Json`、
+当前 `z.stdlib` 版本 `3.0.0`（`minZbcVersion = 4`），共 93 个 Z 源码类，按包分目录：
+`std.concurrent.{Mutex,AtomicInt,Thread}`、
+`std.codec.{Base64,Charsets,Hex,UrlCodec}`、
+`std.io.{AutoCloseable,InputStream,OutputStream,Reader,Writer,ByteArrayInputStream,ByteArrayOutputStream,FileInputStream,FileOutputStream,FileReader,FileWriter,BufferedReader,BufferedWriter,PrintStream,File,Path,Files,Stdio,Console}`、
+`std.json.{Json,JsonValue,JsonParser}`、`std.log.Logger`、
+`std.net.{HttpClient,Socket,Uri}`、`std.regex.{Pattern,Matcher,Regex}`、
 `std.lang`（8 个包装类、`StringBuilder`、23 个标准异常/错误类）、
 `std.math.{Math,MathExt}`、`std.reflect.Annotations`、`std.text.Strings`、
-`std.time.{Clock,Time}`、`std.util.{List,ArrayList,Map,HashMap,Set,HashSet,Objects,Optional,Arrays,ArrayUtil,Counter,IntList,Pair,StringList}`；
+`std.time.{Clock,Time,Duration,Instant,LocalDate,LocalDateTime,DateTimeFormatter}`、
+`std.util.{List,ArrayList,Map,HashMap,Set,HashSet,Objects,Optional,Arrays,ArrayUtil,Counter,IntList,Pair,StringList}`；
 `String` 仍由 `Sema.builtinStringClass()` 内置。
 `stdlib/zlib.json` 是类库清单（名称、版本、最低 ZBC 版本、原生白名单与依赖），
 `z.compiler.ZbcDocMain` 可导出 `API.md`，`z.engine.ZTestMain` 运行 `stdlib/tests/*.z` 里的 `test*` 函数，
@@ -484,6 +489,21 @@ Web 演示台通过 `/api/library` 与 `/api/library/load` 挂载白名单类库
 **构建注意**：标准库类间存在继承与前向引用，`stdlib/build.sh`、`StdlibLibraryTest.buildStdlib()` 与
 `ConcurrencyTest.buildStdlib()` 采用多遍编译（先容忍前向引用产出签名，最后一遍完整编译）。
 编译单文件时 `ZbcMain` 会排除当前源文件自身的旧签名，避免同名类重复定义。
+
+### 14D. IO/网络/数据格式/日期时间与语言进阶契约（已实现）
+
+| 能力 | 实现落点 | 约定 |
+|---|---|---|
+| 宿主能力授权 | `z.runtime.FsService`、`CodecService`、`NetService`、`NativeRegistry.withFileSystem/withCapabilities/withNetwork`、`ZEngine.withFileSystem/withCapabilities/withNetwork` | `NativeRegistry.standard()` 注册全部官方签名以便离线编译标准库；文件与网络默认在运行期抛 `SecurityException`，需宿主显式授权。所有路径经 `FsService.within` 限制在授权根目录内，禁止 `../` 越界；网络默认关闭，CLI 用 `--net` 开启 |
+| `try-with-resources` | `Parser.parseTry` 降级 | `try (AutoCloseable r = expr; ...)` 降级为资源声明 + 外层 `try/finally` 逆序调用 `close()`，不新增 AST 节点；异常路径同样关闭 |
+| IO 流继承关系 | `stdlib/std/io/*.z` | `AutoCloseable` 为根接口；`InputStream`/`OutputStream`/`Reader`/`Writer` 实现 `AutoCloseable`；`ByteArrayInputStream`/`FileInputStream` 继承 `InputStream`，`ByteArrayOutputStream`/`FileOutputStream`/`PrintStream` 继承 `OutputStream`，`FileReader`/`BufferedReader` 继承 `Reader`，`FileWriter`/`BufferedWriter` 继承 `Writer`；`File`/`Path`/`Files`/`Stdio` 为值对象与静态工具门面 |
+| 网络与下载 | `NetService`、`stdlib/std/net/{HttpClient,Socket,Uri}.z` | `HttpClient.get/post/status/download` 与 `Socket` 支持；`download` 返回写入字节数，目标路径仍须位于授权根目录；`Uri` 解析 scheme/host/port/path/query 参数 |
+| 编解码与正则 | `CodecService`、`stdlib/std/codec/*`、`stdlib/std/regex/*` | Base64/Hex/URL/字符集转换；`Pattern`/`Matcher`/`Regex` 由宿主持有 `java.util.regex` 句柄（Z 层仅见 long 句柄），用毕须 `close()` |
+| JSON 真解析 | `stdlib/std/json/{Json,JsonValue,JsonParser}.z` | `Json.parse(String)` 递归下降解析为 `JsonValue` 值树，`Json.stringify(JsonValue)` 序列化；`JsonValue` 记录键的首次插入顺序，避免 `HashMap` 哈希槽位序导致输出不稳定；保留原有 `Json.field/object/array` 片段构造器 API |
+| 日期时间 | `stdlib/std/time/{Duration,Instant,LocalDate,LocalDateTime,DateTimeFormatter}.z` | `LocalDate` 支持 epochDay 与加减天，`LocalDateTime` 支持 millis 与加减，`DateTimeFormatter` 支持 `yyyy/MM/dd HH:mm:ss` 格式解析与格式化 |
+| 语言进阶 | `TokenType.ABSTRACT`/`INSTANCEOF`、`Parser.lowerEnhancedFor`、`Parser.parseBinary` | `instanceof` 降级为原生 `object.instanceOf(value, "TypeName")`；`for (T x : array)` 降级为缓存数组 + 下标循环；`Compiler` 对带点号的原生降级调用发 `EXTERN` 而非 `CALL`；`abstract` 仅新增 token，尚无完整抽象类/方法语义 |
+
+**CLI 能力参数**：`z.engine.Main` 与 `z.vm.Main` 均支持 `--lib <zbc-dir>`、`--fs-root <dir>|--no-fs`、`--net`、`--args <...>`；`z.engine.ZTestMain` 支持 `--fs-root`（默认系统临时目录）与 `--lib`。`ZEngine.withOutput(...)` 不授权文件系统与网络，测试涉及 IO/网络须显式使用 `ZEngine.withFileSystem/withCapabilities`。
 
 ---
 

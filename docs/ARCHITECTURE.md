@@ -601,7 +601,10 @@ public interface CommandHandler {
 | 新增语句 | `lang.parser`, `lang.sema` | `compiler.codegen`, `engine.interp` | Parser + Sema + Golden |
 | 新增运算符 | `lang.lexer`, `lang.parser` | `lang.sema`, `bytecode`, `runtime.instr` | 全链路测试 |
 | 新增指令 | `bytecode` | `compiler.codegen`, `runtime.instr` | CodegenTest + VmTest |
-| 新增 native | `runtime.natives` | `NativeRegistry` | VmTest |
+| 新增 native | `runtime.natives` | `NativeRegistry`、对应宿主服务（如 `FsService`/`CodecService`/`NetService`） | VmTest + 授权边界测试 |
+| 标准库新增包/类 | `stdlib/std/<pkg>/<Class>.z` | `stdlib/build.sh`、`stdlib/zlib.json`、`stdlib/tests/*.z` | Z 源码测试 + 双模式一致性 |
+| 宿主能力授权 | `runtime` 服务类 + `NativeRegistry` | `engine.EngineKernel`/`ZEngine`、各 CLI `Main` | 未授权拒绝 + 越界拒绝测试 |
+| 语法糖降级 | `lang.parser` | `lang.sema`、`compiler.Compiler` | Parser + Sema + 双模式一致性 |
 | 新增 SQL 命令 | `sql.ast`, `sql.parser` | `sql.validate`, `sql.execute/dml`, `console.format` | SqlParserTest + SqlExecutorTest |
 | 新增 schema 迁移 | `store.migrate` | `sql.validate`, `store.catalog` | MigrationTest |
 | 新增持久化格式 | `bytecode` 或 `store.fs` | 对应 codec | 兼容测试 |

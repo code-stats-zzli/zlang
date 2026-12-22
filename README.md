@@ -90,14 +90,14 @@ RUN SOURCE $$public static void main() { print(42); }$$;   -- 直接跑一段 Z 
 ### 特点 6：独立类库（按类编译 `.zbc`，调用方无需源码）
 
 - **命名空间**：`package` / `import` / 全限定名；`import std.util.Counter;` 后可直接 `new Counter(...)`、`Counter.of(9)`。
-- **语言地基**：`T[]` 数组与下标、`extern` 原生函数白名单、类继承 `extends` 与虚方法重写、`static` 字段与 `static {}`、`final` 类/方法/字段/参数、`synchronized` 对象/数组监视器、接口 `implements`、`try/catch/finally/throw`、类级泛型 `<T>`（类型擦除）、`enum` 枚举与 `switch`、`@interface` 注解与运行期读取、8 个包装类与自动装箱拆箱。
+- **语言地基**：`T[]` 数组与下标、`extern` 原生函数白名单、类继承 `extends` 与虚方法重写、`static` 字段与 `static {}`、`final` 类/方法/字段/参数、`synchronized` 对象/数组监视器、接口 `implements`、`try/catch/finally/throw` 与 `try (AutoCloseable r = ...)`、类级泛型 `<T>`（类型擦除）、`enum` 枚举与 `switch`、`@interface` 注解与运行期读取、8 个包装类与自动装箱拆箱、增强 `for (T x : array)`、`instanceof` 类型判断。
 - **稳定编译产物**：ZBC3 v4 二进制格式（magic + 常量池 + 类型化签名 + 注解元数据 + `final`/`@interface` 标记），按类产出 `.zbc`；`Sema` 直接从 `.zbc` 读取符号表，调用方**不需要库源码**。
 - **双模式一致**：源码直跑通过 `LibraryBridge` 调用同一份 `.zbc`，编译执行由 `Vm` 直接执行；库对象与源码对象共享同一 `ObjectTable` 与统一 OID。
-- **标准目录**：标准类库源码与构建工具统一放在 `stdlib/`（按 package 分子目录，共 57 个 Z 源码类），不放 `examples/`；`String` 仍由内核内置，异常体系由 `stdlib/std/lang/` 的 Z 源码实现（内核仅保留未加载类库时的兼容引导签名）。
+- **标准目录**：标准类库源码与构建工具统一放在 `stdlib/`（按 package 分子目录，共 93 个 Z 源码类），不放 `examples/`；`String` 仍由内核内置，异常体系由 `stdlib/std/lang/` 的 Z 源码实现（内核仅保留未加载类库时的兼容引导签名）。
 
 ```bash
-bash stdlib/build.sh            # stdlib/std/**/*.z -> build/stdlib/lib/**/*.zbc（57 个标准类，z.stdlib 2.5.0）
-bash stdlib/test.sh             # Z 源码级标准库测试（ztest，24 个用例）
+bash stdlib/build.sh            # stdlib/std/**/*.z -> build/stdlib/lib/**/*.zbc（93 个标准类，z.stdlib 3.0.0）
+bash stdlib/test.sh             # Z 源码级标准库测试（ztest，34 个用例）
 bash examples/zbc/build.sh      # 构建标准库 -> app.zbc2 -> 运行，输出覆盖全部标准库
 ```
 
@@ -109,14 +109,18 @@ bash examples/zbc/build.sh      # 构建标准库 -> app.zbc2 -> 运行，输出
 | `std.util` | `List/ArrayList`、`Map/HashMap`、`Set/HashSet`、`Objects`、`Optional`、`Arrays.sort`、`ArrayUtil`、`Counter`、`IntList`、`Pair`、`StringList` |
 | `std.text` | `Strings`（`split/join/format/startsWith/endsWith/repeat/...`）与内置 `String` 扩展 |
 | `std.reflect` | `Annotations`：运行期读取类/方法/字段注解与 `@interface` 默认值 |
-| `std.math` / `std.time` / `std.io` / `std.json` / `std.concurrent` | `Math/MathExt`、`Clock/Time`、`Console`、`Json`、`Mutex/AtomicInt/Thread` |
+| `std.io` | `AutoCloseable`、`InputStream/OutputStream`、`Reader/Writer` 基础接口；`ByteArray*`、`FileInputStream/FileOutputStream`、`FileReader/FileWriter`、`BufferedReader/BufferedWriter`、`PrintStream` 继承实现；`File/Path/Files/Stdio/Console` |
+| `std.net` / `std.codec` / `std.regex` | `HttpClient`（GET/POST/HEAD/文件下载）、`Socket`、`Uri`；`Base64/Hex/UrlCodec/Charsets`；`Pattern/Matcher/Regex` |
+| `std.json` / `std.log` | `JsonValue` 值树 + `JsonParser` 递归下降解析/序列化；`Logger` 级别日志 |
+| `std.time` | `Clock/Time`、`Duration`、`Instant`、`LocalDate`、`LocalDateTime`、`DateTimeFormatter` |
+| `std.math` / `std.concurrent` | `Math/MathExt`、`Mutex/AtomicInt/Thread` |
 
 ### 特点 7：多线程与并发
 
 - **宿主地基**：`ExecutionGate` 读写锁（多读者并发、单写者独占，写锁作 GC 安全点）；`ObjectStore` 线程安全 OID 与字符串驻留；`ObjectHeap` 同步分配/回收，支持多解释器帧共同注册 GC 根；`StaticStore` 按类初始化互斥量。
 - **语言级同步**：`synchronized (objOrArray) { ... }` 绑定可重入对象监视器，源码直跑与 ZBC3 字节码 VM 共用 `Monitors`；异常、`return`、`break`、`continue` 均安全释放监视器。
 - **标准并发库**：`std.concurrent`（`Mutex` / `AtomicInt` / `Thread`），配合 `concurrent.*` 原生白名单；`Thread("worker")` 启动独立 Z 调用帧执行无参顶层函数或 `ClassName.staticMethod`，共享统一对象表、静态字段与监视器。
-- **安全边界**：默认 `NativeRegistry.standard()` 不含文件系统；线程启动器仅由 `ZEngine` 装配，编译与类库加载可离线完成。
+- **安全边界**：`NativeRegistry.standard()` 注册全部官方签名（保证标准库离线编译），但文件系统与网络能力在运行期默认拒绝，需宿主显式授权：`ZEngine.withFileSystem(root)` / `ZEngine.withCapabilities(sink, fsRoot, args, allowNetwork)` 或 CLI `--fs-root dir`、`--net`、`--args ...`；所有路径被限制在授权根目录内，禁止 `../` 穿越。线程启动器仅由 `ZEngine` 装配，编译与类库加载可离线完成。
 
 ```java
 import std.concurrent.AtomicInt;
@@ -373,6 +377,11 @@ java -cp zlang-core/target/z.jar z.compiler.Main examples/v2/main.z -o out.zbc
 java -cp zlang-core/target/z.jar z.runtime.Main out.zbc
 java -cp zlang-core/target/z.jar z.vm.Main out.zbc
 
+# ── 带标准库与宿主能力运行（源码直跑 / 字节码运行）──
+java -cp zlang-core/target/z.jar z.engine.Main app.z --lib build/stdlib/lib --fs-root . --args "a b"
+java -cp zlang-core/target/z.jar z.vm.Main app.zbc2 --lib build/stdlib/lib --fs-root . --net --args "a b"
+java -cp zlang-core/target/z.jar z.engine.ZTestMain stdlib/tests --lib build/stdlib/lib --fs-root /tmp
+
 # ── 标准类库与独立类库（ZBC3，按类编译，无需库源码）──
 bash stdlib/build.sh                                                  # stdlib/std/**/*.z -> build/stdlib/lib
 java -cp zlang-core/target/z.jar z.compiler.ZbcMain stdlib/std --out-dir build/stdlib/lib
@@ -454,16 +463,20 @@ zlang/                          Spring Boot 父子多模块
   pom.xml                       父模块：聚合 + Spring Boot 2.7.18 依赖管理
   mvnw / mvnw.cmd               Maven Wrapper
   stdlib/                        标准类库源码与构建工具（不放 examples/）
-    build.sh                     一键编译 stdlib/std/**/*.z -> build/stdlib/lib/**/*.zbc（多遍解决前向引用）
+    build.sh                     一键编译 stdlib/std/**/*.z -> build/stdlib/lib/**/*.zbc（6 遍解决前向引用）
     test.sh                      Z 源码级标准库测试（ztest）
-    zlib.json                    类库清单 z.stdlib 2.5.0（minZbcVersion=4 + 原生白名单）
-    tests/*.z                    标准库 Z 源码级测试（24 用例）
+    zlib.json                    类库清单 z.stdlib 3.0.0（minZbcVersion=4 + 原生白名单）
+    tests/*.z                    标准库 Z 源码级测试（34 用例）
     std/
       lang/*.z                   8 包装类 + StringBuilder + 23 个标准异常/错误类
       util/*.z                   List/ArrayList、Map/HashMap、Set/HashSet、Objects/Optional/Arrays 等
       text/Strings.z             split/join/format/startsWith/endsWith/repeat 等
       reflect/Annotations.z      运行期注解读取
-      math/ time/ io/ json/ concurrent/  数学、时间、控制台、JSON、并发
+      io/*.z                     AutoCloseable/InputStream/OutputStream/Reader/Writer 及缓冲/文件实现、File/Path/Files/Stdio
+      net/*.z codec/*.z regex/*.z  HTTP/Socket/Uri、Base64/Hex/UrlCodec/Charsets、Pattern/Matcher/Regex
+      json/*.z log/*.z           JsonValue/JsonParser/Json（真解析与序列化）、Logger
+      time/*.z                   Clock/Time/Duration/Instant/LocalDate/LocalDateTime/DateTimeFormatter
+      math/ concurrent/           Math/MathExt、Mutex/AtomicInt/Thread
   zlang-core/                   内核模块（jar：zlang-core/target/z.jar）
     src/main/java/z/
       Launcher.java             统一启动器（java -jar 入口）
@@ -494,10 +507,10 @@ zlang/                          Spring Boot 父子多模块
 
 ### 5.2 测试结构
 
-`./mvnw clean verify` 共 **149 个 JUnit 用例，全部通过**（core 132 + web 17，其中 1 个跳过）；`z.db.ZdbPortedSuiteTest` 另驱动 zdb 原仓库 43 个自包含用例：
+`./mvnw clean verify` 共 **155 个 JUnit 用例**（core 138 + web 17，154 通过、1 跳过）；`z.db.ZdbPortedSuiteTest` 另驱动 zdb 原仓库 43 个自包含用例：
 
 - `z.engine`（9）：示例源码直跑与 golden 一致、目录加载 + 热重载、共享堆 GC。
-- `z.test`（15）：golden 编译运行 + 双模式逐字节一致性。
+- `z.test`（19 个测试类）：golden 编译运行 + 双模式逐字节一致性；覆盖 IO 流与文件安全边界、网络与编解码/正则/JSON、增强 for 与 `instanceof`、枚举/注解/集合/装箱/并发/异常体系/ZBC3 类库。
 - 顶层 `z.*`（25）：Z2 语言、SQL CRUD/CALL/事务/WAL/恢复、v1 兼容、GC、调试入口、RUN 与关键字标识符。
 - `z.host`（4）：SQL 类对源码可见、批量 RUN、运行态快照、类详情/引用/DDL、目录加载与内置示例 Java 语法回归。
 - `z.db`（6）：统一数据引擎 `ZdbDataEngine`、内存引擎、演示脚本、启动类、JDBC，以及移植套件。
@@ -512,7 +525,7 @@ zlang/                          Spring Boot 父子多模块
 | `examples/v2/class_field.z` | 字段、构造器、多参数方法、方法链 | 默认源码运行示例 |
 | `examples/v2/gc_stress.z` | 大量分配与 GC | 默认源码运行示例 |
 | `examples/v2/directory-demo/*.z` | 多文件目录加载、跨文件引用、目录树运行态 | Web「运行态」目录加载示例 |
-| `stdlib/std/**` | 标准类库 57 类：`std.lang`（包装类/StringBuilder/异常体系）、`std.util`（集合/工具）、`std.text`、`std.reflect`、`std.math`/`std.time`/`std.io`/`std.json`/`std.concurrent` | `bash stdlib/build.sh` 编译为 `.zbc`，`bash stdlib/test.sh` 运行 Z 测试 |
+| `stdlib/std/**` | 标准类库 93 类：`std.lang`/`std.util`/`std.text`/`std.reflect`、`std.io`（流继承体系 + 文件）、`std.net`/`std.codec`/`std.regex`、`std.json`/`std.log`、`std.time`、`std.math`/`std.concurrent` | `bash stdlib/build.sh` 编译为 `.zbc`，`bash stdlib/test.sh` 运行 34 个 Z 测试 |
 | `examples/zbc/app/Main.z` | `package`/`import`、静态调用、无源码挂载 `stdlib` 编译产物 | 独立类库示例（`examples/zbc/build.sh`） |
 | `demos/string-demo/main.z` | String 驻留、拼接、内置方法、`count(String)` 编程控制 | 标准库 String 演示 |
 | `examples/sql/*.sql` | 实时改类改对象 / RUN 执行 | 默认数据面板示例 |
@@ -535,5 +548,6 @@ zlang/                          Spring Boot 父子多模块
 - **zdb 与数据面板已合并**：SQL 执行能力整体迁入 `z.db.data.*`，`ZdbDataEngine` 一个实例同时承载对象数据面板（可持久化/CALL/RUN）与关系表（B+Tree/UndoLog）；旧 `z.sql/z.console/z.store` 包已移除，`z.sql.Main` 保留为薄适配入口。
 - **Spring Boot 父子多模块**：根聚合 + `zlang-core` + `zlang-web`；Web 模块提供 HTML/JS 演示台与 REST API，前端真执行 Z 源码与 SQL。
 - 仍需后续：源码引擎与数据面板共享同一 oid 存储底座（当前 `ZHost` 通过「SQL 类渲染成源码前缀」互通，源码对象与 `.zbc` 库对象已共享 `ObjectTable`，但 SQL 类与源码类仍未合并为同一 Catalog）；SQL 的事务与 zdb UndoLog 尚未合并为一套；闭包、反射与版本化依赖仓库尚未实现。
-- **已实现边界**：`package/import`、全限定名、`T[]` 数组、`extern` 白名单、类继承 `extends`、`static` 字段与 `static {}`、`final`、`synchronized`、`std.concurrent` 多线程、接口、泛型（类型擦除）、`enum` 与 `switch`、`@interface` 与运行期注解读取、8 个包装类与自动装箱拆箱、`ArrayList/HashMap/HashSet` 与 `List/Map/Set` 接口、`StringBuilder` 可变缓冲、`Objects/Optional/Arrays.sort`、Z 源码实现的 23 个标准异常/错误类、按类 ZBC3 v4 编译与无源码符号表加载、`zlib.json` manifest/依赖解析/API 文档导出/Z 源码测试 runner/Web 白名单类库挂载；标准类库源码与构建工具在 `stdlib/`（57 个类，`z.stdlib 2.5.0`），`String` 仍由内核内置；SQL 不支持 `JOIN`、子查询、`ORDER BY`、`LIMIT`、聚合。
+- **已实现边界**：`package/import`、全限定名、`T[]` 数组、`extern` 白名单、类继承 `extends`、`static` 字段与 `static {}`、`final`、`synchronized`、`std.concurrent` 多线程、接口、泛型（类型擦除）、`enum` 与 `switch`、`@interface` 与运行期注解读取、8 个包装类与自动装箱拆箱、`ArrayList/HashMap/HashSet` 与 `List/Map/Set` 接口、`StringBuilder` 可变缓冲、`Objects/Optional/Arrays.sort`、Z 源码实现的 23 个标准异常/错误类、按类 ZBC3 v4 编译与无源码符号表加载、`zlib.json` manifest/依赖解析/API 文档导出/Z 源码测试 runner/Web 白名单类库挂载；`try (AutoCloseable r = ...)`、增强 `for (T x : array)`、`instanceof`；IO 流与文件系统（受根目录授权）、HTTP/Socket/下载、Base64/Hex/URL/正则、JSON 真解析器、日期时间类库。标准类库源码与构建工具在 `stdlib/`（93 个类，`z.stdlib 3.0.0`），`String` 仍由内核内置；SQL 不支持 `JOIN`、子查询、`ORDER BY`、`LIMIT`、聚合。
+- **尚未实现**：`abstract` 类/方法（当前仅新增词法 token，尚无完整语义）、Lambda/函数式接口/Stream/Iterable、泛型方法与有界泛型、构造器重载、内部类/匿名类/静态导入、对象 ↔ JSON/二进制序列化、完整反射、模块化依赖仓库与版本解析、fat jar/zip 打包分发。
 - `z.db` 是独立纯内存关系表引擎，尚未替换 Z2 的 `ObjectStore`；两套 SQL AST 也未合并。

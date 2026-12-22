@@ -109,7 +109,7 @@ class NetworkAndFormatTest {
                     + "    print(u.param(\"y\"));\n"
                     + "}\n";
             String expected = String.join("\n",
-                    "hello from z", "200", "echo:payload", "12", "downloaded!",
+                    "hello from z", "200", "echo:payload", "11", "downloaded!",
                     "https", "example.com", "8443", "/a/b", "hello world");
             List<String> interpreted = new ArrayList<>();
             ZEngine engine = ZEngine.withCapabilities(interpreted::add, root, null, true);

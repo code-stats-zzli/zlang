@@ -117,32 +117,36 @@ class StdlibLibraryTest {
     @Test
     void stdlibContainsAllClassesWithSignatures() throws IOException {
         ZbcLibrary library = buildStdlib();
-        assertEquals(75, library.size());
+        assertEquals(93, library.size());
         List<String> expected = Arrays.asList(
+                "std.codec.Base64", "std.codec.Charsets", "std.codec.Hex", "std.codec.UrlCodec",
                 "std.concurrent.AtomicInt", "std.concurrent.Mutex", "std.concurrent.Thread",
                 "std.io.AutoCloseable", "std.io.BufferedReader", "std.io.BufferedWriter",
-                "std.io.ByteArrayInputStream", "std.io.ByteArrayOutputStream", "std.io.Console",
-                "std.io.File", "std.io.FileInputStream", "std.io.FileOutputStream",
-                "std.io.FileReader", "std.io.FileWriter", "std.io.Files", "std.io.InputStream",
-                "std.io.OutputStream", "std.io.Path", "std.io.PrintStream", "std.io.Reader",
-                "std.io.Stdio", "std.io.Writer", "std.json.Json",
-                "std.lang.ArithmeticException", "std.lang.AssertionError", "std.lang.Boolean",
-                "std.lang.Byte", "std.lang.Character", "std.lang.ClassCastException",
-                "std.lang.CloneNotSupportedException", "std.lang.Double", "std.lang.Error",
-                "std.lang.Exception", "std.lang.FileNotFoundException", "std.lang.Float",
+                "std.io.ByteArrayInputStream", "std.io.ByteArrayOutputStream", "std.io.Console", "std.io.File",
+                "std.io.FileInputStream", "std.io.FileOutputStream", "std.io.FileReader", "std.io.FileWriter",
+                "std.io.Files", "std.io.InputStream", "std.io.OutputStream", "std.io.Path",
+                "std.io.PrintStream", "std.io.Reader", "std.io.Stdio", "std.io.Writer", "std.json.Json",
+                "std.json.JsonParser", "std.json.JsonValue", "std.lang.ArithmeticException",
+                "std.lang.AssertionError", "std.lang.Boolean", "std.lang.Byte", "std.lang.Character",
+                "std.lang.ClassCastException", "std.lang.CloneNotSupportedException", "std.lang.Double",
+                "std.lang.Error", "std.lang.Exception", "std.lang.FileNotFoundException", "std.lang.Float",
                 "std.lang.IOException", "std.lang.IllegalArgumentException", "std.lang.IllegalStateException",
-                "std.lang.IndexOutOfBoundsException", "std.lang.InterruptedException", "std.lang.Integer",
+                "std.lang.IndexOutOfBoundsException", "std.lang.Integer", "std.lang.InterruptedException",
                 "std.lang.Long", "std.lang.NegativeArraySizeException", "std.lang.NoSuchElementException",
-                "std.lang.NullPointerException", "std.lang.NumberFormatException", "std.lang.RuntimeException",
+                "std.lang.NullPointerException", "std.lang.NumberFormatException",
+                "std.lang.ReflectiveOperationException", "std.lang.RuntimeException",
                 "std.lang.SecurityException", "std.lang.Short", "std.lang.StringBuilder",
                 "std.lang.StringIndexOutOfBoundsException", "std.lang.Throwable",
                 "std.lang.UnsupportedEncodingException", "std.lang.UnsupportedOperationException",
-                "std.math.Math", "std.math.MathExt", "std.reflect.Annotations", "std.text.Strings",
-                "std.time.Clock", "std.time.Time",
-                "std.util.ArrayList", "std.util.Arrays", "std.util.ArrayUtil", "std.util.Counter",
-                "std.util.HashMap", "std.util.HashSet", "std.util.IntList", "std.util.List",
-                "std.util.Map", "std.util.Objects", "std.util.Optional", "std.util.Pair",
+                "std.log.Logger", "std.math.Math", "std.math.MathExt", "std.net.HttpClient", "std.net.Socket",
+                "std.net.Uri", "std.reflect.Annotations", "std.regex.Matcher", "std.regex.Pattern",
+                "std.regex.Regex", "std.text.Strings", "std.time.Clock", "std.time.DateTimeFormatter",
+                "std.time.Duration", "std.time.Instant", "std.time.LocalDate", "std.time.LocalDateTime",
+                "std.time.Time", "std.util.ArrayList", "std.util.ArrayUtil", "std.util.Arrays",
+                "std.util.Counter", "std.util.HashMap", "std.util.HashSet", "std.util.IntList",
+                "std.util.List", "std.util.Map", "std.util.Objects", "std.util.Optional", "std.util.Pair",
                 "std.util.Set", "std.util.StringList");
+        assertEquals(library.size(), expected.size(), "期望清单与实际标准类数量不一致");
         for (String name : expected) {
             assertTrue(library.contains(name), "缺少标准类: " + name);
             assertEquals(name, Zbc3.signature(library.classes().get(name)).qualifiedName());

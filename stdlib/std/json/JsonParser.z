@@ -121,20 +121,20 @@ public class JsonParser {
 
     private JsonValue parseObject() {
         expect('{');
-        HashMap map = new HashMap();
+        JsonValue object = JsonValue.newObject();
         skipWs();
-        if (peek() == '}') { this.pos = this.pos + 1; return JsonValue.ofObject(map); }
+        if (peek() == '}') { this.pos = this.pos + 1; return object; }
         while (true) {
             skipWs();
             String key = parseString();
             skipWs();
             expect(':');
             skipWs();
-            map.put(key, parseValue());
+            object.putField(key, parseValue());
             skipWs();
             if (peek() == ',') { this.pos = this.pos + 1; continue; }
             expect('}');
-            return JsonValue.ofObject(map);
+            return object;
         }
     }
 
