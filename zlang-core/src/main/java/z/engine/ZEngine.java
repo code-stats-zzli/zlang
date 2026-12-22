@@ -38,16 +38,21 @@ public final class ZEngine {
     private ZbcLibrary library = ZbcLibrary.empty();
 
     private ZEngine(Consumer<String> output) {
-        this(output, null, null);
+        this(output, null, null, null, null);
     }
 
     private ZEngine(Consumer<String> output, ToIntFunction<String> instanceCount) {
-        this(output, instanceCount, null);
+        this(output, instanceCount, null, null, null);
     }
 
     private ZEngine(Consumer<String> output, ToIntFunction<String> instanceCount,
                     Supplier<ObjectTable> storeSupplier) {
-        this.kernel = new EngineKernel(output, instanceCount, storeSupplier);
+        this(output, instanceCount, storeSupplier, null, null);
+    }
+
+    private ZEngine(Consumer<String> output, ToIntFunction<String> instanceCount,
+                    Supplier<ObjectTable> storeSupplier, Path fsRoot, String[] cliArgs) {
+        this.kernel = new EngineKernel(output, instanceCount, storeSupplier, fsRoot, cliArgs);
     }
 
     public static ZEngine create() {
@@ -73,6 +78,20 @@ public final class ZEngine {
      */
     public static ZEngine withStore(Consumer<String> sink, Supplier<ObjectTable> storeSupplier) {
         return new ZEngine(sink, null, storeSupplier);
+    }
+
+    /** 创建引擎并授权受根目录约束的文件与流能力。 */
+    public static ZEngine withFileSystem(Consumer<String> sink, Path root) {
+        return withCapabilities(sink, root, null);
+    }
+
+    public static ZEngine withFileSystem(Path root) {
+        return withFileSystem(System.out::println, root);
+    }
+
+    /** 同时授权文件系统、命令行参数与输出接管。 */
+    public static ZEngine withCapabilities(Consumer<String> sink, Path fsRoot, String[] cliArgs) {
+        return new ZEngine(sink, null, null, fsRoot, cliArgs);
     }
 
     /** 创建引擎并挂载已编译 .zbc 类库（单文件或目录）。 */

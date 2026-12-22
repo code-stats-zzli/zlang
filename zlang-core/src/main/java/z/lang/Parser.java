@@ -3,6 +3,7 @@ package z.lang;
 import z.lang.ast.Ast;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -624,6 +625,18 @@ public final class Parser {
             return new Ast.Synchronized(t, lock, body);
         }
         if (match(TokenType.TRY)) {
+            // try (AutoCloseable r = expr; ...) 降级为资源声明 + 外层 try/finally 逆序 close()
+            List<Ast.VarDecl> resources = new ArrayList<>();
+            if (match(TokenType.LPAREN)) {
+                do {
+                    ZType type = parseType();
+                    Token name = expect(TokenType.IDENT);
+                    expect(TokenType.ASSIGN);
+                    Ast.Expr init = parseExpression();
+                    resources.add(new Ast.VarDecl(name, name.text, type, init, true));
+                } while (match(TokenType.SEMI));
+                expect(TokenType.RPAREN);
+            }
             Ast.Block body = parseBlock();
             List<Ast.Catch> catches = new ArrayList<>();
             while (match(TokenType.CATCH)) {
@@ -635,7 +648,24 @@ public final class Parser {
             }
             Ast.Block finallyBlock = match(TokenType.FINALLY) ? parseBlock() : null;
             if (catches.isEmpty() && finallyBlock == null) throw error(t, "try 必须带 catch 或 finally");
-            return new Ast.Try(t, body, catches, finallyBlock);
+            Ast.Try core = new Ast.Try(t, body, catches, finallyBlock);
+            if (resources.isEmpty()) return core;
+            List<Ast.Stmt> lowered = new ArrayList<>();
+            lowered.addAll(resources);
+            List<Ast.Stmt> closers = new ArrayList<>();
+            for (int i = resources.size() - 1; i >= 0; i--) {
+                Token name = new Token(TokenType.IDENT, resources.get(i).name, null,
+                        resources.get(i).token.line, resources.get(i).token.column);
+                Ast.Expr var = new Ast.Var(name, name.text);
+                Ast.Expr cond = new Ast.Binary(var,
+                        new Token(TokenType.NE, "!=", null, name.line, name.column),
+                        new Ast.Literal(name, null, ZType.OBJECT));
+                Ast.Expr call = new Ast.Call(new Ast.FieldAccess(var, "close", name), name, new ArrayList<>());
+                closers.add(new Ast.If(name, cond, new Ast.ExprStmt(name, call), null));
+            }
+            lowered.add(new Ast.Try(t, new Ast.Block(t, Collections.singletonList(core)),
+                    new ArrayList<>(), new Ast.Block(t, closers)));
+            return new Ast.Block(t, lowered);
         }
         if (match(TokenType.THROW)) {
             Ast.Expr value = parseExpression();

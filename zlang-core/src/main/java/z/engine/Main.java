@@ -5,12 +5,14 @@ import z.engine.api.LoadResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
 
 /** zengine 入口：直接运行 .z 源码或源码目录，无需先生成 .zbc。 */
 public final class Main {
     public static void main(String[] args) {
         if (args.length < 1) {
-            System.err.println("用法: java -jar zengine.jar <source.z|directory> [--call fn [intArgs...]]");
+            System.err.println("用法: java -cp z.jar z.engine.Main <source.z|directory> [--lib zbc-dir] [--fs-root dir|--no-fs] [--args ...] [--call fn [intArgs...]]");
             System.exit(1);
             return;
         }
@@ -20,17 +22,43 @@ public final class Main {
             if (!Files.exists(target)) {
                 throw new IllegalArgumentException("路径不存在: " + target);
             }
-            ZEngine engine = ZEngine.create();
+            Path fsRoot = Paths.get(System.getProperty("user.dir"));
+            Path libPath = null;
+            String[] cliArgs = new String[0];
+            int callIndex = -1;
+            for (int i = 1; i < args.length; i++) {
+                if ("--lib".equals(args[i]) && i + 1 < args.length) {
+                    libPath = Paths.get(args[++i]);
+                } else if ("--fs-root".equals(args[i]) && i + 1 < args.length) {
+                    fsRoot = Paths.get(args[++i]);
+                } else if ("--no-fs".equals(args[i])) {
+                    fsRoot = null;
+                } else if ("--args".equals(args[i])) {
+                    List<String> rest = new ArrayList<>();
+                    for (int j = i + 1; j < args.length; j++) {
+                        if ("--call".equals(args[j])) { callIndex = j; break; }
+                        rest.add(args[j]);
+                    }
+                    cliArgs = rest.toArray(new String[0]);
+                    if (callIndex >= 0) { i = callIndex - 1; continue; }
+                    break;
+                } else if ("--call".equals(args[i])) {
+                    callIndex = i;
+                    break;
+                }
+            }
+            ZEngine engine = ZEngine.withCapabilities(System.out::println, fsRoot, cliArgs);
+            if (libPath != null) engine.loadLibrary(libPath);
             LoadResult loaded = Files.isDirectory(target)
                     ? engine.loadDirectory(target)
                     : engine.loadFile(target);
             System.err.println("[zengine] " + loaded);
 
-            if (args.length >= 3 && "--call".equals(args[1])) {
-                String function = args[2];
-                Object[] callArgs = new Object[args.length - 3];
+            if (callIndex >= 0 && args.length >= callIndex + 2) {
+                String function = args[callIndex + 1];
+                Object[] callArgs = new Object[args.length - callIndex - 2];
                 for (int i = 0; i < callArgs.length; i++) {
-                    callArgs[i] = Integer.valueOf(args[i + 3]);
+                    callArgs[i] = Integer.valueOf(args[callIndex + 2 + i]);
                 }
                 Object result = engine.invoke(function, callArgs);
                 if (result != null) System.out.println(result);
