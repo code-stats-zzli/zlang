@@ -93,7 +93,7 @@ class StdlibLibraryTest {
                     .sorted().collect(Collectors.toList());
             Map<String, Ast.ClassDecl> signatures = new LinkedHashMap<>();
             // 类间存在前向引用（如 HashSet -> HashMap），先收集签名再完整编译。
-            for (int pass = 0; pass < 2; pass++) {
+            for (int pass = 0; pass < 4; pass++) {
                 for (Path source : sources) {
                     try {
                         String text = new String(Files.readAllBytes(source), StandardCharsets.UTF_8);
@@ -117,7 +117,7 @@ class StdlibLibraryTest {
     @Test
     void stdlibContainsAllClassesWithSignatures() throws IOException {
         ZbcLibrary library = buildStdlib();
-        assertEquals(31, library.size());
+        assertEquals(34, library.size());
         List<String> expected = Arrays.asList(
                 "std.concurrent.AtomicInt", "std.concurrent.Mutex", "std.concurrent.Thread",
                 "std.io.Console", "std.json.Json",
@@ -125,9 +125,10 @@ class StdlibLibraryTest {
                 "std.lang.Float", "std.lang.Integer", "std.lang.Long", "std.lang.Short",
                 "std.lang.StringBuilder", "std.math.Math", "std.math.MathExt",
                 "std.reflect.Annotations", "std.text.Strings", "std.time.Clock", "std.time.Time",
-                "std.util.ArrayList", "std.util.ArrayUtil", "std.util.Counter", "std.util.HashMap",
-                "std.util.HashSet", "std.util.IntList", "std.util.List", "std.util.Map",
-                "std.util.Pair", "std.util.Set", "std.util.StringList");
+                "std.util.ArrayList", "std.util.Arrays", "std.util.ArrayUtil", "std.util.Counter",
+                "std.util.HashMap", "std.util.HashSet", "std.util.IntList", "std.util.List",
+                "std.util.Map", "std.util.Objects", "std.util.Optional", "std.util.Pair",
+                "std.util.Set", "std.util.StringList");
         for (String name : expected) {
             assertTrue(library.contains(name), "缺少标准类: " + name);
             assertEquals(name, Zbc3.signature(library.classes().get(name)).qualifiedName());

@@ -1,0 +1,8 @@
+package std.lang;
+
+/** 元素不存在。 */
+public class NoSuchElementException extends RuntimeException {
+    public NoSuchElementException(String message) {
+        super(message);
+    }
+}

@@ -158,6 +158,7 @@ public final class Vm {
 
     /** 调用类库（或源码类）的静态方法。 */
     public Object callStatic(String className, String name, List<Object> args) {
+        if ("String".equals(className)) return StringMethods.invokeStatic(table(), name, args);
         Bytecode.ClassCode cls = classCode(className);
         if (cls == null) throw new IllegalStateException("未定义类: " + className);
         ensureInitialized(cls.name);

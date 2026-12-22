@@ -1,0 +1,42 @@
+package std.util;
+
+extern boolean object.equals(Object a, Object b);
+extern int object.hash(Object value);
+extern String object.toString(Object value);
+
+/** 对象通用工具：空值安全比较、哈希与字符串表示。 */
+public class Objects {
+    public static boolean equals(Object a, Object b) {
+        return object.equals(a, b);
+    }
+
+    public static int hash(Object value) {
+        return object.hash(value);
+    }
+
+    public static String toString(Object value) {
+        return object.toString(value);
+    }
+
+    public static String toString(Object value, String nullDefault) {
+        return value == null ? nullDefault : object.toString(value);
+    }
+
+    public static boolean isNull(Object value) {
+        return value == null;
+    }
+
+    public static boolean nonNull(Object value) {
+        return value != null;
+    }
+
+    public static Object requireNonNull(Object value) {
+        if (value == null) throw new NullPointerException("Objects.requireNonNull");
+        return value;
+    }
+
+    public static Object requireNonNull(Object value, String message) {
+        if (value == null) throw new NullPointerException(message);
+        return value;
+    }
+}

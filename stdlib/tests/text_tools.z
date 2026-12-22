@@ -1,0 +1,62 @@
+import std.lang.StringBuilder;
+import std.util.Arrays;
+import std.util.Objects;
+import std.util.Optional;
+
+public static void testStringMethods() {
+    String s = "  Hello,World  ";
+    if (s.trim().equals("Hello,World") == false) throw new AssertionError("trim");
+    if (s.startsWith("  Hello") == false) throw new AssertionError("startsWith");
+    if (s.endsWith("World  ") == false) throw new AssertionError("endsWith");
+    if (s.contains(",") == false) throw new AssertionError("contains");
+    if (s.compareTo("  Hello,World  ") != 0) throw new AssertionError("compareTo");
+    if (s.substring(2).equals("Hello,World  ") == false) throw new AssertionError("substring");
+    if (s.replace("World", "Z").equals("  Hello,Z  ") == false) throw new AssertionError("replace");
+    if ("ab".repeat(3).equals("ababab") == false) throw new AssertionError("repeat");
+    String[] parts = s.trim().split(",");
+    if (parts.length != 2) throw new AssertionError("split");
+    if (String.join("-", parts).equals("Hello-World") == false) throw new AssertionError("join");
+    if (String.format("%s=%d", new Object[]{"x", 7}).equals("x=7") == false) throw new AssertionError("format");
+}
+
+public static void testStringBuilder() {
+    StringBuilder sb = new StringBuilder();
+    sb.append("ab").appendInt(12).appendChar('!').appendBoolean(true);
+    if (sb.toString().equals("ab12!true") == false) throw new AssertionError("append");
+    sb.insert(2, "XY").delete(0, 2).reverse();
+    if (sb.toString().equals("eurt!21YX") == false) throw new AssertionError("mutate");
+    if (sb.length() != 9) throw new AssertionError("length");
+    sb.setLength(3);
+    if (sb.toString().equals("eur") == false) throw new AssertionError("setLength");
+    sb.clear();
+    for (int i = 0; i < 100; i++) sb.append("abcd");
+    if (sb.length() != 400) throw new AssertionError("grow");
+}
+
+public static void testObjectsAndOptional() {
+    if (Objects.equals("a", "a") == false) throw new AssertionError("equals");
+    if (Objects.isNull(null) == false) throw new AssertionError("isNull");
+    if (Objects.toString(null, "N/A").equals("N/A") == false) throw new AssertionError("toString");
+    Optional empty = Optional.empty();
+    Optional present = Optional.of(42);
+    if (empty.isEmpty() == false) throw new AssertionError("empty");
+    if (present.isPresent() == false) throw new AssertionError("present");
+    if (present.orElse(0) != 42) throw new AssertionError("orElse");
+    if (empty.orElse(9) != 9) throw new AssertionError("orElseEmpty");
+}
+
+public static void testArrays() {
+    int[] a = new int[5];
+    a[0] = 5; a[1] = 2; a[2] = 9; a[3] = 1; a[4] = 3;
+    Arrays.sort(a);
+    if (Arrays.toString(a).equals("[1, 2, 3, 5, 9]") == false) throw new AssertionError("sort");
+    if (Arrays.binarySearch(a, 5) != 3) throw new AssertionError("binarySearch");
+    int[] copy = Arrays.copyOf(a, 2);
+    if (Arrays.equals(copy, new int[]{1, 2}) == false) throw new AssertionError("equals");
+    Arrays.fill(copy, 8);
+    if (copy[0] != 8 || copy[1] != 8) throw new AssertionError("fill");
+    String[] words = new String[3];
+    words[0] = "c"; words[1] = "a"; words[2] = "b";
+    Arrays.sort(words);
+    if (Arrays.toString(words).equals("[a, b, c]") == false) throw new AssertionError("sortString");
+}

@@ -1,0 +1,8 @@
+package std.lang;
+
+/** 类型强转失败。 */
+public class ClassCastException extends RuntimeException {
+    public ClassCastException(String message) {
+        super(message);
+    }
+}

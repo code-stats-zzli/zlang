@@ -1,0 +1,8 @@
+package std.lang;
+
+/** 受检异常根类型。 */
+public class Exception extends Throwable {
+    public Exception(String message) {
+        super(message);
+    }
+}

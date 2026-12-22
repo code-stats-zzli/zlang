@@ -726,6 +726,7 @@ public final class Interpreter {
             Ast.FieldAccess f = (Ast.FieldAccess) call.callee;
             String ownerName = z.lang.Sema.qualifiedNameOf(f.object);
             if (ownerName != null && env.get(ownerName) == null) {
+                if ("String".equals(ownerName)) return StringMethods.invokeStatic(table(), f.name, args);
                 int dot = ownerName.lastIndexOf('.');
                 if (dot < 0 || env.get(ownerName.substring(0, dot)) == null) {
                     String lib = resolveLibraryClass(ownerName);

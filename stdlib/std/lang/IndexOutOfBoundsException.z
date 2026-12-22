@@ -1,0 +1,8 @@
+package std.lang;
+
+/** 索引越界。 */
+public class IndexOutOfBoundsException extends RuntimeException {
+    public IndexOutOfBoundsException(String message) {
+        super(message);
+    }
+}

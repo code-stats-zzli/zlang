@@ -1,0 +1,8 @@
+package std.lang;
+
+/** 算术错误。 */
+public class ArithmeticException extends RuntimeException {
+    public ArithmeticException(String message) {
+        super(message);
+    }
+}

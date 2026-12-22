@@ -1,0 +1,8 @@
+package std.lang;
+
+/** 文件不存在。 */
+public class FileNotFoundException extends IOException {
+    public FileNotFoundException(String message) {
+        super(message);
+    }
+}

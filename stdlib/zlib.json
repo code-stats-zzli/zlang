@@ -1,6 +1,6 @@
 {
   "name": "z.stdlib",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "Z2 标准类库：math / lang / util / text / time / io / json / concurrent / reflect / collections",
   "minZbcVersion": 4,
   "natives": [
@@ -10,7 +10,9 @@
     "str.valueOf", "str.valueOfLong", "str.valueOfBoolean", "str.valueOfChar",
     "str.fromDouble", "str.parseLong", "str.parseDouble", "str.parseBoolean",
     "str.length", "str.charAt", "str.substring",
-    "str.indexOf", "str.contains", "str.trim", "str.toUpper", "str.toLower", "str.replace",
+    "str.indexOf", "str.lastIndexOf", "str.contains", "str.startsWith", "str.endsWith",
+    "str.compareTo", "str.repeat", "str.split", "str.join", "str.format", "str.fromChars",
+    "str.trim", "str.toUpper", "str.toLower", "str.replace",
     "object.hash", "object.equals", "object.toString",
     "concurrent.mutexLock", "concurrent.mutexUnlock", "concurrent.mutexTryLock",
     "concurrent.threadStart", "concurrent.threadJoin", "concurrent.threadAlive",

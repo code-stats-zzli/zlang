@@ -1,0 +1,8 @@
+package std.lang;
+
+/** 线程被中断。 */
+public class InterruptedException extends Exception {
+    public InterruptedException(String message) {
+        super(message);
+    }
+}

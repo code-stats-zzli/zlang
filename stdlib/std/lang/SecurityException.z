@@ -1,0 +1,8 @@
+package std.lang;
+
+/** 安全约束违例。 */
+public class SecurityException extends RuntimeException {
+    public SecurityException(String message) {
+        super(message);
+    }
+}

@@ -1,0 +1,8 @@
+package std.lang;
+
+/** 运行时异常根类型。 */
+public class RuntimeException extends Exception {
+    public RuntimeException(String message) {
+        super(message);
+    }
+}

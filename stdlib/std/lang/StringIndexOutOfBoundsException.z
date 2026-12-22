@@ -1,0 +1,8 @@
+package std.lang;
+
+/** 字符串索引越界。 */
+public class StringIndexOutOfBoundsException extends IndexOutOfBoundsException {
+    public StringIndexOutOfBoundsException(String message) {
+        super(message);
+    }
+}

@@ -1,0 +1,8 @@
+package std.lang;
+
+/** 断言失败。 */
+public class AssertionError extends Error {
+    public AssertionError(String message) {
+        super(message);
+    }
+}

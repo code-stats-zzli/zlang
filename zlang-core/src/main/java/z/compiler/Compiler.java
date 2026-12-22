@@ -32,8 +32,9 @@ public final class Compiler {
         this.program = program;
         this.natives = natives;
         for (Ast.MethodDecl f : program.functions) functionNames.add(f.name);
-        registerNames(program.classes);
+        // 先登记外部类库签名，源码类 extends 外部类时才能解析父类。
         if (externalSignatures != null) registerNames(externalSignatures);
+        registerNames(program.classes);
     }
 
     private void registerNames(List<Ast.ClassDecl> decls) {
@@ -82,18 +83,9 @@ public final class Compiler {
         return null;
     }
 
-    private static Map<String, Bytecode.ClassCode> builtinCodes;
-
-    /** 预编译的内置异常类字节码，供虚拟机按需加载，不污染用户 .zbc 产物。 */
-    public static synchronized Map<String, Bytecode.ClassCode> builtinClassCodes() {
-        if (builtinCodes == null) {
-            Ast.Program builtins = new Ast.Program("", new ArrayList<String>(),
-                    Sema.builtinClasses(), new ArrayList<Ast.MethodDecl>(), new ArrayList<Ast.ExternDecl>());
-            Compiler compiler = new Compiler(builtins, NativeRegistry.standard(), null);
-            compiler.compileAll();
-            builtinCodes = java.util.Collections.unmodifiableMap(compiler.out.classes);
-        }
-        return builtinCodes;
+    /** 异常体系已由 stdlib/std/lang/*.z 提供，内核不再预编译内置异常字节码。 */
+    public static Map<String, Bytecode.ClassCode> builtinClassCodes() {
+        return java.util.Collections.emptyMap();
     }
 
     public static Bytecode.ProgramCode compile(Ast.Program program) {
@@ -544,7 +536,8 @@ public final class Compiler {
                                 ownerClass + "." + f.name, call.args.size()));
                         return;
                     }
-                    String owner = resolveClassName(f.object);
+                    String owner = "String".equals(Sema.qualifiedNameOf(f.object))
+                            ? "String" : resolveClassName(f.object);
                     if (owner != null) {
                         for (Ast.Expr a : call.args) expr(a);
                         emit(Bytecode.Instr.of(Bytecode.Op.CALL_STATIC, owner + "." + f.name, call.args.size()));

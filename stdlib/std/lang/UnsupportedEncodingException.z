@@ -1,0 +1,8 @@
+package std.lang;
+
+/** 不支持的字符编码。 */
+public class UnsupportedEncodingException extends IOException {
+    public UnsupportedEncodingException(String message) {
+        super(message);
+    }
+}

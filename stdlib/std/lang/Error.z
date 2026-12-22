@@ -1,0 +1,8 @@
+package std.lang;
+
+/** 严重错误根类型。 */
+public class Error extends Throwable {
+    public Error(String message) {
+        super(message);
+    }
+}

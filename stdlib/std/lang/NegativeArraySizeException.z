@@ -1,0 +1,8 @@
+package std.lang;
+
+/** 数组长度为负。 */
+public class NegativeArraySizeException extends RuntimeException {
+    public NegativeArraySizeException(String message) {
+        super(message);
+    }
+}

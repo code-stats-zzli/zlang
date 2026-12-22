@@ -140,6 +140,25 @@ public final class NativeRegistry {
                 (a, c) -> newString(c, stringArg(a, 0).toLowerCase(java.util.Locale.ROOT)));
         r.register("str", "replace", Arrays.asList(ZType.STRING, ZType.STRING, ZType.STRING), ZType.STRING,
                 (a, c) -> newString(c, stringArg(a, 0).replace(stringArg(a, 1), stringArg(a, 2))));
+        r.register("str", "startsWith", Arrays.asList(ZType.STRING, ZType.STRING), ZType.BOOLEAN,
+                (a, c) -> stringArg(a, 0).startsWith(stringArg(a, 1)));
+        r.register("str", "endsWith", Arrays.asList(ZType.STRING, ZType.STRING), ZType.BOOLEAN,
+                (a, c) -> stringArg(a, 0).endsWith(stringArg(a, 1)));
+        r.register("str", "lastIndexOf", Arrays.asList(ZType.STRING, ZType.STRING), ZType.INT,
+                (a, c) -> stringArg(a, 0).lastIndexOf(stringArg(a, 1)));
+        r.register("str", "compareTo", Arrays.asList(ZType.STRING, ZType.STRING), ZType.INT,
+                (a, c) -> stringArg(a, 0).compareTo(stringArg(a, 1)));
+        r.register("str", "repeat", Arrays.asList(ZType.STRING, ZType.INT), ZType.STRING,
+                (a, c) -> newString(c, repeatString(stringArg(a, 0), intArg(a, 1))));
+        r.register("str", "split", Arrays.asList(ZType.STRING, ZType.STRING), ZType.array(ZType.STRING),
+                (a, c) -> newStringArray(c, Arrays.asList(
+                        stringArg(a, 0).split(java.util.regex.Pattern.quote(stringArg(a, 1)), -1))));
+        r.register("str", "join", Arrays.asList(ZType.STRING, ZType.array(ZType.STRING)), ZType.STRING,
+                (a, c) -> newString(c, joinString(stringArg(a, 0), (ZArray) a.get(1))));
+        r.register("str", "format", Arrays.asList(ZType.STRING, ZType.OBJECT), ZType.STRING,
+                (a, c) -> newString(c, formatString(stringArg(a, 0), a.get(1))));
+        r.register("str", "fromChars", Arrays.asList(ZType.array(ZType.CHAR), ZType.INT), ZType.STRING,
+                (a, c) -> newString(c, fromChars((ZArray) a.get(0), intArg(a, 1))));
         r.register("concurrent", "mutexLock", ZType.OBJECT, ZType.VOID, (a, c) -> {
             Monitors.enter(a.get(0));
             return null;
@@ -299,6 +318,90 @@ public final class NativeRegistry {
 
     private static String orEmpty(String value) {
         return value == null ? "" : value;
+    }
+
+    private static String repeatString(String text, int count) {
+        if (count < 0) throw new IllegalArgumentException("String.repeat 次数不能为负: " + count);
+        StringBuilder sb = new StringBuilder(text.length() * count);
+        for (int i = 0; i < count; i++) sb.append(text);
+        return sb.toString();
+    }
+
+    private static String joinString(String sep, ZArray parts) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < parts.length(); i++) {
+            if (i > 0) sb.append(sep);
+            sb.append(Values.print(parts.get(i)));
+        }
+        return sb.toString();
+    }
+
+    private static String fromChars(ZArray data, int count) {
+        if (count < 0 || count > data.length()) {
+            throw new IllegalArgumentException("fromChars 长度越界: " + count);
+        }
+        StringBuilder sb = new StringBuilder(count);
+        for (int i = 0; i < count; i++) sb.append((Character) data.get(i));
+        return sb.toString();
+    }
+
+    /** 轻量格式化：支持 %s %d %f %.Nf %b %c %x %% 与顺序参数。 */
+    private static String formatString(String fmt, Object rawArgs) {
+        List<Object> args = new ArrayList<>();
+        if (rawArgs instanceof ZArray) {
+            ZArray arr = (ZArray) rawArgs;
+            for (int i = 0; i < arr.length(); i++) args.add(arr.get(i));
+        } else if (rawArgs != null) {
+            args.add(rawArgs);
+        }
+        StringBuilder sb = new StringBuilder();
+        int cursor = 0;
+        for (int i = 0; i < fmt.length(); i++) {
+            char ch = fmt.charAt(i);
+            if (ch != '%') {
+                sb.append(ch);
+                continue;
+            }
+            if (i + 1 < fmt.length() && fmt.charAt(i + 1) == '%') {
+                sb.append('%');
+                i++;
+                continue;
+            }
+            int precision = -1;
+            int j = i + 1;
+            while (j < fmt.length() && (fmt.charAt(j) == '-' || fmt.charAt(j) == '+' || fmt.charAt(j) == ' ')) j++;
+            while (j < fmt.length() && Character.isDigit(fmt.charAt(j))) j++;
+            if (j < fmt.length() && fmt.charAt(j) == '.') {
+                j++;
+                int start = j;
+                while (j < fmt.length() && Character.isDigit(fmt.charAt(j))) j++;
+                precision = Integer.parseInt(fmt.substring(start, j));
+            }
+            if (j >= fmt.length()) throw new IllegalArgumentException("String.format 格式串不完整: " + fmt);
+            char conv = fmt.charAt(j);
+            if (cursor >= args.size()) throw new IllegalArgumentException("String.format 参数不足: " + fmt);
+            Object arg = Values.unbox(args.get(cursor++));
+            switch (conv) {
+                case 's': sb.append(Values.print(arg)); break;
+                case 'd': sb.append(((Number) arg).longValue()); break;
+                case 'x': sb.append(Long.toHexString(((Number) arg).longValue())); break;
+                case 'b': sb.append(Boolean.TRUE.equals(arg)); break;
+                case 'c':
+                    if (arg instanceof Character) sb.append((Character) arg);
+                    else if (arg instanceof Number) sb.append((char) ((Number) arg).intValue());
+                    else sb.append(String.valueOf(Values.print(arg)).charAt(0));
+                    break;
+                case 'f':
+                    double d = ((Number) arg).doubleValue();
+                    sb.append(precision >= 0
+                            ? String.format(java.util.Locale.ROOT, "%." + precision + "f", d)
+                            : Double.toString(d));
+                    break;
+                default: throw new IllegalArgumentException("String.format 不支持的转换: %" + conv);
+            }
+            i = j;
+        }
+        return sb.toString();
     }
 
     private static ZArray newStringArray(Context c, List<String> values) {

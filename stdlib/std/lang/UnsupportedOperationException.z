@@ -1,0 +1,8 @@
+package std.lang;
+
+/** 不支持的操作。 */
+public class UnsupportedOperationException extends RuntimeException {
+    public UnsupportedOperationException(String message) {
+        super(message);
+    }
+}

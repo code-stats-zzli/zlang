@@ -227,67 +227,46 @@ public final class Sema {
         java.util.List<Ast.MethodDecl> methods = new ArrayList<>();
         methods.add(builtinMethod("length", ZType.INT));
         methods.add(builtinMethod("charAt", ZType.CHAR, new Ast.Param("index", ZType.INT)));
+        methods.add(builtinMethod("substring", ZType.STRING, new Ast.Param("begin", ZType.INT)));
         methods.add(builtinMethod("substring", ZType.STRING,
                 new Ast.Param("begin", ZType.INT), new Ast.Param("end", ZType.INT)));
         methods.add(builtinMethod("equals", ZType.BOOLEAN, new Ast.Param("other", ZType.STRING)));
+        methods.add(builtinMethod("equalsIgnoreCase", ZType.BOOLEAN, new Ast.Param("other", ZType.STRING)));
         methods.add(builtinMethod("isEmpty", ZType.BOOLEAN));
         methods.add(builtinMethod("indexOf", ZType.INT, new Ast.Param("needle", ZType.STRING)));
+        methods.add(builtinMethod("lastIndexOf", ZType.INT, new Ast.Param("needle", ZType.STRING)));
+        methods.add(builtinMethod("startsWith", ZType.BOOLEAN, new Ast.Param("prefix", ZType.STRING)));
+        methods.add(builtinMethod("endsWith", ZType.BOOLEAN, new Ast.Param("suffix", ZType.STRING)));
+        methods.add(builtinMethod("contains", ZType.BOOLEAN, new Ast.Param("needle", ZType.STRING)));
+        methods.add(builtinMethod("compareTo", ZType.INT, new Ast.Param("other", ZType.STRING)));
+        methods.add(builtinMethod("trim", ZType.STRING));
+        methods.add(builtinMethod("toUpper", ZType.STRING));
+        methods.add(builtinMethod("toLower", ZType.STRING));
+        methods.add(builtinMethod("replace", ZType.STRING,
+                new Ast.Param("from", ZType.STRING), new Ast.Param("to", ZType.STRING)));
+        methods.add(builtinMethod("repeat", ZType.STRING, new Ast.Param("count", ZType.INT)));
+        methods.add(builtinMethod("split", ZType.array(ZType.STRING), new Ast.Param("separator", ZType.STRING)));
         methods.add(builtinMethod("concat", ZType.STRING, new Ast.Param("other", ZType.STRING)));
         methods.add(builtinMethod("parseInt", ZType.INT));
         methods.add(builtinMethod("toString", ZType.STRING));
+        methods.add(new Ast.MethodDecl("join", ZType.STRING,
+                java.util.Arrays.asList(new Ast.Param("sep", ZType.STRING),
+                        new Ast.Param("parts", ZType.array(ZType.STRING))),
+                new Ast.Block(null, new ArrayList<>()), true, false, null));
+        methods.add(new Ast.MethodDecl("format", ZType.STRING,
+                java.util.Arrays.asList(new Ast.Param("pattern", ZType.STRING),
+                        new Ast.Param("args", ZType.OBJECT)),
+                new Ast.Block(null, new ArrayList<>()), true, false, null));
+        methods.add(new Ast.MethodDecl("valueOf", ZType.STRING,
+                java.util.Arrays.asList(new Ast.Param("value", ZType.OBJECT)),
+                new Ast.Block(null, new ArrayList<>()), true, false, null));
         return new Ast.ClassDecl("String", "String", new ArrayList<>(), methods, null,
                 false, new ArrayList<>(), new ArrayList<>());
     }
 
-    /** 内置异常类继承链：Throwable → Exception → RuntimeException → 具体异常。 */
-    private static final String[][] BUILTIN_EXCEPTIONS = {
-            {"Throwable", null},
-            {"Exception", "Throwable"},
-            {"RuntimeException", "Exception"},
-            {"IllegalArgumentException", "RuntimeException"},
-            {"IndexOutOfBoundsException", "RuntimeException"},
-            {"NullPointerException", "RuntimeException"},
-            {"IllegalStateException", "RuntimeException"},
-            {"ArithmeticException", "RuntimeException"},
-            {"UnsupportedOperationException", "RuntimeException"},
-            {"Error", "Throwable"},
-            {"AssertionError", "Error"}
-    };
-
-    /** 供 Sema、解释器与编译器共享的内置异常类声明。 */
+    /** 异常体系已迁至 stdlib/std/lang/*.z，内核只保留内置 String 与编译期注解。 */
     public static List<Ast.ClassDecl> builtinClasses() {
-        List<Ast.ClassDecl> out = new ArrayList<>();
-        for (String[] spec : BUILTIN_EXCEPTIONS) {
-            String name = spec[0];
-            Token at = new Token(TokenType.IDENT, name, null, 0, 0);
-            List<Ast.FieldDecl> fields = new ArrayList<>();
-            fields.add(new Ast.FieldDecl("message", ZType.STRING, null, false, false, false));
-            List<Ast.MethodDecl> methods = new ArrayList<>();
-            if ("Throwable".equals(name)) {
-                Token nameTok = new Token(TokenType.IDENT, "getMessage", null, 0, 0);
-                List<Ast.Stmt> body = new ArrayList<>();
-                body.add(new Ast.Return(new Token(TokenType.RETURN, "return", null, 0, 0),
-                        new Ast.FieldAccess(new Ast.This(at), "message", at)));
-                methods.add(new Ast.MethodDecl("getMessage", ZType.STRING,
-                        new ArrayList<Ast.Param>(), new Ast.Block(at, body), false, false, nameTok));
-            }
-            List<Ast.Param> params = new ArrayList<>();
-            params.add(new Ast.Param("message", ZType.STRING));
-            List<Ast.Stmt> ctorBody = new ArrayList<>();
-            if (spec[1] != null) {
-                List<Ast.Expr> superArgs = new ArrayList<>();
-                superArgs.add(new Ast.Var(new Token(TokenType.IDENT, "message", null, 0, 0), "message"));
-                ctorBody.add(new Ast.SuperCall(at, superArgs));
-            }
-            ctorBody.add(new Ast.ExprStmt(at, new Ast.Assign(
-                    new Ast.FieldAccess(new Ast.This(at), "message", at),
-                    new Token(TokenType.ASSIGN, "=", null, 0, 0),
-                    new Ast.Var(new Token(TokenType.IDENT, "message", null, 0, 0), "message"))));
-            Ast.ConstructorDecl ctor = new Ast.ConstructorDecl(params, new Ast.Block(at, ctorBody));
-            out.add(new Ast.ClassDecl(name, name, fields, methods, ctor,
-                    false, spec[1], new ArrayList<String>(), new ArrayList<String>()));
-        }
-        return out;
+        return Collections.emptyList();
     }
 
     private static Ast.MethodDecl builtinMethod(String name, ZType returnType, Ast.Param... params) {

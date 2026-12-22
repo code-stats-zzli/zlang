@@ -1,40 +1,133 @@
 package std.lang;
 
 extern String str.valueOf(int v);
+extern String str.valueOfLong(long v);
+extern String str.valueOfBoolean(boolean v);
+extern String str.valueOfChar(char v);
+extern String str.fromDouble(double v);
+extern String str.fromChars(char[] data, int count);
+extern String object.toString(Object value);
 
-/** 可变字符串构造器，基于内置 String 的 concat。 */
+/** 可变字符串构造器：char[] 缓冲 + 倍增扩容，避免逐次 concat 的 O(n^2)。 */
 public class StringBuilder {
-    private String buffer;
+    private char[] buf;
+    private int count;
 
     public StringBuilder() {
-        this.buffer = "";
+        this.buf = new char[16];
+        this.count = 0;
     }
 
     public static StringBuilder of(String initial) {
         StringBuilder sb = new StringBuilder();
-        sb.buffer = initial;
+        sb.ensure(initial.length());
+        sb.append(initial);
         return sb;
     }
 
-    public StringBuilder append(String part) {
-        this.buffer = this.buffer.concat(part);
-        return this;
-    }
-
-    public StringBuilder appendInt(int value) {
-        this.buffer = this.buffer.concat(str.valueOf(value));
-        return this;
+    private void ensure(int extra) {
+        int need = this.count + extra;
+        if (need <= this.buf.length) return;
+        int next = this.buf.length * 2;
+        while (next < need) next = next * 2;
+        char[] grown = new char[next];
+        for (int i = 0; i < this.count; i++) grown[i] = this.buf[i];
+        this.buf = grown;
     }
 
     public int length() {
-        return this.buffer.length();
+        return this.count;
+    }
+
+    public int capacity() {
+        return this.buf.length;
+    }
+
+    public char charAt(int index) {
+        if (index < 0 || index >= this.count) throw new IndexOutOfBoundsException("StringBuilder.charAt: " + index);
+        return this.buf[index];
+    }
+
+    public StringBuilder append(String part) {
+        String text = part == null ? "null" : part;
+        this.ensure(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            this.buf[this.count] = text.charAt(i);
+            this.count = this.count + 1;
+        }
+        return this;
+    }
+
+    public StringBuilder append(Object value) {
+        return append(object.toString(value));
+    }
+
+    public StringBuilder appendInt(int value) {
+        return append(str.valueOf(value));
+    }
+
+    public StringBuilder appendLong(long value) {
+        return append(str.valueOfLong(value));
+    }
+
+    public StringBuilder appendDouble(double value) {
+        return append(str.fromDouble(value));
+    }
+
+    public StringBuilder appendBoolean(boolean value) {
+        return append(str.valueOfBoolean(value));
+    }
+
+    public StringBuilder appendChar(char value) {
+        return append(str.valueOfChar(value));
+    }
+
+    public StringBuilder insert(int offset, String part) {
+        if (offset < 0 || offset > this.count) throw new IndexOutOfBoundsException("StringBuilder.insert: " + offset);
+        String text = part == null ? "null" : part;
+        this.ensure(text.length());
+        for (int i = this.count; i > offset; i--) this.buf[i + text.length() - 1] = this.buf[i - 1];
+        for (int i = 0; i < text.length(); i++) this.buf[offset + i] = text.charAt(i);
+        this.count = this.count + text.length();
+        return this;
+    }
+
+    public StringBuilder delete(int start, int end) {
+        if (start < 0 || end < start || end > this.count) {
+            throw new IndexOutOfBoundsException("StringBuilder.delete: " + start + ", " + end);
+        }
+        int gap = end - start;
+        for (int i = end; i < this.count; i++) this.buf[i - gap] = this.buf[i];
+        this.count = this.count - gap;
+        return this;
+    }
+
+    public StringBuilder deleteCharAt(int index) {
+        return delete(index, index + 1);
+    }
+
+    public StringBuilder reverse() {
+        for (int i = 0; i < this.count / 2; i++) {
+            int j = this.count - 1 - i;
+            char tmp = this.buf[i];
+            this.buf[i] = this.buf[j];
+            this.buf[j] = tmp;
+        }
+        return this;
+    }
+
+    public void setLength(int length) {
+        if (length < 0 || length > this.count) {
+            throw new IndexOutOfBoundsException("StringBuilder.setLength: " + length);
+        }
+        this.count = length;
     }
 
     public void clear() {
-        this.buffer = "";
+        this.count = 0;
     }
 
     public String toString() {
-        return this.buffer;
+        return str.fromChars(this.buf, this.count);
     }
 }

@@ -1,0 +1,50 @@
+package std.util;
+
+extern boolean object.equals(Object a, Object b);
+
+/** 可为null值的容器：避免直接暴露 null 判断。 */
+public class Optional {
+    private final Object value;
+
+    private Optional(Object value) {
+        this.value = value;
+    }
+
+    public static Optional empty() {
+        return new Optional(null);
+    }
+
+    public static Optional of(Object value) {
+        if (value == null) throw new NullPointerException("Optional.of(null)");
+        return new Optional(value);
+    }
+
+    public static Optional ofNullable(Object value) {
+        return new Optional(value);
+    }
+
+    public boolean isPresent() {
+        return this.value != null;
+    }
+
+    public boolean isEmpty() {
+        return this.value == null;
+    }
+
+    public Object get() {
+        if (this.value == null) throw new IllegalStateException("Optional.get: 空值");
+        return this.value;
+    }
+
+    public Object orElse(Object fallback) {
+        return this.value == null ? fallback : this.value;
+    }
+
+    public String toString() {
+        return this.value == null ? "Optional.empty" : "Optional[" + object.toString(this.value) + "]";
+    }
+
+    public boolean equals(Optional other) {
+        return other != null && object.equals(this.value, other.value);
+    }
+}

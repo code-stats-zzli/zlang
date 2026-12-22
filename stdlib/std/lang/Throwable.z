@@ -1,0 +1,18 @@
+package std.lang;
+
+/** 所有 Z 异常与错误的根类型，由 Z 语言实现。 */
+public class Throwable {
+    private String message;
+
+    public Throwable(String message) {
+        this.message = message;
+    }
+
+    public String getMessage() {
+        return this.message;
+    }
+
+    public String toString() {
+        return this.message;
+    }
+}

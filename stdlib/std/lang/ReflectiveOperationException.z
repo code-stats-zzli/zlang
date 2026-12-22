@@ -1,0 +1,8 @@
+package std.lang;
+
+/** 反射操作异常。 */
+public class ReflectiveOperationException extends Exception {
+    public ReflectiveOperationException(String message) {
+        super(message);
+    }
+}

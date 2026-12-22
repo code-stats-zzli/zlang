@@ -1,0 +1,124 @@
+package std.util;
+
+import std.lang.StringBuilder;
+
+/** 数组常用工具：排序、查找、填充、拷贝与打印。 */
+public class Arrays {
+    public static void sort(int[] a) {
+        for (int i = 1; i < a.length; i++) {
+            int key = a[i];
+            int j = i - 1;
+            while (j >= 0 && a[j] > key) {
+                a[j + 1] = a[j];
+                j = j - 1;
+            }
+            a[j + 1] = key;
+        }
+    }
+
+    public static void sort(long[] a) {
+        for (int i = 1; i < a.length; i++) {
+            long key = a[i];
+            int j = i - 1;
+            while (j >= 0 && a[j] > key) {
+                a[j + 1] = a[j];
+                j = j - 1;
+            }
+            a[j + 1] = key;
+        }
+    }
+
+    public static void sort(double[] a) {
+        for (int i = 1; i < a.length; i++) {
+            double key = a[i];
+            int j = i - 1;
+            while (j >= 0 && a[j] > key) {
+                a[j + 1] = a[j];
+                j = j - 1;
+            }
+            a[j + 1] = key;
+        }
+    }
+
+    public static void sort(String[] a) {
+        for (int i = 1; i < a.length; i++) {
+            String key = a[i];
+            int j = i - 1;
+            while (j >= 0 && a[j].compareTo(key) > 0) {
+                a[j + 1] = a[j];
+                j = j - 1;
+            }
+            a[j + 1] = key;
+        }
+    }
+
+    public static int binarySearch(int[] a, int key) {
+        int lo = 0;
+        int hi = a.length - 1;
+        while (lo <= hi) {
+            int mid = lo + (hi - lo) / 2;
+            if (a[mid] == key) return mid;
+            if (a[mid] < key) lo = mid + 1;
+            else hi = mid - 1;
+        }
+        return -1;
+    }
+
+    public static void fill(int[] a, int value) {
+        for (int i = 0; i < a.length; i++) a[i] = value;
+    }
+
+    public static void fill(String[] a, String value) {
+        for (int i = 0; i < a.length; i++) a[i] = value;
+    }
+
+    public static int[] copyOf(int[] a, int length) {
+        int[] out = new int[length];
+        int n = a.length < length ? a.length : length;
+        for (int i = 0; i < n; i++) out[i] = a[i];
+        return out;
+    }
+
+    public static String[] copyOf(String[] a, int length) {
+        String[] out = new String[length];
+        int n = a.length < length ? a.length : length;
+        for (int i = 0; i < n; i++) out[i] = a[i];
+        return out;
+    }
+
+    public static boolean equals(int[] a, int[] b) {
+        if (a == b) return true;
+        if (a == null || b == null || a.length != b.length) return false;
+        for (int i = 0; i < a.length; i++) if (a[i] != b[i]) return false;
+        return true;
+    }
+
+    public static boolean equals(String[] a, String[] b) {
+        if (a == b) return true;
+        if (a == null || b == null || a.length != b.length) return false;
+        for (int i = 0; i < a.length; i++) {
+            if (a[i] == null ? b[i] != null : a[i].equals(b[i]) == false) return false;
+        }
+        return true;
+    }
+
+    public static String toString(int[] a) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("[");
+        for (int i = 0; i < a.length; i++) {
+            if (i > 0) sb.append(", ");
+            sb.appendInt(a[i]);
+        }
+        return sb.append("]").toString();
+    }
+
+    public static String toString(String[] a) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("[");
+        for (int i = 0; i < a.length; i++) {
+            if (i > 0) sb.append(", ");
+            sb.append(a[i]);
+        }
+        return sb.append("]").toString();
+    }
+}

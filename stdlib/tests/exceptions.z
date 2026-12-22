@@ -1,0 +1,52 @@
+public static void testHierarchyCatch() {
+    try {
+        throw new IllegalStateException("state");
+    } catch (IllegalArgumentException e) {
+        throw new AssertionError("wrong branch");
+    } catch (RuntimeException e) {
+        if (e.getMessage().equals("state") == false) throw new AssertionError("message");
+    }
+    try {
+        throw new NumberFormatException("bad number");
+    } catch (IllegalArgumentException e) {
+        if (e.getMessage().equals("bad number") == false) throw new AssertionError("number format");
+    }
+    try {
+        throw new FileNotFoundException("missing");
+    } catch (IOException e) {
+        if (e.getMessage().equals("missing") == false) throw new AssertionError("io");
+    }
+    try {
+        throw new AssertionError("assert");
+    } catch (Error e) {
+        if (e.toString().equals("assert") == false) throw new AssertionError("error");
+    } catch (Throwable t) {
+        throw new AssertionError("wrong fallback");
+    }
+}
+
+public static void testCommonExceptions() {
+    if (new Throwable("m").getMessage().equals("m") == false) throw new AssertionError("Throwable");
+    if (new Exception("m").getMessage().equals("m") == false) throw new AssertionError("Exception");
+    if (new RuntimeException("m").getMessage().equals("m") == false) throw new AssertionError("RuntimeException");
+    if (new Error("m").getMessage().equals("m") == false) throw new AssertionError("Error");
+    if (new AssertionError("m").getMessage().equals("m") == false) throw new AssertionError("AssertionError");
+    if (new IllegalArgumentException("m").getMessage().equals("m") == false) throw new AssertionError("IllegalArgumentException");
+    if (new IndexOutOfBoundsException("m").getMessage().equals("m") == false) throw new AssertionError("IndexOutOfBoundsException");
+    if (new NullPointerException("m").getMessage().equals("m") == false) throw new AssertionError("NullPointerException");
+    if (new IllegalStateException("m").getMessage().equals("m") == false) throw new AssertionError("IllegalStateException");
+    if (new ArithmeticException("m").getMessage().equals("m") == false) throw new AssertionError("ArithmeticException");
+    if (new UnsupportedOperationException("m").getMessage().equals("m") == false) throw new AssertionError("UnsupportedOperationException");
+    if (new IOException("m").getMessage().equals("m") == false) throw new AssertionError("IOException");
+    if (new FileNotFoundException("m").getMessage().equals("m") == false) throw new AssertionError("FileNotFoundException");
+    if (new NumberFormatException("m").getMessage().equals("m") == false) throw new AssertionError("NumberFormatException");
+    if (new ClassCastException("m").getMessage().equals("m") == false) throw new AssertionError("ClassCastException");
+    if (new InterruptedException("m").getMessage().equals("m") == false) throw new AssertionError("InterruptedException");
+    if (new NoSuchElementException("m").getMessage().equals("m") == false) throw new AssertionError("NoSuchElementException");
+    if (new NegativeArraySizeException("m").getMessage().equals("m") == false) throw new AssertionError("NegativeArraySizeException");
+    if (new StringIndexOutOfBoundsException("m").getMessage().equals("m") == false) throw new AssertionError("StringIndexOutOfBoundsException");
+    if (new SecurityException("m").getMessage().equals("m") == false) throw new AssertionError("SecurityException");
+    if (new UnsupportedEncodingException("m").getMessage().equals("m") == false) throw new AssertionError("UnsupportedEncodingException");
+    if (new ReflectiveOperationException("m").getMessage().equals("m") == false) throw new AssertionError("ReflectiveOperationException");
+    if (new CloneNotSupportedException("m").getMessage().equals("m") == false) throw new AssertionError("CloneNotSupportedException");
+}

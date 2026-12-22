@@ -1,0 +1,8 @@
+package std.lang;
+
+/** 输入输出异常。 */
+public class IOException extends Exception {
+    public IOException(String message) {
+        super(message);
+    }
+}
