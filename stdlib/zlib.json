@@ -1,7 +1,7 @@
 {
   "name": "z.stdlib",
-  "version": "2.4.0",
-  "description": "Z2 标准类库：math / lang / util / text / time / io / json / concurrent / reflect / collections",
+  "version": "2.5.0",
+  "description": "Z2 标准类库：math / lang / util / text / time / io / json / concurrent / reflect / collections / exceptions",
   "minZbcVersion": 4,
   "natives": [
     "math.abs", "math.min", "math.max", "math.sqrt", "math.pow", "math.sin", "math.cos", "math.random",

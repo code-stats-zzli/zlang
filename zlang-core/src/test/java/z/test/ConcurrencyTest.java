@@ -89,18 +89,25 @@ class ConcurrencyTest {
     private static final List<String> SYNC_EXPECTED = Arrays.asList("12", "13", "3", "99", "14");
 
     @Test
-    void synchronizedDualModeReentrantAndExceptionSafe() {
+    void synchronizedDualModeReentrantAndExceptionSafe() throws java.io.IOException {
+        ZbcLibrary libs = buildStdlib();
         Ast.Program program = Parser.parse(SYNC_SOURCE);
-        Sema.check(program);
-        Bytecode.ProgramCode restored = Bytecode.read(Bytecode.write(Compiler.compile(program)));
+        NativeRegistry natives = NativeRegistry.standard();
+        Sema.check(program, libs.signatures(), natives);
+        Bytecode.ProgramCode restored = Bytecode.read(
+                Bytecode.write(Compiler.compile(program, natives, libs.signatures())));
 
         assertTimeoutPreemptively(java.time.Duration.ofSeconds(5), () -> {
             List<String> interpreted = new ArrayList<>();
-            new Interpreter(program, interpreted::add).runMain(Collections.emptyList());
+            ZEngine engine = ZEngine.withOutput(interpreted::add);
+            engine.loadLibrary(libs);
+            engine.loadSource(SYNC_SOURCE);
+            engine.runMain();
             assertEquals(SYNC_EXPECTED, interpreted, "源码直跑输出不符");
 
             List<String> compiled = new ArrayList<>();
-            new Vm(restored, compiled::add).runMain(Collections.emptyList());
+            new Vm(restored, compiled::add, null, null, natives, libs.classes(), new z.runtime.StaticStore())
+                    .runMain(Collections.emptyList());
             assertEquals(SYNC_EXPECTED, compiled, "编译执行输出不符");
         });
     }

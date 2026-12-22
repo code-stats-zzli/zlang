@@ -3,13 +3,17 @@ package z.test;
 import org.junit.jupiter.api.Test;
 import z.compiler.Bytecode;
 import z.compiler.Compiler;
+import z.compiler.ZbcLibrary;
+import z.engine.ZEngine;
 import z.lang.Parser;
 import z.lang.Sema;
 import z.lang.ast.Ast;
-import z.runtime.Interpreter;
+import z.runtime.NativeRegistry;
+import z.runtime.StaticStore;
 import z.runtime.ZThrowSignal;
 import z.vm.Vm;
 
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -19,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** 标准异常类型体系、catch 层级匹配与 final 语义。 */
+/** 标准异常类型体系（stdlib 的 Z 源码实现）、catch 层级匹配与 final 语义。 */
 class ExceptionHierarchyTest {
 
     private static final String SOURCE =
@@ -45,37 +49,47 @@ class ExceptionHierarchyTest {
 
     private static final List<String> EXPECTED = Arrays.asList("bad arg", "oob", "null");
 
+    private static ZbcLibrary library() throws Exception {
+        return ZbcLibrary.loadPath(Paths.get("build/stdlib/lib"));
+    }
+
     @Test
-    void interpreterRunsExceptionHierarchy() {
+    void interpreterRunsExceptionHierarchy() throws Exception {
         List<String> output = new ArrayList<>();
-        Ast.Program program = Parser.parse(SOURCE);
-        Sema.check(program);
-        new Interpreter(program, output::add).runMain(Collections.emptyList());
+        ZEngine engine = ZEngine.withOutput(output::add);
+        engine.loadLibrary(library());
+        engine.loadSource(SOURCE);
+        engine.runMain();
         assertEquals(EXPECTED, output);
     }
 
     @Test
-    void interpreterAndVmAgreeOnExceptionHierarchy() {
+    void interpreterAndVmAgreeOnExceptionHierarchy() throws Exception {
+        ZbcLibrary libs = library();
         Ast.Program program = Parser.parse(SOURCE);
-        Sema.check(program);
-        Bytecode.ProgramCode restored = Bytecode.read(Bytecode.write(Compiler.compile(program)));
+        NativeRegistry natives = NativeRegistry.standard();
+        Sema.check(program, libs.signatures(), natives);
+        Bytecode.ProgramCode restored = Bytecode.read(
+                Bytecode.write(Compiler.compile(program, natives, libs.signatures())));
         List<String> compiled = new ArrayList<>();
-        new Vm(restored, compiled::add).runMain(Collections.emptyList());
+        new Vm(restored, compiled::add, null, null, natives, libs.classes(), new StaticStore())
+                .runMain(Collections.emptyList());
         assertEquals(EXPECTED, compiled);
     }
 
     @Test
-    void unhandledExceptionPropagatesAsZThrowSignal() {
+    void unhandledExceptionPropagatesAsZThrowSignal() throws Exception {
         String src =
-                "public static void main() {\n" +
+                "public static void boom() {\n" +
                 "  throw new IllegalStateException(\"boom\");\n" +
-                "}\n";
-        Ast.Program program = Parser.parse(src);
-        Sema.check(program);
-        ZThrowSignal sig = assertThrows(ZThrowSignal.class,
-                () -> new Interpreter(program, s -> {}).runMain(Collections.emptyList()));
+                "}\n" +
+                "public static void main() {}\n";
+        ZEngine engine = ZEngine.withOutput(s -> {});
+        engine.loadLibrary(library());
+        engine.loadSource(src);
+        ZThrowSignal sig = assertThrows(ZThrowSignal.class, () -> engine.invoke("boom"));
         assertTrue(sig.payload instanceof z.runtime.ZObject);
-        assertEquals("IllegalStateException", ((z.runtime.ZObject) sig.payload).className);
+        assertEquals("std.lang.IllegalStateException", ((z.runtime.ZObject) sig.payload).className);
     }
 
     @Test

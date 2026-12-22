@@ -4,13 +4,17 @@ import org.junit.jupiter.api.Test;
 import z.compiler.Bytecode;
 import z.compiler.Compiler;
 import z.compiler.Zbc3;
+import z.compiler.ZbcLibrary;
+import z.engine.ZEngine;
 import z.lang.Parser;
 import z.lang.Sema;
 import z.lang.ast.Ast;
 import z.runtime.Interpreter;
 import z.runtime.NativeRegistry;
+import z.runtime.StaticStore;
 import z.vm.Vm;
 
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -118,7 +122,7 @@ class EnumSwitchTest {
     }
 
     @Test
-    void enumWithCustomMembersAndValueOfError() {
+    void enumWithCustomMembersAndValueOfError() throws Exception {
         String src =
                 "public enum Level {\n" +
                 "  LOW, HIGH;\n" +
@@ -128,14 +132,19 @@ class EnumSwitchTest {
                 "  print(Level.HIGH.score());\n" +
                 "  try { Level.valueOf(\"NONE\"); } catch (IllegalArgumentException e) { print(e.getMessage()); }\n" +
                 "}\n";
+        ZbcLibrary libs = ZbcLibrary.loadPath(Paths.get("build/stdlib/lib"));
+        NativeRegistry natives = NativeRegistry.standard();
         Ast.Program program = Parser.parse(src);
-        Sema.check(program);
+        Sema.check(program, libs.signatures(), natives);
         List<String> out = new ArrayList<>();
-        new Interpreter(program, out::add).runMain(Collections.emptyList());
+        ZEngine engine = ZEngine.withOutput(out::add);
+        engine.loadLibrary(libs);
+        engine.loadSource(src);
+        engine.runMain();
         assertEquals(Arrays.asList("10", "No enum constant: NONE"), out);
         List<String> vmOut = new ArrayList<>();
-        new Vm(Compiler.compile(program), vmOut::add, null, null,
-                NativeRegistry.standard(), Collections.emptyMap(), new z.runtime.StaticStore())
+        new Vm(Compiler.compile(program, natives, libs.signatures()), vmOut::add, null, null,
+                natives, libs.classes(), new StaticStore())
                 .runMain(Collections.emptyList());
         assertEquals(out, vmOut);
     }

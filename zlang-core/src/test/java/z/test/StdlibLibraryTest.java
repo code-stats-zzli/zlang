@@ -117,14 +117,23 @@ class StdlibLibraryTest {
     @Test
     void stdlibContainsAllClassesWithSignatures() throws IOException {
         ZbcLibrary library = buildStdlib();
-        assertEquals(34, library.size());
+        assertEquals(57, library.size());
         List<String> expected = Arrays.asList(
                 "std.concurrent.AtomicInt", "std.concurrent.Mutex", "std.concurrent.Thread",
                 "std.io.Console", "std.json.Json",
-                "std.lang.Boolean", "std.lang.Byte", "std.lang.Character", "std.lang.Double",
-                "std.lang.Float", "std.lang.Integer", "std.lang.Long", "std.lang.Short",
-                "std.lang.StringBuilder", "std.math.Math", "std.math.MathExt",
-                "std.reflect.Annotations", "std.text.Strings", "std.time.Clock", "std.time.Time",
+                "std.lang.ArithmeticException", "std.lang.AssertionError", "std.lang.Boolean",
+                "std.lang.Byte", "std.lang.Character", "std.lang.ClassCastException",
+                "std.lang.CloneNotSupportedException", "std.lang.Double", "std.lang.Error",
+                "std.lang.Exception", "std.lang.FileNotFoundException", "std.lang.Float",
+                "std.lang.IOException", "std.lang.IllegalArgumentException", "std.lang.IllegalStateException",
+                "std.lang.IndexOutOfBoundsException", "std.lang.InterruptedException", "std.lang.Integer",
+                "std.lang.Long", "std.lang.NegativeArraySizeException", "std.lang.NoSuchElementException",
+                "std.lang.NullPointerException", "std.lang.NumberFormatException", "std.lang.RuntimeException",
+                "std.lang.SecurityException", "std.lang.Short", "std.lang.StringBuilder",
+                "std.lang.StringIndexOutOfBoundsException", "std.lang.Throwable",
+                "std.lang.UnsupportedEncodingException", "std.lang.UnsupportedOperationException",
+                "std.math.Math", "std.math.MathExt", "std.reflect.Annotations", "std.text.Strings",
+                "std.time.Clock", "std.time.Time",
                 "std.util.ArrayList", "std.util.Arrays", "std.util.ArrayUtil", "std.util.Counter",
                 "std.util.HashMap", "std.util.HashSet", "std.util.IntList", "std.util.List",
                 "std.util.Map", "std.util.Objects", "std.util.Optional", "std.util.Pair",
