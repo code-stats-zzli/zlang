@@ -269,7 +269,7 @@ AI 生成 Z2 代码时必须遵守：
 2. 基本类型用八种：`byte short int long float double char boolean`；文本用标准库 `String`（`"..."`，占 oid、按内容驻留、`==` 比较内容）。
 3. `void` 只用于不返回值的方法。
 4. 引用类型必须是已存在的类名；`null` 只能用于引用。
-5. 支持 `T[]` 数组、接口、异常与类级泛型（类型擦除），不支持类继承与静态字段；`String` 已实现为内置类，但不支持 `new String(...)`；标准库在 `stdlib/`。
+5. 支持 `T[]` 数组、类继承 `extends`、`static` 字段与 `static {}`、`final`、`synchronized`、接口、异常与类级泛型（类型擦除）；`String` 已实现为内置类，但不支持 `new String(...)`；标准库在 `stdlib/`。
 6. 整数字面量要匹配类型：`long` 用 `L`，`float` 用 `f`，`double` 用 `d` 或默认小数。
 7. 窄化转换必须显式强转。
 8. 优先写小而纯的方法，便于类型检查与测试。
@@ -443,10 +443,30 @@ Diagnostic(code, severity, position, message)
 **标准目录**：标准类库源码与构建工具统一放在仓库根 `stdlib/`，按 package 分目录（`stdlib/std/<pkg>/<Class>.z`），
 每个源文件恰好一个顶层类，可带顶层 `extern` 声明；禁止把标准库源码放进 `examples/`。
 `bash stdlib/build.sh [输出目录]` 逐文件编译为 ZBC3 `.zbc`（默认 `build/stdlib/lib/<pkg>/<Class>.zbc`）。
-当前已落地 6 个标准类：`std.math.Math`、`std.util.ArrayUtil`、`std.util.Counter`、
-`std.util.IntList`、`std.time.Time`、`std.io.Console`；`String` 仍由 `Sema.builtinStringClass()` 内置。
+当前已落地 18 个标准类，按包分目录：`std.concurrent.{Mutex,AtomicInt,Thread}`、
+`std.io.Console`、`std.json.Json`、`std.lang.{Double,Integer,StringBuilder}`、
+`std.math.{Math,MathExt}`、`std.text.Strings`、`std.time.{Clock,Time}`、
+`std.util.{ArrayUtil,Counter,IntList,Pair,StringList}`；`String` 仍由 `Sema.builtinStringClass()` 内置。
+`stdlib/zlib.json` 是类库清单（名称、版本、最低 ZBC 版本、原生白名单与依赖），
+`z.compiler.ZbcDocMain` 可导出 `API.md`，`z.engine.ZTestMain` 运行 `stdlib/tests/*.z` 里的 `test*` 函数，
+Web 演示台通过 `/api/library` 与 `/api/library/load` 挂载白名单类库。
 示例见 `examples/zbc/build.sh`（调用 `stdlib/build.sh`），双模式与符号表测试见
 `z.test.StdlibFeatureTest`、`z.test.ZbcLibraryTest`、`z.test.StdlibLibraryTest`。
+
+### 14B. 多线程与并发契约（已实现）
+
+| 能力 | 实现落点 | 约定 |
+|---|---|---|
+| 宿主安全点 | `z.runtime.ExecutionGate`、`ZEngine.gate()` | 读写锁：多读者并发、单写者独占；`install` 持写锁，`runMain`/`invoke`/Z 线程持读锁，`atSafepoint` 供宿主 STW 维护 |
+| 线程安全对象表 | `z.db.data.store.ObjectStore`、`z.runtime.ObjectHeap`、`z.runtime.StaticStore` | OID 原子分配；堆同步分配/回收并支持多解释器帧注册 GC 根；静态字段按类初始化互斥量 |
+| 监视器 | `z.lang.Synchronized`、`Bytecode.Op.MONITOR_ENTER/MONITOR_EXIT`、`z.runtime.Monitors` | `synchronized (objOrArray) { ... }` 可重入；ZObject/ZArray 各持 `ReentrantLock`；异常/return/break/continue 均释放锁 |
+| 原生并发白名单 | `NativeRegistry.standard()` 的 `concurrent.*` | `mutexLock/mutexUnlock/mutexTryLock/threadStart/threadJoin/threadAlive/threadActiveCount/sleep/yield`；启动器由 `ZEngine` 通过 `withThreads` 装配 |
+| Z 线程 | `z.engine.ZThreads`、`std.concurrent.Thread` | 每个线程独立 `Interpreter` 调用帧，共享 `ObjectTable`/`StaticStore`/`Monitors`；入口为无参顶层函数或 `ClassName.staticMethod`；子线程异常输出到宿主输出流 |
+| 标准并发类 | `stdlib/std/concurrent/*.z` | `Mutex`（可重入锁）、`AtomicInt`（基于 `synchronized (this)` 的原子计数）、`Thread`（启动/等待/休眠） |
+
+**跨线程共享不变量**：Z 对象直接共享同一 `ZObject` 实例与 OID；对共享字段的复合读改写必须由
+`synchronized` / `Mutex` / `AtomicInt` 保护；禁止在 Z 线程中调用 `ZEngine.load`/`reload`（写锁会等待读锁释放导致自锁）。
+`ZType.OBJECT` 的文本形式为 `Object`，可作为 `extern` 参数类型并安全往返 `.zbc`。
 
 ---
 

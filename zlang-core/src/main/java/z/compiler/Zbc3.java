@@ -26,7 +26,7 @@ public final class Zbc3 {
     private Zbc3() {}
 
     public static final String MAGIC = "ZBC3";
-    public static final int VERSION = 3;
+    public static final int VERSION = 4;
 
     private static final int TAG_NULL = 0;
     private static final int TAG_INT = 1;
@@ -53,6 +53,7 @@ public final class Zbc3 {
 
         writeUTF(out, cls.name);
         out.writeBoolean(cls.isInterface);
+        out.writeBoolean(cls.isFinal);
         out.writeInt(cls.interfaces.size());
         for (String iface : cls.interfaces) writeUTF(out, iface);
         out.writeBoolean(cls.superClass != null);
@@ -100,6 +101,7 @@ public final class Zbc3 {
 
         Bytecode.ClassCode cls = new Bytecode.ClassCode(readUTF(in));
         cls.isInterface = in.readBoolean();
+        if (version >= 4) cls.isFinal = in.readBoolean();
         int ifaceCount = in.readInt();
         for (int i = 0; i < ifaceCount; i++) cls.interfaces.add(readUTF(in));
         if (version >= 3 && in.readBoolean()) cls.superClass = readUTF(in);
@@ -195,7 +197,7 @@ public final class Zbc3 {
             constructor = new Ast.ConstructorDecl(params, null);
         }
         return new Ast.ClassDecl(simpleName(cls.name), cls.name, fields, methods, constructor,
-                cls.isInterface, cls.superClass, cls.interfaces, cls.typeParams);
+                cls.isInterface, cls.isFinal, cls.superClass, cls.interfaces, cls.typeParams);
     }
 
     private static String simpleName(String full) {

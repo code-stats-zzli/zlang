@@ -90,14 +90,38 @@ RUN SOURCE $$public static void main() { print(42); }$$;   -- 直接跑一段 Z 
 ### 特点 6：独立类库（按类编译 `.zbc`，调用方无需源码）
 
 - **命名空间**：`package` / `import` / 全限定名；`import std.util.Counter;` 后可直接 `new Counter(...)`、`Counter.of(9)`。
-- **语言地基**：`T[]` 数组与下标、`extern` 原生函数白名单、接口 `extends/implements`、`try/catch/finally/throw`、类级泛型 `<T>`（类型擦除）。
+- **语言地基**：`T[]` 数组与下标、`extern` 原生函数白名单、类继承 `extends` 与虚方法重写、`static` 字段与 `static {}`、`final` 类/方法/字段/参数、`synchronized` 对象/数组监视器、接口 `implements`、`try/catch/finally/throw`、类级泛型 `<T>`（类型擦除）。
 - **稳定编译产物**：ZBC3 二进制格式（magic + 常量池 + 类型化签名），按类产出 `.zbc`；`Sema` 直接从 `.zbc` 读取符号表，调用方**不需要库源码**。
 - **双模式一致**：源码直跑通过 `LibraryBridge` 调用同一份 `.zbc`，编译执行由 `Vm` 直接执行；库对象与源码对象共享同一 `ObjectTable` 与统一 OID。
 - **标准目录**：标准类库源码与构建工具统一放在 `stdlib/`（按 package 分子目录），不放 `examples/`；`String` 仍由内核内置。
 
 ```bash
-bash stdlib/build.sh            # stdlib/std/**/*.z -> build/stdlib/lib/**/*.zbc（6 个标准类）
+bash stdlib/build.sh            # stdlib/std/**/*.z -> build/stdlib/lib/**/*.zbc（18 个标准类）
+bash stdlib/test.sh             # Z 源码级标准库测试（ztest）
 bash examples/zbc/build.sh      # 构建标准库 -> app.zbc2 -> 运行，输出覆盖全部标准库
+```
+
+### 特点 7：多线程与并发
+
+- **宿主地基**：`ExecutionGate` 读写锁（多读者并发、单写者独占，写锁作 GC 安全点）；`ObjectStore` 线程安全 OID 与字符串驻留；`ObjectHeap` 同步分配/回收，支持多解释器帧共同注册 GC 根；`StaticStore` 按类初始化互斥量。
+- **语言级同步**：`synchronized (objOrArray) { ... }` 绑定可重入对象监视器，源码直跑与 ZBC3 字节码 VM 共用 `Monitors`；异常、`return`、`break`、`continue` 均安全释放监视器。
+- **标准并发库**：`std.concurrent`（`Mutex` / `AtomicInt` / `Thread`），配合 `concurrent.*` 原生白名单；`Thread("worker")` 启动独立 Z 调用帧执行无参顶层函数或 `ClassName.staticMethod`，共享统一对象表、静态字段与监视器。
+- **安全边界**：默认 `NativeRegistry.standard()` 不含文件系统；线程启动器仅由 `ZEngine` 装配，编译与类库加载可离线完成。
+
+```java
+import std.concurrent.AtomicInt;
+import std.concurrent.Thread;
+
+public class Shared { public static AtomicInt counter = new AtomicInt(0); }
+public static void worker() {
+    for (int i = 0; i < 200; i++) Shared.counter.incrementAndGet();
+}
+public static void main() {
+    Thread[] ts = new Thread[4];
+    for (int i = 0; i < 4; i++) { ts[i] = new Thread("worker"); ts[i].start(); }
+    for (int i = 0; i < 4; i++) ts[i].join();
+    print(Shared.counter.get()); // 800
+}
 ```
 
 ---
@@ -476,7 +500,7 @@ zlang/                          Spring Boot 父子多模块
 | `examples/v2/class_field.z` | 字段、构造器、多参数方法、方法链 | 默认源码运行示例 |
 | `examples/v2/gc_stress.z` | 大量分配与 GC | 默认源码运行示例 |
 | `examples/v2/directory-demo/*.z` | 多文件目录加载、跨文件引用、目录树运行态 | Web「运行态」目录加载示例 |
-| `stdlib/std/**` | 标准类库：`Math`/`ArrayUtil`/`Counter`/`IntList`/`Time`/`Console` | `bash stdlib/build.sh` 编译为 `.zbc` |
+| `stdlib/std/**` | 标准类库 18 类：`std.math`/`std.lang`/`std.util`/`std.text`/`std.time`/`std.io`/`std.json`/`std.concurrent` | `bash stdlib/build.sh` 编译为 `.zbc`，`bash stdlib/test.sh` 运行 Z 测试 |
 | `examples/zbc/app/Main.z` | `package`/`import`、静态调用、无源码挂载 `stdlib` 编译产物 | 独立类库示例（`examples/zbc/build.sh`） |
 | `demos/string-demo/main.z` | String 驻留、拼接、内置方法、`count(String)` 编程控制 | 标准库 String 演示 |
 | `examples/sql/*.sql` | 实时改类改对象 / RUN 执行 | 默认数据面板示例 |
@@ -498,6 +522,6 @@ zlang/                          Spring Boot 父子多模块
 - 从 omni-dev 回迁 `RUN CLASS/RUN SOURCE`、`$$` 块、关键字标识符、`CREATE OR REPLACE` 与 `ADD METHOD` 修复。
 - **zdb 与数据面板已合并**：SQL 执行能力整体迁入 `z.db.data.*`，`ZdbDataEngine` 一个实例同时承载对象数据面板（可持久化/CALL/RUN）与关系表（B+Tree/UndoLog）；旧 `z.sql/z.console/z.store` 包已移除，`z.sql.Main` 保留为薄适配入口。
 - **Spring Boot 父子多模块**：根聚合 + `zlang-core` + `zlang-web`；Web 模块提供 HTML/JS 演示台与 REST API，前端真执行 Z 源码与 SQL。
-- 仍需后续：源码引擎与数据面板共享同一 oid 存储底座（当前 `ZHost` 通过「SQL 类渲染成源码前缀」互通，源码对象与 `.zbc` 库对象已共享 `ObjectTable`，但 SQL 类与源码类仍未合并为同一 Catalog）；SQL 的事务与 zdb UndoLog 尚未合并为一套；静态字段、类库版本与依赖清单尚未实现。
-- **已实现边界**：`package/import`、全限定名、`T[]` 数组、`extern` 白名单、接口、异常、泛型（类型擦除）、按类 ZBC3 编译与无源码符号表加载；标准类库源码与构建工具在 `stdlib/`（6 个类：`Math`/`ArrayUtil`/`Counter`/`IntList`/`Time`/`Console`），`String` 仍由内核内置；尚未实现继承（仅接口实现）、闭包、静态字段、反射与依赖版本管理；SQL 不支持 `JOIN`、子查询、`ORDER BY`、`LIMIT`、聚合。
+- 仍需后续：源码引擎与数据面板共享同一 oid 存储底座（当前 `ZHost` 通过「SQL 类渲染成源码前缀」互通，源码对象与 `.zbc` 库对象已共享 `ObjectTable`，但 SQL 类与源码类仍未合并为同一 Catalog）；SQL 的事务与 zdb UndoLog 尚未合并为一套；闭包、反射与版本化依赖仓库尚未实现。
+- **已实现边界**：`package/import`、全限定名、`T[]` 数组、`extern` 白名单、类继承 `extends`、`static` 字段与 `static {}`、`final`、`synchronized`、`std.concurrent` 多线程、接口、标准异常层级、泛型（类型擦除）、按类 ZBC3 编译与无源码符号表加载、`zlib.json` manifest/依赖解析/API 文档导出/Z 源码测试 runner/Web 白名单类库挂载；标准类库源码与构建工具在 `stdlib/`（18 个类，含 `std.concurrent` 的 `Mutex`/`AtomicInt`/`Thread`），`String` 仍由内核内置；SQL 不支持 `JOIN`、子查询、`ORDER BY`、`LIMIT`、聚合。
 - `z.db` 是独立纯内存关系表引擎，尚未替换 Z2 的 `ObjectStore`；两套 SQL AST 也未合并。

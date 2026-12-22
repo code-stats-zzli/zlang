@@ -102,6 +102,7 @@ public final class Bytecode {
         public MethodCode constructor;
         public MethodCode staticInitializer;
         public boolean isInterface;
+        public boolean isFinal;
         public String superClass;
         public final List<String> interfaces = new ArrayList<>();
         public final List<String> typeParams = new ArrayList<>();

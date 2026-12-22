@@ -4,8 +4,10 @@ import z.lang.ast.Ast;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public final class Parser {
+    private static final AtomicInteger SWITCH_SEQ = new AtomicInteger();
     private final List<Token> tokens;
     private int pos = 0;
 
@@ -44,7 +46,9 @@ public final class Parser {
                 externs.add(parseExtern());
                 continue;
             }
-            if (is(TokenType.INTERFACE) || is(TokenType.CLASS)) {
+            if (is(TokenType.ENUM)) {
+                classes.add(parseEnum(modifiers, packageName));
+            } else if (is(TokenType.INTERFACE) || is(TokenType.CLASS)) {
                 Ast.ClassDecl cls = parseClass(modifiers, packageName);
                 classes.add(cls);
             } else if (is(TokenType.FN)) {
@@ -88,6 +92,176 @@ public final class Parser {
         String namespace = dot < 0 ? "" : name.substring(0, dot);
         String simple = dot < 0 ? name : name.substring(dot + 1);
         return new Ast.ExternDecl(namespace, simple, returnType, params, kw);
+    }
+
+    /**
+     * enum 语法降级为等价的 final 类：每个常量是一个 public static final 字段，
+     * 在 &lt;clinit&gt; 中按声明顺序构造，附带 name()/ordinal()/values()/valueOf()。
+     * 降级后解释器与编译器共享同一套语义，双模式天然一致。
+     */
+    private Ast.ClassDecl parseEnum(int modifiers, String packageName) {
+        Token kw = expect(TokenType.ENUM);
+        Token name = expect(TokenType.IDENT);
+        String qualified = packageName.isEmpty() ? name.text : packageName + "." + name.text;
+        expect(TokenType.LBRACE);
+        List<String> constants = new ArrayList<>();
+        while (is(TokenType.IDENT)) {
+            constants.add(advance().text);
+            if (!match(TokenType.COMMA)) break;
+        }
+        if (constants.isEmpty()) throw error(peek(), "枚举至少需要 1 个常量");
+        StringBuilder extra = new StringBuilder();
+        if (match(TokenType.SEMI)) {
+            int start = pos;
+            while (!is(TokenType.RBRACE) && !is(TokenType.EOF)) advance();
+            extra.append(tokensToText(start, pos));
+        }
+        expect(TokenType.RBRACE);
+
+        StringBuilder src = new StringBuilder();
+        src.append("public final class ").append(name.text).append(" {\n");
+        src.append("  private final String name;\n");
+        src.append("  private final int ordinal;\n");
+        src.append("  private ").append(name.text).append("(String name, int ordinal) {\n");
+        src.append("    this.name = name;\n");
+        src.append("    this.ordinal = ordinal;\n");
+        src.append("  }\n");
+        src.append("  public String name() { return this.name; }\n");
+        src.append("  public int ordinal() { return this.ordinal; }\n");
+        src.append("  public String toString() { return this.name; }\n");
+        src.append("  public static ").append(name.text).append("[] values() { return new ")
+                .append(name.text).append("[] { ");
+        for (int i = 0; i < constants.size(); i++) {
+            if (i > 0) src.append(", ");
+            src.append(name.text).append('.').append(constants.get(i));
+        }
+        src.append(" }; }\n");
+        src.append("  public static ").append(name.text).append(" valueOf(String value) {\n");
+        for (String c : constants) {
+            src.append("    if (").append(name.text).append('.').append(c)
+                    .append(".name().equals(value)) { return ").append(name.text).append('.').append(c).append("; }\n");
+        }
+        src.append("    throw new IllegalArgumentException(\"No enum constant: \" + value);\n");
+        src.append("  }\n");
+        for (String c : constants) {
+            src.append("  public static final ").append(name.text).append(' ').append(c).append(";\n");
+        }
+        src.append("  static {\n");
+        for (int i = 0; i < constants.size(); i++) {
+            src.append("    ").append(name.text).append('.').append(constants.get(i))
+                    .append(" = new ").append(name.text).append("(\"").append(constants.get(i))
+                    .append("\", ").append(i).append(");\n");
+        }
+        src.append("  }\n");
+        src.append(extra).append("\n}\n");
+        Ast.Program unit = Parser.parse(src.toString());
+        if (unit.classes.size() != 1) throw error(kw, "枚举降级失败");
+        Ast.ClassDecl generated = unit.classes.get(0);
+        return new Ast.ClassDecl(generated.name, qualified, generated.fields, generated.methods,
+                generated.constructor, false, true, null, generated.interfaces, generated.typeParams);
+    }
+
+    /** 将 token 区间还原为等价源码文本（用于语法降级）。 */
+    private String tokensToText(int from, int to) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = from; i < to && i < tokens.size(); i++) {
+            if (i > from) sb.append(' ');
+            sb.append(tokens.get(i).text);
+        }
+        return sb.toString();
+    }
+
+    /** switch 降级为 if/else 链；支持 int/char/boolean/String 常量与枚举常量标签。 */
+    private Ast.Stmt parseSwitch(Token kw) {
+        expect(TokenType.LPAREN);
+        int subjectStart = pos;
+        parseExpression();
+        String subject = tokensToText(subjectStart, pos - 1);
+        expect(TokenType.RPAREN);
+        expect(TokenType.LBRACE);
+        List<String> cases = new ArrayList<>();
+        List<String> bodies = new ArrayList<>();
+        String defaultBody = null;
+        while (!is(TokenType.RBRACE)) {
+            if (is(TokenType.CASE)) {
+                advance();
+                int labelStart = pos;
+                parseExpression();
+                String label = tokensToText(labelStart, pos - 1).trim();
+                expect(TokenType.COLON);
+                StringBuilder body = new StringBuilder();
+                while (!is(TokenType.CASE) && !is(TokenType.DEFAULT)
+                        && !is(TokenType.RBRACE) && !is(TokenType.EOF)) {
+                    int stStart = pos;
+                    parseStatement();
+                    String st = tokensToText(stStart, pos).trim();
+                    if (!"break ;".equals(st) && !st.isEmpty()) body.append(st).append(' ');
+                }
+                cases.add(label);
+                bodies.add(body.toString());
+            } else if (is(TokenType.DEFAULT)) {
+                advance();
+                expect(TokenType.COLON);
+                if (defaultBody != null) throw error(previous(), "default 分支重复");
+                StringBuilder body = new StringBuilder();
+                while (!is(TokenType.CASE) && !is(TokenType.RBRACE) && !is(TokenType.EOF)) {
+                    int stStart = pos;
+                    parseStatement();
+                    body.append(tokensToText(stStart, pos).trim()).append(' ');
+                }
+                defaultBody = body.toString();
+            } else {
+                throw error(peek(), "switch 中只支持 case / default");
+            }
+        }
+        expect(TokenType.RBRACE);
+        // 合并 fall-through 的空 case 标签
+        List<String> mergedCond = new ArrayList<>();
+        List<String> mergedBody = new ArrayList<>();
+        for (int i = 0; i < cases.size(); i++) {
+            if (bodies.get(i).trim().isEmpty()) {
+                int j = i + 1;
+                while (j < cases.size() && bodies.get(j).trim().isEmpty()) j++;
+                StringBuilder cond = new StringBuilder();
+                for (int k = i; k <= Math.min(j, cases.size() - 1); k++) {
+                    if (cond.length() > 0) cond.append(" || ");
+                    cond.append(switchCondition(subject, cases.get(k)));
+                }
+                if (j < cases.size()) {
+                    mergedCond.add(cond.toString());
+                    mergedBody.add(bodies.get(j));
+                } else {
+                    mergedCond.add(cond.toString());
+                    mergedBody.add("");
+                }
+                i = j;
+            } else {
+                mergedCond.add(switchCondition(subject, cases.get(i)));
+                mergedBody.add(bodies.get(i));
+            }
+        }
+        StringBuilder src = new StringBuilder("{ ");
+        for (int i = 0; i < mergedCond.size(); i++) {
+            src.append(i == 0 ? "if (" : "else if (").append(mergedCond.get(i)).append(") { ")
+                    .append(mergedBody.get(i)).append("} ");
+        }
+        if (defaultBody != null) {
+            src.append(mergedCond.isEmpty() ? "" : "else ").append("{ ").append(defaultBody).append("} ");
+        }
+        src.append('}');
+        return new Parser(new Lexer(src.toString()).scan()).parseBlock();
+    }
+
+    private static String switchCondition(String subject, String label) {
+        String s = "(" + subject + ")";
+        if (label.startsWith("\"")) return s + ".equals(" + label + ")";
+        if (label.startsWith("'")) return s + " == " + label;
+        int dot = label.lastIndexOf('.');
+        String name = dot < 0 ? label : label.substring(dot + 1);
+        if (Character.isJavaIdentifierStart(name.charAt(0))) {
+            return s + ".name().equals(\"" + name + "\")";
+        }
+        return s + " == " + label;
     }
 
     private Ast.ClassDecl parseClass(int modifiers, String packageName) {
@@ -333,6 +507,7 @@ public final class Parser {
         Token t = peek();
         if (is(TokenType.VAR)) return parseV1VarDecl();
         if (is(TokenType.LBRACE)) return parseBlock();
+        if (match(TokenType.SWITCH)) return parseSwitch(t);
         if (match(TokenType.SYNCHRONIZED)) {
             expect(TokenType.LPAREN);
             Ast.Expr lock = parseExpression();

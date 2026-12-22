@@ -134,6 +134,7 @@ public final class Compiler {
     private void compileClass(Ast.ClassDecl cls) {
         Bytecode.ClassCode cc = new Bytecode.ClassCode(cls.qualifiedName());
         cc.isInterface = cls.isInterface;
+        cc.isFinal = cls.isFinal;
         cc.superClass = cls.superClass == null ? null : resolveClass(cls.superClass);
         for (String iface : cls.interfaces) {
             String full = resolveClass(iface);

@@ -55,6 +55,7 @@ public final class Lexer {
         SINGLE_OPS.put('.', TokenType.DOT);
         SINGLE_OPS.put('?', TokenType.QUESTION);
         SINGLE_OPS.put(':', TokenType.COLON);
+        SINGLE_OPS.put('@', TokenType.AT);
 
         KEYWORDS.put("var", TokenType.VAR);
         KEYWORDS.put("fn", TokenType.FN);
@@ -67,6 +68,10 @@ public final class Lexer {
         KEYWORDS.put("import", TokenType.IMPORT);
         KEYWORDS.put("class", TokenType.CLASS);
         KEYWORDS.put("interface", TokenType.INTERFACE);
+        KEYWORDS.put("enum", TokenType.ENUM);
+        KEYWORDS.put("switch", TokenType.SWITCH);
+        KEYWORDS.put("case", TokenType.CASE);
+        KEYWORDS.put("default", TokenType.DEFAULT);
         KEYWORDS.put("extends", TokenType.EXTENDS);
         KEYWORDS.put("implements", TokenType.IMPLEMENTS);
         KEYWORDS.put("extern", TokenType.EXTERN);
