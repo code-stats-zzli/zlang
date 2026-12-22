@@ -238,6 +238,7 @@ public final class NativeRegistry {
                 Arrays.asList(ZType.STRING, ZType.STRING, ZType.STRING, ZType.STRING), ZType.STRING,
                 (a, c) -> newString(c, orEmpty(c.annotations.valueOf(
                         stringArg(a, 0) + "." + stringArg(a, 1), stringArg(a, 2), stringArg(a, 3)))));
+        registerFileSystem(r);
         return r;
     }
 
@@ -284,91 +285,98 @@ public final class NativeRegistry {
         });
     }
 
-    /** 受根目录约束的文件与流原生白名单；只在显式授权文件系统时注册。 */
+    /** 受根目录约束的文件与流原生签名；运行期未授权文件系统时抛 SecurityException。 */
     private static void registerFileSystem(NativeRegistry r) {
-        FsService fs = r.fs;
         ZType bytes = ZType.array(ZType.BYTE);
         ZType strings = ZType.array(ZType.STRING);
         r.register("io", "fileRead", ZType.STRING, ZType.STRING,
-                (a, c) -> newString(c, fs.readAllText(stringArg(a, 0))));
+                (a, c) -> newString(c, requireFs(r).readAllText(stringArg(a, 0))));
         r.register("io", "fileWrite", Arrays.asList(ZType.STRING, ZType.STRING), ZType.VOID, (a, c) -> {
-            fs.writeAllText(stringArg(a, 0), stringArg(a, 1));
+            requireFs(r).writeAllText(stringArg(a, 0), stringArg(a, 1));
             return null;
         });
         r.register("io", "fileExists", ZType.STRING, ZType.BOOLEAN,
-                (a, c) -> fs.exists(stringArg(a, 0)));
+                (a, c) -> requireFs(r).exists(stringArg(a, 0)));
         r.register("io", "fileDelete", ZType.STRING, ZType.BOOLEAN,
-                (a, c) -> fs.delete(stringArg(a, 0)));
+                (a, c) -> requireFs(r).delete(stringArg(a, 0)));
         r.register("io", "fileAppend", Arrays.asList(ZType.STRING, ZType.STRING), ZType.VOID, (a, c) -> {
-            fs.appendText(stringArg(a, 0), stringArg(a, 1));
+            requireFs(r).appendText(stringArg(a, 0), stringArg(a, 1));
             return null;
         });
         r.register("io", "fileReadBytes", ZType.STRING, bytes,
-                (a, c) -> FsService.toZBytes(fs.readAllBytes(stringArg(a, 0))));
+                (a, c) -> FsService.toZBytes(requireFs(r).readAllBytes(stringArg(a, 0))));
         r.register("io", "fileWriteBytes", Arrays.asList(ZType.STRING, bytes), ZType.VOID, (a, c) -> {
-            fs.writeAllBytes(stringArg(a, 0), FsService.toJavaBytes((ZArray) a.get(1)));
+            requireFs(r).writeAllBytes(stringArg(a, 0), FsService.toJavaBytes((ZArray) a.get(1)));
             return null;
         });
         r.register("io", "fileIsFile", ZType.STRING, ZType.BOOLEAN,
-                (a, c) -> fs.isFile(stringArg(a, 0)));
+                (a, c) -> requireFs(r).isFile(stringArg(a, 0)));
         r.register("io", "fileIsDirectory", ZType.STRING, ZType.BOOLEAN,
-                (a, c) -> fs.isDirectory(stringArg(a, 0)));
+                (a, c) -> requireFs(r).isDirectory(stringArg(a, 0)));
         r.register("io", "fileSize", ZType.STRING, ZType.LONG,
-                (a, c) -> fs.size(stringArg(a, 0)));
+                (a, c) -> requireFs(r).size(stringArg(a, 0)));
         r.register("io", "fileLastModified", ZType.STRING, ZType.LONG,
-                (a, c) -> fs.lastModified(stringArg(a, 0)));
+                (a, c) -> requireFs(r).lastModified(stringArg(a, 0)));
         r.register("io", "fileList", ZType.STRING, strings,
-                (a, c) -> newStringArray(c, fs.list(stringArg(a, 0))));
+                (a, c) -> newStringArray(c, requireFs(r).list(stringArg(a, 0))));
         r.register("io", "fileWalk", ZType.STRING, strings,
-                (a, c) -> newStringArray(c, fs.walk(stringArg(a, 0))));
+                (a, c) -> newStringArray(c, requireFs(r).walk(stringArg(a, 0))));
         r.register("io", "fileMkdirs", ZType.STRING, ZType.VOID, (a, c) -> {
-            fs.createDirectories(stringArg(a, 0));
+            requireFs(r).createDirectories(stringArg(a, 0));
             return null;
         });
         r.register("io", "fileCopy", Arrays.asList(ZType.STRING, ZType.STRING), ZType.VOID, (a, c) -> {
-            fs.copy(stringArg(a, 0), stringArg(a, 1));
+            requireFs(r).copy(stringArg(a, 0), stringArg(a, 1));
             return null;
         });
         r.register("io", "fileMove", Arrays.asList(ZType.STRING, ZType.STRING), ZType.VOID, (a, c) -> {
-            fs.move(stringArg(a, 0), stringArg(a, 1));
+            requireFs(r).move(stringArg(a, 0), stringArg(a, 1));
             return null;
         });
         r.register("io", "openRead", Arrays.asList(ZType.STRING, ZType.BOOLEAN), ZType.LONG,
-                (a, c) -> fs.openRead(stringArg(a, 0), Boolean.TRUE.equals(a.get(1))));
+                (a, c) -> requireFs(r).openRead(stringArg(a, 0), Boolean.TRUE.equals(a.get(1))));
         r.register("io", "openWrite", Arrays.asList(ZType.STRING, ZType.BOOLEAN, ZType.BOOLEAN), ZType.LONG,
-                (a, c) -> fs.openWrite(stringArg(a, 0), Boolean.TRUE.equals(a.get(1)), Boolean.TRUE.equals(a.get(2))));
+                (a, c) -> requireFs(r).openWrite(stringArg(a, 0),
+                        Boolean.TRUE.equals(a.get(1)), Boolean.TRUE.equals(a.get(2))));
         r.register("io", "readByte", ZType.LONG, ZType.INT,
-                (a, c) -> fs.readByte(longArg(a, 0)));
+                (a, c) -> requireFs(r).readByte(longArg(a, 0)));
         r.register("io", "readBytes", Arrays.asList(ZType.LONG, ZType.INT), bytes,
-                (a, c) -> FsService.toZBytes(fs.readBytes(longArg(a, 0), intArg(a, 1))));
+                (a, c) -> FsService.toZBytes(requireFs(r).readBytes(longArg(a, 0), intArg(a, 1))));
         r.register("io", "readChar", ZType.LONG, ZType.INT,
-                (a, c) -> fs.readChar(longArg(a, 0)));
+                (a, c) -> requireFs(r).readChar(longArg(a, 0)));
         r.register("io", "readText", Arrays.asList(ZType.LONG, ZType.INT), ZType.STRING,
-                (a, c) -> newString(c, fs.readText(longArg(a, 0), intArg(a, 1))));
+                (a, c) -> newString(c, requireFs(r).readText(longArg(a, 0), intArg(a, 1))));
         r.register("io", "writeByte", Arrays.asList(ZType.LONG, ZType.INT), ZType.VOID, (a, c) -> {
-            fs.writeByte(longArg(a, 0), intArg(a, 1));
+            requireFs(r).writeByte(longArg(a, 0), intArg(a, 1));
             return null;
         });
         r.register("io", "writeBytes", Arrays.asList(ZType.LONG, bytes), ZType.VOID, (a, c) -> {
-            fs.writeBytes(longArg(a, 0), FsService.toJavaBytes((ZArray) a.get(1)));
+            requireFs(r).writeBytes(longArg(a, 0), FsService.toJavaBytes((ZArray) a.get(1)));
             return null;
         });
         r.register("io", "writeChar", Arrays.asList(ZType.LONG, ZType.INT), ZType.VOID, (a, c) -> {
-            fs.writeChar(longArg(a, 0), intArg(a, 1));
+            requireFs(r).writeChar(longArg(a, 0), intArg(a, 1));
             return null;
         });
         r.register("io", "writeText", Arrays.asList(ZType.LONG, ZType.STRING), ZType.VOID, (a, c) -> {
-            fs.writeText(longArg(a, 0), stringArg(a, 1));
+            requireFs(r).writeText(longArg(a, 0), stringArg(a, 1));
             return null;
         });
         r.register("io", "flush", ZType.LONG, ZType.VOID, (a, c) -> {
-            fs.flush(longArg(a, 0));
+            requireFs(r).flush(longArg(a, 0));
             return null;
         });
         r.register("io", "close", ZType.LONG, ZType.VOID, (a, c) -> {
-            fs.close(longArg(a, 0));
+            requireFs(r).close(longArg(a, 0));
             return null;
         });
+    }
+
+    private static FsService requireFs(NativeRegistry r) {
+        if (r.fs == null) {
+            throw new SecurityException("当前宿主未授权文件系统；请通过 --fs-root 或 ZEngine.withFileSystem 授权");
+        }
+        return r.fs;
     }
 
     public FsService fileSystem() { return fs; }
