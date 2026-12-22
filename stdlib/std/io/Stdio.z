@@ -1,0 +1,23 @@
+package std.io;
+
+extern void io.err(String text);
+extern String io.readln();
+extern String[] io.args();
+
+/** 标准输入、标准错误与命令行参数入口。 */
+public class Stdio {
+    /** 向宿主标准错误流输出一行。 */
+    public static void err(String text) {
+        io.err(text);
+    }
+
+    /** 从标准输入读取一行；EOF 返回空串。 */
+    public static String readLine() {
+        return io.readln();
+    }
+
+    /** 获取宿主传入的命令行参数（CLI 的 --args 之后）。 */
+    public static String[] args() {
+        return io.args();
+    }
+}

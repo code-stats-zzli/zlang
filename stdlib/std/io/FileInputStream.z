@@ -1,0 +1,31 @@
+package std.io;
+
+extern long io.openRead(String path, boolean binary);
+extern int io.readByte(long handle);
+extern byte[] io.readBytes(long handle, int max);
+extern void io.close(long handle);
+
+/** 文件字节输入流：基于受根目录约束的原生流句柄。 */
+public class FileInputStream extends InputStream {
+    private long handle;
+
+    public FileInputStream(String path) {
+        this.handle = io.openRead(path, true);
+    }
+
+    public int read() {
+        return io.readByte(this.handle);
+    }
+
+    /** 一次读取最多 max 个字节，返回实际读到的内容。 */
+    public byte[] readSome(int max) {
+        return io.readBytes(this.handle, max);
+    }
+
+    public void close() {
+        if (this.handle != 0L) {
+            io.close(this.handle);
+            this.handle = 0L;
+        }
+    }
+}

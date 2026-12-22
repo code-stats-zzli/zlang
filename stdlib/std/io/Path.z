@@ -1,0 +1,28 @@
+package std.io;
+
+/** 纯路径值对象：不做磁盘访问，只负责路径拼接与文件名提取。 */
+public class Path {
+    private String value;
+
+    public Path(String value) {
+        this.value = value;
+    }
+
+    public static Path of(String value) {
+        return new Path(value);
+    }
+
+    public String toString() {
+        return this.value;
+    }
+
+    public Path resolve(String child) {
+        if (this.value.length() == 0) return new Path(child);
+        if (this.value.endsWith("/") || this.value.endsWith("\\")) return new Path(this.value + child);
+        return new Path(this.value + "/" + child);
+    }
+
+    public String getFileName() {
+        return new File(this.value).getName();
+    }
+}

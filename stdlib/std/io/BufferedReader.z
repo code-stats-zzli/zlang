@@ -1,0 +1,62 @@
+package std.io;
+
+import std.lang.StringBuilder;
+
+/** 带缓冲的字符输入流；of(path) 直接包装 FileReader。 */
+public class BufferedReader extends Reader {
+    private Reader in;
+    private String buf;
+    private int pos;
+
+    public BufferedReader(Reader in) {
+        this.in = in;
+        this.buf = "";
+        this.pos = 0;
+    }
+
+    public static BufferedReader of(String path) {
+        return new BufferedReader(new FileReader(path));
+    }
+
+    private boolean refill() {
+        if (this.pos < this.buf.length()) return true;
+        this.buf = this.in.readSome(4096);
+        this.pos = 0;
+        return this.buf.length() > 0;
+    }
+
+    public int read() {
+        if (!refill()) return -1;
+        char ch = this.buf.charAt(this.pos);
+        this.pos = this.pos + 1;
+        return (int) ch;
+    }
+
+    /** 读取一行文本（不含 \n / \r\n）；已到 EOF 返回 null。 */
+    public String readLine() {
+        StringBuilder sb = new StringBuilder();
+        boolean any = false;
+        while (true) {
+            int c = read();
+            if (c < 0) {
+                if (!any) return null;
+                return sb.toString();
+            }
+            any = true;
+            if (c == 10) return sb.toString();
+            if (c == 13) {
+                int next = read();
+                if (next != 10 && next >= 0) {
+                    // 无法回退单字符；裸 \r 的情况按当前行结束处理
+                    return sb.toString();
+                }
+                return sb.toString();
+            }
+            sb.append((char) c);
+        }
+    }
+
+    public void close() {
+        this.in.close();
+    }
+}

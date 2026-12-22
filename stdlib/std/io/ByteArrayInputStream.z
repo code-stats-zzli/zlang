@@ -1,0 +1,27 @@
+package std.io;
+
+/** 内存字节数组输入流。 */
+public class ByteArrayInputStream extends InputStream {
+    private byte[] data;
+    private int pos;
+
+    public ByteArrayInputStream(byte[] data) {
+        this.data = data;
+        this.pos = 0;
+    }
+
+    public int read() {
+        if (this.pos >= this.data.length) return -1;
+        int value = this.data[this.pos];
+        this.pos = this.pos + 1;
+        return value & 255;
+    }
+
+    public int available() {
+        return this.data.length - this.pos;
+    }
+
+    public void reset() {
+        this.pos = 0;
+    }
+}

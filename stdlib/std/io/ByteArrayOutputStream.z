@@ -1,0 +1,45 @@
+package std.io;
+
+/** 内存字节数组输出流，容量按需倍增。 */
+public class ByteArrayOutputStream extends OutputStream {
+    private byte[] buf;
+    private int count;
+
+    public ByteArrayOutputStream() {
+        this.buf = new byte[32];
+        this.count = 0;
+    }
+
+    private void ensure(int need) {
+        if (this.count + need <= this.buf.length) return;
+        int cap = this.buf.length * 2;
+        while (cap < this.count + need) cap = cap * 2;
+        byte[] next = new byte[cap];
+        for (int i = 0; i < this.count; i++) next[i] = this.buf[i];
+        this.buf = next;
+    }
+
+    public void write(int b) {
+        ensure(1);
+        this.buf[this.count] = (byte) b;
+        this.count = this.count + 1;
+    }
+
+    public int size() {
+        return this.count;
+    }
+
+    public byte[] toByteArray() {
+        byte[] out = new byte[this.count];
+        for (int i = 0; i < this.count; i++) out[i] = this.buf[i];
+        return out;
+    }
+
+    public void writeTo(OutputStream out) {
+        out.write(this.toByteArray());
+    }
+
+    public void reset() {
+        this.count = 0;
+    }
+}

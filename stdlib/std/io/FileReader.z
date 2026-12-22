@@ -1,0 +1,25 @@
+package std.io;
+
+extern long io.openRead(String path, boolean binary);
+extern int io.readChar(long handle);
+extern void io.close(long handle);
+
+/** 文件字符输入流（UTF-8）。 */
+public class FileReader extends Reader {
+    private long handle;
+
+    public FileReader(String path) {
+        this.handle = io.openRead(path, false);
+    }
+
+    public int read() {
+        return io.readChar(this.handle);
+    }
+
+    public void close() {
+        if (this.handle != 0L) {
+            io.close(this.handle);
+            this.handle = 0L;
+        }
+    }
+}

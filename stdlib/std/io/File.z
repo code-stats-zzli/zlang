@@ -1,0 +1,91 @@
+package std.io;
+
+extern boolean io.fileExists(String path);
+extern boolean io.fileIsFile(String path);
+extern boolean io.fileIsDirectory(String path);
+extern long io.fileSize(String path);
+extern long io.fileLastModified(String path);
+extern boolean io.fileDelete(String path);
+extern String[] io.fileList(String path);
+extern void io.fileMkdirs(String path);
+extern void io.fileCopy(String from, String to);
+extern void io.fileMove(String from, String to);
+
+/** 文件或目录句柄，封装路径与常用属性/管理操作。 */
+public class File {
+    private String path;
+
+    public File(String path) {
+        this.path = path;
+    }
+
+    public static File of(String path) {
+        return new File(path);
+    }
+
+    public String getPath() {
+        return this.path;
+    }
+
+    public String getName() {
+        int slash = this.path.lastIndexOf("/");
+        int back = this.path.lastIndexOf("\\");
+        int cut = slash;
+        if (back > cut) cut = back;
+        if (cut < 0) return this.path;
+        return this.path.substring(cut + 1);
+    }
+
+    public String getParent() {
+        int slash = this.path.lastIndexOf("/");
+        int back = this.path.lastIndexOf("\\");
+        int cut = slash;
+        if (back > cut) cut = back;
+        if (cut < 0) return "";
+        return this.path.substring(0, cut);
+    }
+
+    public boolean exists() {
+        return io.fileExists(this.path);
+    }
+
+    public boolean isFile() {
+        return io.fileIsFile(this.path);
+    }
+
+    public boolean isDirectory() {
+        return io.fileIsDirectory(this.path);
+    }
+
+    public long length() {
+        return io.fileSize(this.path);
+    }
+
+    public long lastModified() {
+        return io.fileLastModified(this.path);
+    }
+
+    public boolean delete() {
+        return io.fileDelete(this.path);
+    }
+
+    public void mkdirs() {
+        io.fileMkdirs(this.path);
+    }
+
+    public String[] list() {
+        return io.fileList(this.path);
+    }
+
+    public void copyTo(String target) {
+        io.fileCopy(this.path, target);
+    }
+
+    public void moveTo(String target) {
+        io.fileMove(this.path, target);
+    }
+
+    public String toString() {
+        return this.path;
+    }
+}

@@ -1,0 +1,60 @@
+package std.io;
+
+extern int str.length(String s);
+extern char str.charAt(String s, int index);
+extern String str.valueOf(int v);
+extern String str.valueOfLong(long v);
+extern String str.valueOfBoolean(boolean v);
+extern String str.fromDouble(double v);
+
+/** 面向文本调试输出的打印流（单字节编码，非 ASCII 文本请使用 Writer/FileWriter）。 */
+public class PrintStream extends OutputStream {
+    private OutputStream out;
+
+    public PrintStream(OutputStream out) {
+        this.out = out;
+    }
+
+    public void write(int b) {
+        this.out.write(b);
+    }
+
+    public void write(byte[] data) {
+        this.out.write(data);
+    }
+
+    public void print(String text) {
+        byte[] data = new byte[str.length(text)];
+        for (int i = 0; i < data.length; i++) data[i] = (byte) str.charAt(text, i);
+        this.out.write(data);
+    }
+
+    public void println(String text) {
+        print(text);
+        print("\n");
+    }
+
+    public void println(int v) {
+        println(str.valueOf(v));
+    }
+
+    public void println(long v) {
+        println(str.valueOfLong(v));
+    }
+
+    public void println(double v) {
+        println(str.fromDouble(v));
+    }
+
+    public void println(boolean v) {
+        println(str.valueOfBoolean(v));
+    }
+
+    public void flush() {
+        this.out.flush();
+    }
+
+    public void close() {
+        this.out.close();
+    }
+}

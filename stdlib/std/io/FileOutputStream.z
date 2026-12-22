@@ -1,0 +1,42 @@
+package std.io;
+
+extern long io.openWrite(String path, boolean append, boolean binary);
+extern void io.writeByte(long handle, int value);
+extern void io.writeBytes(long handle, byte[] data);
+extern void io.flush(long handle);
+extern void io.close(long handle);
+
+/** 文件字节输出流；append(path) 以追加模式打开。 */
+public class FileOutputStream extends OutputStream {
+    private long handle;
+
+    public FileOutputStream(String path) {
+        this.handle = io.openWrite(path, false, true);
+    }
+
+    public static FileOutputStream append(String path) {
+        FileOutputStream out = new FileOutputStream(path);
+        io.close(out.handle);
+        out.handle = io.openWrite(path, true, true);
+        return out;
+    }
+
+    public void write(int b) {
+        io.writeByte(this.handle, b);
+    }
+
+    public void write(byte[] data) {
+        io.writeBytes(this.handle, data);
+    }
+
+    public void flush() {
+        io.flush(this.handle);
+    }
+
+    public void close() {
+        if (this.handle != 0L) {
+            io.close(this.handle);
+            this.handle = 0L;
+        }
+    }
+}

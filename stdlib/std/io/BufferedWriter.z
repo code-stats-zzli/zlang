@@ -1,0 +1,35 @@
+package std.io;
+
+import std.lang.StringBuilder;
+
+/** 带缓冲的字符输出流；flush() 一次性写出缓冲内容。 */
+public class BufferedWriter extends Writer {
+    private Writer out;
+    private StringBuilder buf;
+
+    public BufferedWriter(Writer out) {
+        this.out = out;
+        this.buf = new StringBuilder();
+    }
+
+    public static BufferedWriter of(String path) {
+        return new BufferedWriter(new FileWriter(path));
+    }
+
+    public void write(String text) {
+        this.buf.append(text);
+    }
+
+    public void flush() {
+        if (this.buf.length() > 0) {
+            this.out.write(this.buf.toString());
+            this.buf.clear();
+        }
+        this.out.flush();
+    }
+
+    public void close() {
+        flush();
+        this.out.close();
+    }
+}

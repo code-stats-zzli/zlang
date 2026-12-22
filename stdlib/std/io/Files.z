@@ -1,0 +1,112 @@
+package std.io;
+
+extern String io.fileRead(String path);
+extern void io.fileWrite(String path, String text);
+extern void io.fileAppend(String path, String text);
+extern byte[] io.fileReadBytes(String path);
+extern void io.fileWriteBytes(String path, byte[] data);
+extern boolean io.fileExists(String path);
+extern boolean io.fileIsFile(String path);
+extern boolean io.fileIsDirectory(String path);
+extern long io.fileSize(String path);
+extern long io.fileLastModified(String path);
+extern String[] io.fileList(String path);
+extern String[] io.fileWalk(String path);
+extern void io.fileMkdirs(String path);
+extern boolean io.fileDelete(String path);
+extern void io.fileCopy(String from, String to);
+extern void io.fileMove(String from, String to);
+extern long io.openRead(String path, boolean binary);
+extern long io.openWrite(String path, boolean append, boolean binary);
+extern void io.close(long handle);
+
+/** 文件静态工具门面：整文件读写、目录操作、属性查询与流句柄打开。 */
+public class Files {
+    public static String readString(String path) {
+        return io.fileRead(path);
+    }
+
+    public static void writeString(String path, String text) {
+        io.fileWrite(path, text);
+    }
+
+    public static void appendString(String path, String text) {
+        io.fileAppend(path, text);
+    }
+
+    public static byte[] readAllBytes(String path) {
+        return io.fileReadBytes(path);
+    }
+
+    public static void writeAllBytes(String path, byte[] data) {
+        io.fileWriteBytes(path, data);
+    }
+
+    public static boolean exists(String path) {
+        return io.fileExists(path);
+    }
+
+    public static boolean isFile(String path) {
+        return io.fileIsFile(path);
+    }
+
+    public static boolean isDirectory(String path) {
+        return io.fileIsDirectory(path);
+    }
+
+    public static long size(String path) {
+        return io.fileSize(path);
+    }
+
+    public static long lastModified(String path) {
+        return io.fileLastModified(path);
+    }
+
+    public static String[] list(String path) {
+        return io.fileList(path);
+    }
+
+    public static String[] walk(String path) {
+        return io.fileWalk(path);
+    }
+
+    public static void createDirectories(String path) {
+        io.fileMkdirs(path);
+    }
+
+    public static boolean delete(String path) {
+        return io.fileDelete(path);
+    }
+
+    public static void copy(String from, String to) {
+        io.fileCopy(from, to);
+    }
+
+    public static void move(String from, String to) {
+        io.fileMove(from, to);
+    }
+
+    public static FileInputStream newInputStream(String path) {
+        return new FileInputStream(path);
+    }
+
+    public static FileOutputStream newOutputStream(String path) {
+        return new FileOutputStream(path);
+    }
+
+    public static FileReader newReader(String path) {
+        return new FileReader(path);
+    }
+
+    public static FileWriter newWriter(String path) {
+        return new FileWriter(path);
+    }
+
+    public static BufferedReader newBufferedReader(String path) {
+        return BufferedReader.of(path);
+    }
+
+    public static BufferedWriter newBufferedWriter(String path) {
+        return BufferedWriter.of(path);
+    }
+}

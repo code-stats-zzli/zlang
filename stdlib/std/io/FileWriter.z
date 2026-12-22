@@ -1,0 +1,37 @@
+package std.io;
+
+extern long io.openWrite(String path, boolean append, boolean binary);
+extern void io.writeText(long handle, String text);
+extern void io.flush(long handle);
+extern void io.close(long handle);
+
+/** 文件字符输出流（UTF-8）；append(path) 以追加模式打开。 */
+public class FileWriter extends Writer {
+    private long handle;
+
+    public FileWriter(String path) {
+        this.handle = io.openWrite(path, false, false);
+    }
+
+    public static FileWriter append(String path) {
+        FileWriter out = new FileWriter(path);
+        io.close(out.handle);
+        out.handle = io.openWrite(path, true, false);
+        return out;
+    }
+
+    public void write(String text) {
+        io.writeText(this.handle, text);
+    }
+
+    public void flush() {
+        io.flush(this.handle);
+    }
+
+    public void close() {
+        if (this.handle != 0L) {
+            io.close(this.handle);
+            this.handle = 0L;
+        }
+    }
+}
