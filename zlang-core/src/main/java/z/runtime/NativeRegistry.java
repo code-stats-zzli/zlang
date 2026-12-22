@@ -1,5 +1,6 @@
 package z.runtime;
 
+import z.lang.TokenType;
 import z.lang.ZType;
 
 import java.io.IOException;
@@ -179,6 +180,12 @@ public final class NativeRegistry {
             return null;
         });
         ZType stringArray = ZType.array(ZType.STRING);
+        r.register("object", "hash", ZType.OBJECT, ZType.INT,
+                (a, c) -> objectHash(a.get(0)));
+        r.register("object", "equals", Arrays.asList(ZType.OBJECT, ZType.OBJECT), ZType.BOOLEAN,
+                (a, c) -> objectEquals(a.get(0), a.get(1)));
+        r.register("object", "toString", ZType.OBJECT, ZType.STRING,
+                (a, c) -> newString(c, Values.print(a.get(0))));
         r.register("annotation", "classNames", ZType.VOID, stringArray,
                 (a, c) -> newStringArray(c, c.annotations.classNames()));
         r.register("annotation", "classAnnotations", ZType.STRING, stringArray,
@@ -262,6 +269,32 @@ public final class NativeRegistry {
 
     private static ZString newString(Context c, String text) {
         return c.table == null ? new ZString(0, text) : c.table.intern(text);
+    }
+
+    private static int objectHash(Object value) {
+        if (value == null) return 0;
+        Object unwrapped = Values.unbox(value);
+        if (unwrapped != value) return objectHash(unwrapped);
+        if (value instanceof ZString) return ((ZString) value).value().hashCode();
+        if (value instanceof ZObject) return (int) (((ZObject) value).oid & 0x7fffffffL);
+        return value.hashCode();
+    }
+
+    private static boolean objectEquals(Object a, Object b) {
+        if (a == b) return true;
+        if (a == null || b == null) return false;
+        Object ua = Values.unbox(a);
+        Object ub = Values.unbox(b);
+        if (ua != a || ub != b) return objectEquals(ua, ub);
+        if (a instanceof ZString || b instanceof ZString) {
+            return a instanceof ZString && b instanceof ZString
+                    && ((ZString) a).value().equals(((ZString) b).value());
+        }
+        if (a instanceof ZObject || b instanceof ZObject) return false;
+        if (a instanceof Number && b instanceof Number) {
+            return Boolean.TRUE.equals(Values.binary(TokenType.EQ, a, b));
+        }
+        return a.equals(b);
     }
 
     private static String orEmpty(String value) {

@@ -1,0 +1,58 @@
+package std.lang;
+
+extern String str.fromDouble(double v);
+extern double str.parseDouble(String text);
+
+/** float 包装类。 */
+public class Float {
+    private final float value;
+
+    public Float(float value) {
+        this.value = value;
+    }
+
+    public static Float of(float value) {
+        return new Float(value);
+    }
+
+    public static Float valueOf(float value) {
+        return new Float(value);
+    }
+
+    public static Float valueOf(String text) {
+        return new Float((float) parse(text));
+    }
+
+    public float floatValue() {
+        return this.value;
+    }
+
+    public double doubleValue() {
+        return (double) this.value;
+    }
+
+    public String toString() {
+        return str.fromDouble((double) this.value);
+    }
+
+    public static String toString(float value) {
+        return str.fromDouble((double) value);
+    }
+
+    public static float parse(String text) {
+        return (float) parseDouble(text);
+    }
+
+    private static double parseDouble(String text) {
+        return str.parseDouble(text);
+    }
+
+    public boolean equals(float other) {
+        return this.value == other;
+    }
+
+    public int compareTo(float other) {
+        if (this.value == other) return 0;
+        return this.value > other ? 1 : -1;
+    }
+}

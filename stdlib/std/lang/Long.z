@@ -1,0 +1,53 @@
+package std.lang;
+
+extern String str.valueOfLong(long v);
+extern long str.parseLong(String text);
+
+/** long 包装类。 */
+public class Long {
+    private final long value;
+
+    public Long(long value) {
+        this.value = value;
+    }
+
+    public static Long of(long value) {
+        return new Long(value);
+    }
+
+    public static Long valueOf(long value) {
+        return new Long(value);
+    }
+
+    public static Long valueOf(String text) {
+        return new Long(parse(text));
+    }
+
+    public long longValue() {
+        return this.value;
+    }
+
+    public String toString() {
+        return str.valueOfLong(this.value);
+    }
+
+    public static String toString(long value) {
+        return str.valueOfLong(value);
+    }
+
+    public static long parse(String text) {
+        return str.parseLong(text);
+    }
+
+    public boolean equals(long other) {
+        return this.value == other;
+    }
+
+    public int compareTo(long other) {
+        if (this.value == other) return 0;
+        return this.value > other ? 1 : -1;
+    }
+
+    public static final long MIN_VALUE = 0x8000000000000000L;
+    public static final long MAX_VALUE = 0x7fffffffffffffffL;
+}

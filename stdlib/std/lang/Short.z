@@ -1,0 +1,47 @@
+package std.lang;
+
+extern String str.valueOf(int v);
+
+/** short 包装类。 */
+public class Short {
+    private final short value;
+
+    public Short(short value) {
+        this.value = value;
+    }
+
+    public static Short of(short value) {
+        return new Short(value);
+    }
+
+    public static Short valueOf(short value) {
+        return new Short(value);
+    }
+
+    public static short parse(String text) {
+        return (short) Integer.parse(text);
+    }
+
+    public short shortValue() {
+        return this.value;
+    }
+
+    public String toString() {
+        return str.valueOf((int) this.value);
+    }
+
+    public static String toString(short value) {
+        return str.valueOf((int) value);
+    }
+
+    public boolean equals(short other) {
+        return this.value == other;
+    }
+
+    public int compareTo(short other) {
+        return (int) this.value - (int) other;
+    }
+
+    public static final short MIN_VALUE = -32768;
+    public static final short MAX_VALUE = 32767;
+}

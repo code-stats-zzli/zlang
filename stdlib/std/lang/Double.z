@@ -1,14 +1,50 @@
 package std.lang;
 
 extern String str.fromDouble(double v);
+extern double str.parseDouble(String text);
 
-/** double 包装工具：格式化输出。 */
+/** double 包装类：同时保留 2.0 之前的静态工具 API。 */
 public class Double {
+    private final double value;
+
+    public Double(double value) {
+        this.value = value;
+    }
+
+    public static Double of(double value) {
+        return new Double(value);
+    }
+
+    public static Double valueOf(double value) {
+        return new Double(value);
+    }
+
+    public static Double valueOf(String text) {
+        return new Double(parse(text));
+    }
+
+    public double doubleValue() {
+        return this.value;
+    }
+
+    public String toString() {
+        return str.fromDouble(this.value);
+    }
+
     public static String toString(double value) {
         return str.fromDouble(value);
     }
 
-    public static double valueOf(double value) {
-        return value;
+    public static double parse(String text) {
+        return str.parseDouble(text);
+    }
+
+    public boolean equals(double other) {
+        return this.value == other;
+    }
+
+    public int compareTo(double other) {
+        if (this.value == other) return 0;
+        return this.value > other ? 1 : -1;
     }
 }

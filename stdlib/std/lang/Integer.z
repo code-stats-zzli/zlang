@@ -2,8 +2,34 @@ package std.lang;
 
 extern String str.valueOf(int v);
 
-/** int 包装工具：字符串解析与格式化。 */
+/** int 包装类：同时保留 2.0 之前的静态工具 API。 */
 public class Integer {
+    private final int value;
+
+    public Integer(int value) {
+        this.value = value;
+    }
+
+    public static Integer of(int value) {
+        return new Integer(value);
+    }
+
+    public static Integer valueOf(int value) {
+        return new Integer(value);
+    }
+
+    public static Integer valueOf(String text) {
+        return new Integer(parse(text));
+    }
+
+    public int intValue() {
+        return this.value;
+    }
+
+    public String toString() {
+        return str.valueOf(this.value);
+    }
+
     public static String toString(int value) {
         return str.valueOf(value);
     }
@@ -12,7 +38,15 @@ public class Integer {
         return text.parseInt();
     }
 
-    public static int valueOf(int value) {
-        return value;
+    public boolean equals(int other) {
+        return this.value == other;
     }
+
+    public int compareTo(int other) {
+        if (this.value == other) return 0;
+        return this.value > other ? 1 : -1;
+    }
+
+    public static final int MIN_VALUE = 0x80000000;
+    public static final int MAX_VALUE = 0x7fffffff;
 }

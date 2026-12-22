@@ -1,0 +1,51 @@
+package std.lang;
+
+extern String str.valueOfChar(char v);
+
+/** char 包装类。 */
+public class Character {
+    private final char value;
+
+    public Character(char value) {
+        this.value = value;
+    }
+
+    public static Character of(char value) {
+        return new Character(value);
+    }
+
+    public static Character valueOf(char value) {
+        return new Character(value);
+    }
+
+    public char charValue() {
+        return this.value;
+    }
+
+    public String toString() {
+        return str.valueOfChar(this.value);
+    }
+
+    public static String toString(char value) {
+        return str.valueOfChar(value);
+    }
+
+    public boolean equals(char other) {
+        return this.value == other;
+    }
+
+    public int compareTo(char other) {
+        return (int) this.value - (int) other;
+    }
+
+    public boolean isDigit() {
+        return this.value >= '0' && this.value <= '9';
+    }
+
+    public boolean isLetter() {
+        return (this.value >= 'a' && this.value <= 'z') || (this.value >= 'A' && this.value <= 'Z');
+    }
+
+    public static final char MIN_VALUE = 0;
+    public static final char MAX_VALUE = 0xffff;
+}
