@@ -773,7 +773,7 @@ public final class Parser {
         Ast.Var idx = new Ast.Var(kw, idxName);
         Ast.Expr cond = new Ast.Binary(idx,
                 new Token(TokenType.LT, "<", null, kw.line, kw.column),
-                new Ast.ArrayLength(kw, new Ast.Var(kw, arrName)));
+                new Ast.FieldAccess(new Ast.Var(kw, arrName), "length", kw));
         Ast.Expr update = new Ast.Postfix(idx,
                 new Token(TokenType.INCREMENT, "++", null, kw.line, kw.column));
         Ast.VarDecl item = new Ast.VarDecl(typeToken, name.text, elemType,
