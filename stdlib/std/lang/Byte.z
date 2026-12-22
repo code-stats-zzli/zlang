@@ -43,5 +43,5 @@ public class Byte {
     }
 
     public static final byte MIN_VALUE = (byte) 0x80;
-    public static final byte MAX_VALUE = 0x7f;
+    public static final byte MAX_VALUE = (byte) 0x7f;
 }

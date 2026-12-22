@@ -49,16 +49,36 @@ public final class Values {
         if (unwrapped != value) value = unwrapped;
         if (target.kind == ZType.Kind.REF && target.className != null
                 && WRAPPER_PRIMITIVES.containsKey(target.className)) {
-            if (value instanceof ZObject && ((ZObject) value).isInstanceOf(target.className)) return value;
-            ZType primitive = WRAPPER_PRIMITIVES.get(target.className);
-            Object boxed = convert(value, primitive);
-            long oid = table == null ? 0 : table.allocateOid();
-            ZObject obj = new ZObject(oid, target.className);
-            obj.fields.put("value", boxed);
-            if (table != null) table.put(obj);
-            return obj;
+            return boxInto(value, target.className, table);
+        }
+        if (target.kind == ZType.Kind.REF && target.className == null) {
+            String wrapper = wrapperClassName(value);
+            if (wrapper != null) return boxInto(value, wrapper, table);
         }
         return convert(value, target);
+    }
+
+    private static String wrapperClassName(Object value) {
+        if (value instanceof Boolean) return "std.lang.Boolean";
+        if (value instanceof Byte) return "std.lang.Byte";
+        if (value instanceof Short) return "std.lang.Short";
+        if (value instanceof Character) return "std.lang.Character";
+        if (value instanceof Integer) return "std.lang.Integer";
+        if (value instanceof Long) return "std.lang.Long";
+        if (value instanceof Float) return "std.lang.Float";
+        if (value instanceof Double) return "std.lang.Double";
+        return null;
+    }
+
+    private static Object boxInto(Object value, String wrapper, ObjectTable table) {
+        if (value instanceof ZObject && ((ZObject) value).isInstanceOf(wrapper)) return value;
+        ZType primitive = WRAPPER_PRIMITIVES.get(wrapper);
+        Object boxed = convert(value, primitive);
+        long oid = table == null ? 0 : table.allocateOid();
+        ZObject obj = new ZObject(oid, wrapper);
+        obj.fields.put("value", boxed);
+        if (table != null) table.put(obj);
+        return obj;
     }
 
     /** SQL 层使用的 checked 转换：先判断可否转换，溢出返回 null，绝不回绕。 */

@@ -43,5 +43,5 @@ public class Short {
     }
 
     public static final short MIN_VALUE = (short) 0x8000;
-    public static final short MAX_VALUE = 0x7fff;
+    public static final short MAX_VALUE = (short) 0x7fff;
 }

@@ -41,6 +41,8 @@ public final class Zbc3 {
     private static final int TAG_LABEL = 8;
     private static final int TAG_CHAR = 9;
     private static final int TAG_ARRAY = 10;
+    private static final int TAG_BYTE = 11;
+    private static final int TAG_SHORT = 12;
 
     public static byte[] writeClass(Bytecode.ClassCode cls) throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
@@ -439,6 +441,8 @@ public final class Zbc3 {
     private static void writeOperand(DataOutputStream out, Object value,
                                      Map<String, Integer> poolIndex) throws IOException {
         if (value == null) { out.writeByte(TAG_NULL); return; }
+        if (value instanceof Byte) { out.writeByte(TAG_BYTE); out.writeByte((Byte) value); return; }
+        if (value instanceof Short) { out.writeByte(TAG_SHORT); out.writeShort((Short) value); return; }
         if (value instanceof Integer) { out.writeByte(TAG_INT); out.writeInt((Integer) value); return; }
         if (value instanceof Long) { out.writeByte(TAG_LONG); out.writeLong((Long) value); return; }
         if (value instanceof Float) { out.writeByte(TAG_FLOAT); out.writeFloat((Float) value); return; }
@@ -474,6 +478,8 @@ public final class Zbc3 {
         int tag = in.readByte();
         switch (tag) {
             case TAG_NULL: return null;
+            case TAG_BYTE: return in.readByte();
+            case TAG_SHORT: return in.readShort();
             case TAG_INT: return in.readInt();
             case TAG_LONG: return in.readLong();
             case TAG_FLOAT: return in.readFloat();

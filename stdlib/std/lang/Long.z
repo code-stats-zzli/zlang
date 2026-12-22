@@ -48,6 +48,6 @@ public class Long {
         return this.value > other ? 1 : -1;
     }
 
-    public static final long MIN_VALUE = 0x8000000000000000L;
+    public static final long MIN_VALUE = 0x7fffffffffffffffL + 1L;
     public static final long MAX_VALUE = 0x7fffffffffffffffL;
 }

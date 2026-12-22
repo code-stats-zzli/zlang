@@ -46,6 +46,6 @@ public class Character {
         return (this.value >= 'a' && this.value <= 'z') || (this.value >= 'A' && this.value <= 'Z');
     }
 
-    public static final char MIN_VALUE = 0;
-    public static final char MAX_VALUE = 0xffff;
+    public static final char MIN_VALUE = (char) 0;
+    public static final char MAX_VALUE = (char) 0xffff;
 }

@@ -983,6 +983,7 @@ public final class Sema {
         if (target.equals(source)) return true;
         if (target.isNumeric() && source.isNumeric() && target.rank() >= source.rank()) return true;
         if (target.isReference() && source.kind == ZType.Kind.REF && target.className == null) return true;
+        if (target.kind == ZType.Kind.REF && target.className == null && source.kind != ZType.Kind.REF) return true;
         if (target.kind == ZType.Kind.REF && source.kind == ZType.Kind.REF
                 && isSubtype(target.className, source.className)) return true;
         if (expr instanceof Ast.Literal && source.equals(ZType.INT)) {
@@ -1018,6 +1019,7 @@ public final class Sema {
         if (target.equals(source)) return;
         if (target.isNumeric() && source.isNumeric() && target.rank() >= source.rank()) return;
         if (target.isReference() && source.kind == ZType.Kind.REF && target.className == null) return;
+        if (target.kind == ZType.Kind.REF && target.className == null && source.kind != ZType.Kind.REF) return;
         if (target.kind == ZType.Kind.REF && source.kind == ZType.Kind.REF
                 && isSubtype(target.className, source.className)) return;
         if (target.isNumeric() && source.kind == ZType.Kind.REF && target.className == null && source.className == null) return;
