@@ -75,6 +75,10 @@ public final class ObjectHeap {
     }
 
     private void mark(Object value) {
+        if (value instanceof ZArray) {
+            for (Object item : ((ZArray) value).references()) mark(item);
+            return;
+        }
         if (!(value instanceof ZObject)) return;
         ZObject obj = (ZObject) value;
         if (obj.marked) return;

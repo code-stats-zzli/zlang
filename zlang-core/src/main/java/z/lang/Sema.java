@@ -1,8 +1,10 @@
 package z.lang;
 
 import z.lang.ast.Ast;
+import z.runtime.NativeRegistry;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -12,26 +14,47 @@ import java.util.Set;
 public final class Sema {
     private final Ast.Program program;
     private final Map<String, Ast.ClassDecl> classes = new HashMap<>();
+    private final Map<String, List<String>> shortNames = new HashMap<>();
     private final Map<String, Ast.MethodDecl> functions = new HashMap<>();
+    private final NativeRegistry natives;
 
-    private Sema(Ast.Program program) {
+    private Sema(Ast.Program program, List<Ast.ClassDecl> externalClasses, NativeRegistry natives) {
         this.program = program;
+        this.natives = natives;
+        if (externalClasses != null) {
+            for (Ast.ClassDecl c : externalClasses) registerClass(c);
+        }
     }
 
     public static void check(Ast.Program program) {
-        new Sema(program).checkAll();
+        new Sema(program, Collections.emptyList(), NativeRegistry.standard()).checkAll();
+    }
+
+    public static void check(Ast.Program program, List<Ast.ClassDecl> externalClasses, NativeRegistry natives) {
+        new Sema(program, externalClasses, natives).checkAll();
+    }
+
+    private void registerClass(Ast.ClassDecl c) {
+        String full = c.qualifiedName();
+        if (classes.put(full, c) != null) throw typeError(null, "类重复定义: " + full);
+        String shortName = full.contains(".") ? full.substring(full.lastIndexOf('.') + 1) : full;
+        shortNames.computeIfAbsent(shortName, k -> new ArrayList<>()).add(full);
     }
 
     private void checkAll() {
         // 内置 String 标准库类：以 ZObject 承载，占 oid、进关系图、可被 count(String) 统计。
-        classes.put("String", builtinStringClass());
+        registerClass(builtinStringClass());
+        registerClass(builtinExceptionClass());
         for (Ast.ClassDecl c : program.classes) {
-            if ("String".equals(c.name)) throw typeError(null, "内置类 String 不可重定义");
-            if (classes.put(c.name, c) != null) throw typeError(null, "类重复定义: " + c.name);
+            if ("String".equals(c.qualifiedName()) || "Exception".equals(c.qualifiedName())) {
+                throw typeError(null, "内置类 " + c.qualifiedName() + " 不可重定义");
+            }
+            registerClass(c);
         }
         for (Ast.MethodDecl f : program.functions) {
             if (functions.put(f.name, f) != null) throw typeError(f.token, "函数重复定义: " + f.name);
         }
+        for (Ast.ExternDecl e : program.externs) checkExtern(e);
         Ast.MethodDecl main = functions.get("main");
         if (main == null) throw typeError(null, "缺少 main 入口");
         if (!main.isStatic || !main.returnType.isVoid() || !main.params.isEmpty()) {
@@ -40,6 +63,51 @@ public final class Sema {
 
         for (Ast.ClassDecl c : program.classes) checkClass(c);
         for (Ast.MethodDecl f : program.functions) checkMethod(f, null, false);
+    }
+
+    private void checkExtern(Ast.ExternDecl e) {
+        if (natives == null) throw typeError(e.token, "未配置原生函数注册表，不能使用 extern " + e.fullName());
+        NativeRegistry.Entry entry = natives.find(e.fullName());
+        if (entry == null) throw typeError(e.token, "未注册的原生函数: " + e.fullName());
+        if (!entry.returnType.equals(e.returnType.erase())) {
+            throw typeError(e.token, "原生函数 " + e.fullName() + " 返回类型不匹配: 期望 " + entry.returnType + "，实际 " + e.returnType);
+        }
+        if (entry.paramTypes.size() != e.params.size()) {
+            throw typeError(e.token, "原生函数 " + e.fullName() + " 参数数量不匹配");
+        }
+        for (int i = 0; i < e.params.size(); i++) {
+            if (!entry.paramTypes.get(i).equals(e.params.get(i).type.erase())) {
+                throw typeError(e.token, "原生函数 " + e.fullName() + " 第 " + (i + 1) + " 个参数类型不匹配: "
+                        + entry.paramTypes.get(i) + " vs " + e.params.get(i).type);
+            }
+        }
+    }
+
+    /** 解析短名 / 全限定名到类表中的键。当前包优先，其次显式 import，最后唯一短名。 */
+    private String resolve(String raw) {
+        if (raw == null || raw.isEmpty()) return null;
+        if (classes.containsKey(raw)) return raw;
+        if (raw.contains(".")) return null;
+        String pkg = program.packageName == null ? "" : program.packageName;
+        if (!pkg.isEmpty() && classes.containsKey(pkg + "." + raw)) return pkg + "." + raw;
+        if (program.imports != null) {
+            for (String imp : program.imports) {
+                if (imp.endsWith(".*")) {
+                    String candidate = imp.substring(0, imp.length() - 1) + raw;
+                    if (classes.containsKey(candidate)) return candidate;
+                } else if (imp.endsWith("." + raw) && classes.containsKey(imp)) {
+                    return imp;
+                }
+            }
+        }
+        List<String> hits = shortNames.get(raw);
+        if (hits != null && hits.size() == 1) return hits.get(0);
+        return null;
+    }
+
+    private Ast.ClassDecl classOf(ZType type) {
+        if (type == null || type.className == null) return null;
+        return classes.get(resolve(type.className));
     }
 
     private static Ast.ClassDecl builtinStringClass() {
@@ -54,7 +122,13 @@ public final class Sema {
         methods.add(builtinMethod("concat", ZType.STRING, new Ast.Param("other", ZType.STRING)));
         methods.add(builtinMethod("parseInt", ZType.INT));
         methods.add(builtinMethod("toString", ZType.STRING));
-        return new Ast.ClassDecl("String", new ArrayList<>(), methods, null);
+        return new Ast.ClassDecl("String", "String", new ArrayList<>(), methods, null,
+                false, new ArrayList<>(), new ArrayList<>());
+    }
+
+    private static Ast.ClassDecl builtinExceptionClass() {
+        return new Ast.ClassDecl("Exception", "Exception", new ArrayList<>(),
+                new ArrayList<>(), null, false, new ArrayList<>(), new ArrayList<>());
     }
 
     private static Ast.MethodDecl builtinMethod(String name, ZType returnType, Ast.Param... params) {
@@ -63,6 +137,13 @@ public final class Sema {
     }
 
     private void checkClass(Ast.ClassDecl c) {
+        if (c.isInterface) {
+            Set<String> methods = new HashSet<>();
+            for (Ast.MethodDecl m : c.methods) {
+                if (!methods.add(signature(m))) throw typeError(m.token, c.name + " 方法重复: " + signature(m));
+            }
+            return;
+        }
         Set<String> fields = new HashSet<>();
         for (Ast.FieldDecl f : c.fields) {
             if (!fields.add(f.name)) throw typeError(null, c.name + " 字段重复: " + f.name);
@@ -74,11 +155,23 @@ public final class Sema {
         Set<String> methods = new HashSet<>();
         for (Ast.MethodDecl m : c.methods) {
             if (!methods.add(signature(m))) throw typeError(m.token, c.name + " 方法重复: " + signature(m));
-            checkMethod(m, c, m.isStatic);
+            if (!m.isExtern) checkMethod(m, c, m.isStatic);
+        }
+        // 接口契约校验：实现类必须提供接口声明的全部方法签名。
+        for (String iface : c.interfaces) {
+            String full = resolve(iface);
+            Ast.ClassDecl target = full == null ? null : classes.get(full);
+            if (target == null) throw typeError(null, c.name + " 的接口未定义: " + iface);
+            if (!target.isInterface) throw typeError(null, iface + " 不是接口");
+            for (Ast.MethodDecl im : target.methods) {
+                if (!methods.contains(signature(im))) {
+                    throw typeError(null, c.name + " 未实现接口 " + iface + " 的方法 " + signature(im));
+                }
+            }
         }
         if (c.constructor != null) {
             TypeEnv env = new TypeEnv(null);
-            env.define("this", ZType.ref(c.name));
+            env.define("this", ZType.ref(c.qualifiedName()));
             for (Ast.Param p : c.constructor.params) env.define(p.name, p.type);
             exec(c.constructor.body, env, c, false, ZType.VOID);
         }
@@ -86,9 +179,12 @@ public final class Sema {
 
     private void checkMethod(Ast.MethodDecl m, Ast.ClassDecl owner, boolean isStatic) {
         TypeEnv env = new TypeEnv(null);
-        if (!isStatic && owner != null) env.define("this", ZType.ref(owner.name));
+        if (!isStatic && owner != null) env.define("this", ZType.ref(owner.qualifiedName()));
         for (Ast.Param p : m.params) env.define(p.name, p.type);
-        exec(m.body, env, owner, isStatic, m.returnType);
+        for (String thrown : m.throwsTypes) {
+            if (resolve(thrown) == null) throw typeError(m.token, "throws 类型未定义: " + thrown);
+        }
+        if (m.body != null) exec(m.body, env, owner, isStatic, m.returnType);
     }
 
     private void exec(Ast.Stmt stmt, TypeEnv env, Ast.ClassDecl owner, boolean isStatic, ZType returnType) {
@@ -140,6 +236,24 @@ public final class Sema {
             requireBoolean(typeOf(s.condition, env, owner, isStatic), s.token);
             return;
         }
+        if (stmt instanceof Ast.Try) {
+            Ast.Try s = (Ast.Try) stmt;
+            exec(s.body, new TypeEnv(env), owner, isStatic, returnType);
+            for (Ast.Catch c : s.catches) {
+                if (resolve(c.type.className) == null) throw typeError(c.token, "catch 类型未定义: " + c.type);
+                TypeEnv catchEnv = new TypeEnv(env);
+                catchEnv.define(c.name, c.type);
+                exec(c.body, catchEnv, owner, isStatic, returnType);
+            }
+            if (s.finallyBlock != null) exec(s.finallyBlock, new TypeEnv(env), owner, isStatic, returnType);
+            return;
+        }
+        if (stmt instanceof Ast.Throw) {
+            Ast.Throw s = (Ast.Throw) stmt;
+            ZType value = typeOf(s.value, env, owner, isStatic);
+            if (!value.isReference()) throw typeError(s.token, "throw 需要引用类型或异常对象");
+            return;
+        }
         if (stmt instanceof Ast.Return) {
             Ast.Return r = (Ast.Return) stmt;
             if (returnType.isVoid()) {
@@ -172,7 +286,7 @@ public final class Sema {
         }
         if (expr instanceof Ast.This) {
             if (isStatic || owner == null) throw typeError(expr.token, "static 上下文不能使用 this");
-            return ZType.ref(owner.name);
+            return ZType.ref(owner.qualifiedName());
         }
         if (expr instanceof Ast.Binary) {
             Ast.Binary b = (Ast.Binary) expr;
@@ -216,32 +330,65 @@ public final class Sema {
             requireAssignable(targetType, valueType, a.op, "赋值");
             return targetType;
         }
+        if (expr instanceof Ast.Index) {
+            Ast.Index idx = (Ast.Index) expr;
+            ZType target = typeOf(idx.target, env, owner, isStatic);
+            if (!ZType.INT.equals(typeOf(idx.index, env, owner, isStatic))) {
+                throw typeError(idx.token, "数组下标必须是 int");
+            }
+            if (!target.isArray()) throw typeError(idx.token, "下标运算要求数组类型，实际为 " + target);
+            return target.elementType;
+        }
+        if (expr instanceof Ast.ArrayNew) {
+            Ast.ArrayNew n = (Ast.ArrayNew) expr;
+            requireNumeric(typeOf(n.size, env, owner, isStatic), n.token);
+            return ZType.array(n.elementType.erase());
+        }
+        if (expr instanceof Ast.ArrayInit) {
+            Ast.ArrayInit init = (Ast.ArrayInit) expr;
+            ZType elem = init.elementType.erase();
+            for (Ast.Expr e : init.elements) {
+                requireAssignable(elem, typeOf(e, env, owner, isStatic), e.token, "数组元素");
+            }
+            return ZType.array(elem);
+        }
         if (expr instanceof Ast.FieldAccess) {
             Ast.FieldAccess f = (Ast.FieldAccess) expr;
             ZType objectType = typeOf(f.object, env, owner, isStatic);
-            Ast.ClassDecl cls = classes.get(objectType.className);
-            if (cls == null) throw typeError(f.token, "未知类型: " + objectType);
-            for (Ast.FieldDecl field : cls.fields) {
-                if (field.name.equals(f.name)) return field.type;
+            if (objectType.isArray()) {
+                if ("length".equals(f.name)) return ZType.INT;
+                throw typeError(f.token, "数组没有字段 " + f.name);
             }
-            throw typeError(f.token, cls.name + " 没有字段 " + f.name);
+            Ast.ClassDecl cls = classOf(objectType);
+            if (cls == null) throw typeError(f.token, "未知类型: " + objectType);
+            Ast.FieldDecl field = findField(cls, f.name);
+            if (field == null) throw typeError(f.token, cls.name + " 没有字段 " + f.name);
+            // 顶层脚本/宿主函数不受 private 限制，仅类方法之间拦截跨类私有访问。
+            if (field.isPrivate && owner != null && !owner.qualifiedName().equals(cls.qualifiedName())) {
+                throw typeError(f.token, "不能访问私有字段 " + cls.name + "." + f.name);
+            }
+            return substitute(field.type, cls, objectType);
         }
         if (expr instanceof Ast.New) {
             Ast.New n = (Ast.New) expr;
-            if ("String".equals(n.className)) {
+            if ("String".equals(n.className) || "String".equals(resolve(n.className))) {
                 throw typeError(n.token, "String 是内置类，请使用字符串字面量创建");
             }
-            Ast.ClassDecl cls = classes.get(n.className);
+            String full = resolve(n.className);
+            Ast.ClassDecl cls = full == null ? null : classes.get(full);
             if (cls == null) throw typeError(n.token, "未知类: " + n.className);
+            if (cls.isInterface) throw typeError(n.token, "不能实例化接口: " + cls.name);
             if (cls.constructor == null && !n.args.isEmpty()) throw typeError(n.token, cls.name + " 没有构造器");
             if (cls.constructor != null) checkArgs(n.token, cls.constructor.params, n.args, env, owner, isStatic);
-            return ZType.ref(n.className);
+            return ZType.ref(cls.qualifiedName());
         }
         if (expr instanceof Ast.Cast) {
             Ast.Cast c = (Ast.Cast) expr;
             ZType source = typeOf(c.value, env, owner, isStatic);
             if (!c.type.isNumeric() || !source.isNumeric()) {
-                if (!c.type.equals(source)) throw typeError(c.token, "非法强转: " + source + " -> " + c.type);
+                if (!c.type.equals(source) && !(c.type.isReference() && source.isReference())) {
+                    throw typeError(c.token, "非法强转: " + source + " -> " + c.type);
+                }
             }
             return c.type;
         }
@@ -256,18 +403,59 @@ public final class Sema {
         throw typeError(expr.token, "未知表达式");
     }
 
+    private static ZType substitute(ZType type, Ast.ClassDecl cls, ZType receiver) {
+        if (cls.typeParams.isEmpty() || receiver.typeArgs.isEmpty()) return type.erase();
+        if (type.isArray()) return ZType.array(substitute(type.elementType, cls, receiver));
+        if (type.className != null && cls.typeParams.contains(type.className)) {
+            int i = cls.typeParams.indexOf(type.className);
+            if (i < receiver.typeArgs.size()) return receiver.typeArgs.get(i);
+        }
+        if (!type.typeArgs.isEmpty()) {
+            List<ZType> args = new ArrayList<>();
+            for (ZType a : type.typeArgs) args.add(substitute(a, cls, receiver));
+            return ZType.generic(type.className, args);
+        }
+        return type;
+    }
+
+    private Ast.FieldDecl findField(Ast.ClassDecl cls, String name) {
+        for (Ast.FieldDecl field : cls.fields) if (field.name.equals(name)) return field;
+        for (String iface : cls.interfaces) {
+            String full = resolve(iface);
+            Ast.ClassDecl parent = full == null ? null : classes.get(full);
+            if (parent != null) {
+                Ast.FieldDecl hit = findField(parent, name);
+                if (hit != null) return hit;
+            }
+        }
+        return null;
+    }
+
     private ZType typeCall(Ast.Call call, TypeEnv env, Ast.ClassDecl owner, boolean isStatic) {
         if (call.callee instanceof Ast.Var
                 && "count".equals(((Ast.Var) call.callee).name)) {
-            // 内置 count(ClassName)：参数是类名标识符，返回该类当前实例数。
-            if (call.args.size() != 1 || !(call.args.get(0) instanceof Ast.Var)) {
+            // 内置 count(ClassName)：参数是类名标识符或全限定名，返回该类当前实例数。
+            if (call.args.size() != 1) {
                 throw typeError(call.token, "count 需要 1 个类名参数，如 count(Sensor)");
             }
-            String className = ((Ast.Var) call.args.get(0)).name;
-            if (!classes.containsKey(className)) {
-                throw typeError(call.token, "count 的类名未定义: " + className);
+            String className = qualifiedNameOf(call.args.get(0));
+            if (className == null || resolve(className) == null) {
+                throw typeError(call.token, "count 的类名未定义");
             }
             return ZType.INT;
+        }
+        String nativeName = qualifiedNameOf(call.callee);
+        if (nativeName != null && natives != null && natives.find(nativeName) != null) {
+            List<ZType> argTypes = new ArrayList<>();
+            for (Ast.Expr a : call.args) argTypes.add(typeOf(a, env, owner, isStatic).erase());
+            NativeRegistry.Entry entry = natives.find(nativeName);
+            if (argTypes.size() != entry.paramTypes.size()) {
+                throw typeError(call.token, "原生函数 " + nativeName + " 参数数量不匹配");
+            }
+            for (int i = 0; i < argTypes.size(); i++) {
+                requireAssignable(entry.paramTypes.get(i), argTypes.get(i), call.token, "原生函数参数");
+            }
+            return entry.returnType;
         }
         List<ZType> argTypes = new ArrayList<>();
         for (Ast.Expr a : call.args) argTypes.add(typeOf(a, env, owner, isStatic));
@@ -297,12 +485,26 @@ public final class Sema {
         if (call.callee instanceof Ast.FieldAccess) {
             Ast.FieldAccess f = (Ast.FieldAccess) call.callee;
             ZType objectType = typeOf(f.object, env, owner, isStatic);
-            Ast.ClassDecl cls = classes.get(objectType.className);
+            Ast.ClassDecl cls = classOf(objectType);
             if (cls == null) throw typeError(f.token, "未知类型: " + objectType);
             Ast.MethodDecl m = findMethod(cls.methods, f.name, argTypes, false, f.token);
-            return m.returnType;
+            if (m.isPrivate && (owner == null || !owner.qualifiedName().equals(cls.qualifiedName()))) {
+                throw typeError(f.token, "不能访问私有方法 " + cls.name + "." + f.name);
+            }
+            return substitute(m.returnType, cls, objectType);
         }
         throw typeError(call.token, "不可调用的表达式");
+    }
+
+    /** 把 a.b.C 形式的链式表达式还原为全名；非链式返回 null。 */
+    public static String qualifiedNameOf(Ast.Expr expr) {
+        if (expr instanceof Ast.Var) return ((Ast.Var) expr).name;
+        if (expr instanceof Ast.FieldAccess) {
+            Ast.FieldAccess f = (Ast.FieldAccess) expr;
+            String prefix = qualifiedNameOf(f.object);
+            return prefix == null ? null : prefix + "." + f.name;
+        }
+        return null;
     }
 
     /** 按方法名与实参类型选择重载；参数不匹配时给出明确诊断。 */
@@ -315,7 +517,7 @@ public final class Sema {
             if (m.params.size() != argTypes.size()) continue;
             boolean match = true;
             for (int i = 0; i < argTypes.size(); i++) {
-                if (!isAssignable(m.params.get(i).type, argTypes.get(i), null)) {
+                if (!isAssignable(m.params.get(i).type.erase(), argTypes.get(i).erase(), null)) {
                     match = false;
                     break;
                 }
@@ -325,7 +527,6 @@ public final class Sema {
         if (candidates.isEmpty()) {
             throw typeError(token, "没有匹配的方法 " + name + "(" + joinTypes(argTypes) + ")");
         }
-        // 选择参数类型最精确的重载（数值提升时窄类型优先）
         Ast.MethodDecl best = candidates.get(0);
         for (int i = 1; i < candidates.size(); i++) {
             if (rank(candidates.get(i).params) < rank(best.params)) best = candidates.get(i);
@@ -371,7 +572,9 @@ public final class Sema {
     private static boolean compatibleForEquality(ZType a, ZType b) {
         if (a.isNumeric() && b.isNumeric()) return true;
         if (a.isReference() && b.isReference()) {
-            return a.className == null || b.className == null || a.className.equals(b.className);
+            if (a.isArray() && b.isArray()) return true;
+            if (a.className == null || b.className == null) return true;
+            return a.className.equals(b.className);
         }
         return a.equals(b);
     }

@@ -3,31 +3,73 @@ package z.lang.ast;
 import z.lang.Token;
 import z.lang.ZType;
 
+import java.util.ArrayList;
 import java.util.List;
 
 public final class Ast {
     private Ast() {}
 
     public static final class Program {
+        public final String packageName;
+        public final List<String> imports;
         public final List<ClassDecl> classes;
         public final List<MethodDecl> functions;
+        public final List<ExternDecl> externs;
         public Program(List<ClassDecl> classes, List<MethodDecl> functions) {
+            this("", new ArrayList<String>(), classes, functions, new ArrayList<ExternDecl>());
+        }
+        public Program(String packageName, List<String> imports, List<ClassDecl> classes,
+                       List<MethodDecl> functions, List<ExternDecl> externs) {
+            this.packageName = packageName == null ? "" : packageName;
+            this.imports = imports;
             this.classes = classes;
             this.functions = functions;
+            this.externs = externs;
         }
+    }
+
+    /** 原生函数声明：extern int math.sqrt(double x); */
+    public static final class ExternDecl {
+        public final String namespace;
+        public final String name;
+        public final ZType returnType;
+        public final List<Param> params;
+        public final Token token;
+        public ExternDecl(String namespace, String name, ZType returnType, List<Param> params, Token token) {
+            this.namespace = namespace;
+            this.name = name;
+            this.returnType = returnType;
+            this.params = params;
+            this.token = token;
+        }
+        public String fullName() { return namespace.isEmpty() ? name : namespace + "." + name; }
     }
 
     public static final class ClassDecl {
         public final String name;
+        public final String qualifiedName;
         public final List<FieldDecl> fields;
         public final List<MethodDecl> methods;
         public final ConstructorDecl constructor;
+        public final boolean isInterface;
+        public final List<String> interfaces;
+        public final List<String> typeParams;
         public ClassDecl(String name, List<FieldDecl> fields, List<MethodDecl> methods, ConstructorDecl constructor) {
+            this(name, name, fields, methods, constructor, false, new ArrayList<String>(), new ArrayList<String>());
+        }
+        public ClassDecl(String name, String qualifiedName, List<FieldDecl> fields, List<MethodDecl> methods,
+                         ConstructorDecl constructor, boolean isInterface,
+                         List<String> interfaces, List<String> typeParams) {
             this.name = name;
+            this.qualifiedName = qualifiedName == null || qualifiedName.isEmpty() ? name : qualifiedName;
             this.fields = fields;
             this.methods = methods;
             this.constructor = constructor;
+            this.isInterface = isInterface;
+            this.interfaces = interfaces;
+            this.typeParams = typeParams;
         }
+        public String qualifiedName() { return qualifiedName; }
     }
 
     public static final class FieldDecl {
@@ -60,8 +102,18 @@ public final class Ast {
         public final boolean isStatic;
         public final boolean isPrivate;
         public final Token token;
+        public final boolean isExtern;
+        public final String nativeName;
+        public final List<String> throwsTypes;
+
         public MethodDecl(String name, ZType returnType, List<Param> params, Block body,
                           boolean isStatic, boolean isPrivate, Token token) {
+            this(name, returnType, params, body, isStatic, isPrivate, token,
+                    false, null, new ArrayList<String>());
+        }
+        public MethodDecl(String name, ZType returnType, List<Param> params, Block body,
+                          boolean isStatic, boolean isPrivate, Token token,
+                          boolean isExtern, String nativeName, List<String> throwsTypes) {
             this.name = name;
             this.returnType = returnType;
             this.params = params;
@@ -69,6 +121,9 @@ public final class Ast {
             this.isStatic = isStatic;
             this.isPrivate = isPrivate;
             this.token = token;
+            this.isExtern = isExtern;
+            this.nativeName = nativeName;
+            this.throwsTypes = throwsTypes;
         }
     }
 
@@ -147,6 +202,29 @@ public final class Ast {
     public static final class Return extends Stmt {
         public final Expr value;
         public Return(Token token, Expr value) { super(token); this.value = value; }
+    }
+
+    public static final class Catch extends Stmt {
+        public final ZType type;
+        public final String name;
+        public final Block body;
+        public Catch(Token token, ZType type, String name, Block body) {
+            super(token); this.type = type; this.name = name; this.body = body;
+        }
+    }
+
+    public static final class Try extends Stmt {
+        public final Block body;
+        public final List<Catch> catches;
+        public final Block finallyBlock;
+        public Try(Token token, Block body, List<Catch> catches, Block finallyBlock) {
+            super(token); this.body = body; this.catches = catches; this.finallyBlock = finallyBlock;
+        }
+    }
+
+    public static final class Throw extends Stmt {
+        public final Expr value;
+        public Throw(Token token, Expr value) { super(token); this.value = value; }
     }
 
     public abstract static class Expr {
@@ -229,5 +307,34 @@ public final class Ast {
         public final Expr target;
         public final Token op;
         public Postfix(Expr target, Token op) { super(op); this.target = target; this.op = op; }
+    }
+
+    public static final class ArrayNew extends Expr {
+        public final ZType elementType;
+        public final Expr size;
+        public ArrayNew(Token token, ZType elementType, Expr size) {
+            super(token); this.elementType = elementType; this.size = size;
+        }
+    }
+
+    public static final class ArrayInit extends Expr {
+        public final ZType elementType;
+        public final List<Expr> elements;
+        public ArrayInit(Token token, ZType elementType, List<Expr> elements) {
+            super(token); this.elementType = elementType; this.elements = elements;
+        }
+    }
+
+    public static final class Index extends Expr {
+        public final Expr target;
+        public final Expr index;
+        public Index(Token token, Expr target, Expr index) {
+            super(token); this.target = target; this.index = index;
+        }
+    }
+
+    public static final class ArrayLength extends Expr {
+        public final Expr target;
+        public ArrayLength(Token token, Expr target) { super(token); this.target = target; }
     }
 }

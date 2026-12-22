@@ -22,8 +22,9 @@ public final class Bytecode {
         BIT_AND, BIT_OR, BIT_XOR, SHL, SHR, USHR,
         JMP, JMP_IF_FALSE, JMP_IF_TRUE,
         CALL, CALL_VIRTUAL, NEW, CONVERT,
-        PRINT, POP, DUP, SWAP, NOP, RETURN, HALT,
-        INSTANCES, LDC_STRING
+        PRINT, POP, DUP, DUP2, SWAP, NOP, RETURN, HALT,
+        INSTANCES, LDC_STRING, NEW_ARRAY, ARRAY_LOAD, ARRAY_STORE, ARRAY_LENGTH, ARRAY_INC,
+        EXTERN, THROW, ENTER_TRY, LEAVE_TRY
     }
 
     /** 方法表键：方法名 + 参数类型列表（重载按签名区分，不含返回类型）。 */
@@ -65,6 +66,17 @@ public final class Bytecode {
         }
     }
 
+    public static final class ExceptionEntry implements Serializable {
+        /** try 起始 pc（含）。 */
+        public int from;
+        /** try 结束 pc（不含）。 */
+        public int to;
+        /** catch 或 finally 起始 pc。 */
+        public int target;
+        /** 捕获类型全名；null 表示 finally。 */
+        public String catchType;
+    }
+
     public static final class MethodCode implements Serializable {
         public String owner;
         public final String name;
@@ -73,6 +85,7 @@ public final class Bytecode {
         public ZType returnType = ZType.VOID;
         public boolean isStatic;
         public final List<Instr> code = new ArrayList<>();
+        public final List<ExceptionEntry> handlers = new ArrayList<>();
 
         public MethodCode(String name) { this.name = name; }
     }
@@ -82,6 +95,9 @@ public final class Bytecode {
         public final List<FieldCode> fields = new ArrayList<>();
         public final Map<String, MethodCode> methods = new LinkedHashMap<>();
         public MethodCode constructor;
+        public boolean isInterface;
+        public final List<String> interfaces = new ArrayList<>();
+        public final List<String> typeParams = new ArrayList<>();
 
         public ClassCode(String name) { this.name = name; }
     }

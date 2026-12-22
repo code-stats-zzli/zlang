@@ -1,8 +1,10 @@
 package z.compiler;
 
+import z.lang.Sema;
 import z.lang.TokenType;
 import z.lang.ZType;
 import z.lang.ast.Ast;
+import z.runtime.NativeRegistry;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -15,14 +17,20 @@ public final class Compiler {
     private final Ast.Program program;
     private final Bytecode.ProgramCode out = new Bytecode.ProgramCode();
     private final Set<String> functionNames = new HashSet<>();
+    private final NativeRegistry natives;
 
-    private Compiler(Ast.Program program) {
+    private Compiler(Ast.Program program, NativeRegistry natives) {
         this.program = program;
+        this.natives = natives;
         for (Ast.MethodDecl f : program.functions) functionNames.add(f.name);
     }
 
     public static Bytecode.ProgramCode compile(Ast.Program program) {
-        Compiler compiler = new Compiler(program);
+        return compile(program, NativeRegistry.standard());
+    }
+
+    public static Bytecode.ProgramCode compile(Ast.Program program, NativeRegistry natives) {
+        Compiler compiler = new Compiler(program, natives);
         compiler.compileAll();
         return compiler.out;
     }
@@ -33,19 +41,23 @@ public final class Compiler {
     }
 
     private void compileClass(Ast.ClassDecl cls) {
-        Bytecode.ClassCode cc = new Bytecode.ClassCode(cls.name);
-        for (Ast.FieldDecl f : cls.fields) cc.fields.add(new Bytecode.FieldCode(f.name, f.type));
+        Bytecode.ClassCode cc = new Bytecode.ClassCode(cls.qualifiedName());
+        cc.isInterface = cls.isInterface;
+        cc.interfaces.addAll(cls.interfaces);
+        cc.typeParams.addAll(cls.typeParams);
+        for (Ast.FieldDecl f : cls.fields) cc.fields.add(new Bytecode.FieldCode(f.name, f.type.erase()));
         for (Ast.MethodDecl m : cls.methods) {
+            if (m.isExtern || m.body == null) continue;
             List<ZType> paramTypes = new ArrayList<>();
-            for (Ast.Param p : m.params) paramTypes.add(p.type);
-            cc.methods.put(Bytecode.methodKey(m.name, paramTypes), compileMethod(m, cls.name));
+            for (Ast.Param p : m.params) paramTypes.add(p.type.erase());
+            cc.methods.put(Bytecode.methodKey(m.name, paramTypes), compileMethod(m, cls.qualifiedName()));
         }
         if (cls.constructor != null) {
             cc.constructor = compileConstructor(cls);
         } else if (hasInitializer(cls)) {
             cc.constructor = compileConstructor(cls);
         }
-        out.classes.put(cls.name, cc);
+        out.classes.put(cls.qualifiedName(), cc);
     }
 
     private boolean hasInitializer(Ast.ClassDecl cls) {
@@ -55,7 +67,7 @@ public final class Compiler {
 
     private Bytecode.MethodCode compileConstructor(Ast.ClassDecl cls) {
         Bytecode.MethodCode mc = new Bytecode.MethodCode("<init>");
-        mc.owner = cls.name;
+        mc.owner = cls.qualifiedName();
         mc.returnType = ZType.VOID;
         Emitter e = new Emitter();
         e.locals.add("$this");
@@ -87,9 +99,10 @@ public final class Compiler {
         e.locals.add("$this");
         for (Ast.Param p : m.params) {
             mc.params.add(p.name);
-            mc.paramTypes.add(p.type);
+            mc.paramTypes.add(p.type.erase());
             e.locals.add(p.name);
         }
+        mc.returnType = m.returnType.erase();
         e.exec(m.body);
         if (m.returnType.isVoid()) e.emit(Bytecode.Instr.of(Bytecode.Op.RETURN));
         else e.emit(Bytecode.Instr.of(Bytecode.Op.PUSH_CONST, m.returnType.zeroValue()), Bytecode.Instr.of(Bytecode.Op.RETURN));
@@ -200,6 +213,21 @@ public final class Compiler {
             }
             if (expr instanceof Ast.Assign) {
                 Ast.Assign a = (Ast.Assign) expr;
+                if (a.target instanceof Ast.Index) {
+                    Ast.Index idx = (Ast.Index) a.target;
+                    expr(idx.target);
+                    expr(idx.index);
+                    if (a.op.type != TokenType.ASSIGN) {
+                        emit(Bytecode.Instr.of(Bytecode.Op.DUP2),
+                                Bytecode.Instr.of(Bytecode.Op.ARRAY_LOAD));
+                        expr(a.value);
+                        emit(Bytecode.Instr.of(compoundOp(a.op.type)));
+                    } else {
+                        expr(a.value);
+                    }
+                    emit(Bytecode.Instr.of(Bytecode.Op.ARRAY_STORE));
+                    return;
+                }
                 if (a.op.type != TokenType.ASSIGN) {
                     emitLoadTarget(a.target);
                     expr(a.value);
@@ -216,7 +244,37 @@ public final class Compiler {
             if (expr instanceof Ast.FieldAccess) {
                 Ast.FieldAccess f = (Ast.FieldAccess) expr;
                 expr(f.object);
-                emit(Bytecode.Instr.of(Bytecode.Op.LOAD_FIELD, f.name));
+                if ("length".equals(f.name)) {
+                    emit(Bytecode.Instr.of(Bytecode.Op.ARRAY_LENGTH));
+                } else {
+                    emit(Bytecode.Instr.of(Bytecode.Op.LOAD_FIELD, f.name));
+                }
+                return;
+            }
+            if (expr instanceof Ast.Index) {
+                Ast.Index idx = (Ast.Index) expr;
+                expr(idx.target);
+                expr(idx.index);
+                emit(Bytecode.Instr.of(Bytecode.Op.ARRAY_LOAD));
+                return;
+            }
+            if (expr instanceof Ast.ArrayNew) {
+                Ast.ArrayNew n = (Ast.ArrayNew) expr;
+                expr(n.size);
+                emit(Bytecode.Instr.of(Bytecode.Op.NEW_ARRAY, n.elementType.erase()));
+                return;
+            }
+            if (expr instanceof Ast.ArrayInit) {
+                Ast.ArrayInit init = (Ast.ArrayInit) expr;
+                ZType elem = init.elementType.erase();
+                emit(Bytecode.Instr.of(Bytecode.Op.PUSH_CONST, init.elements.size()));
+                emit(Bytecode.Instr.of(Bytecode.Op.NEW_ARRAY, elem));
+                for (int i = 0; i < init.elements.size(); i++) {
+                    emit(Bytecode.Instr.of(Bytecode.Op.DUP),
+                            Bytecode.Instr.of(Bytecode.Op.PUSH_CONST, i));
+                    expr(init.elements.get(i));
+                    emit(Bytecode.Instr.of(Bytecode.Op.ARRAY_STORE));
+                }
                 return;
             }
             if (expr instanceof Ast.Ternary) {
@@ -249,20 +307,25 @@ public final class Compiler {
                 if (call.callee instanceof Ast.Var) {
                     String name = ((Ast.Var) call.callee).name;
                     // count(ClassName)：类名标识符作为操作数，不当作变量求值。
-                    if (name.equals("count") && call.args.size() == 1
-                            && call.args.get(0) instanceof Ast.Var) {
-                        String className = ((Ast.Var) call.args.get(0)).name;
-                        emit(Bytecode.Instr.of(Bytecode.Op.INSTANCES, className));
-                        return;
+                    if (name.equals("count") && call.args.size() == 1) {
+                        String className = Sema.qualifiedNameOf(call.args.get(0));
+                        if (className != null) {
+                            emit(Bytecode.Instr.of(Bytecode.Op.INSTANCES, className));
+                            return;
+                        }
                     }
                     for (Ast.Expr a : call.args) expr(a);
                     if (name.equals("print")) {
                         emit(Bytecode.Instr.of(Bytecode.Op.PRINT));
-                    } else if (functionNames.contains(name)) {
-                        emit(Bytecode.Instr.of(Bytecode.Op.CALL, name, call.args.size()));
                     } else {
                         emit(Bytecode.Instr.of(Bytecode.Op.CALL, name, call.args.size()));
                     }
+                    return;
+                }
+                String nativeName = Sema.qualifiedNameOf(call.callee);
+                if (nativeName != null && natives != null && natives.contains(nativeName)) {
+                    for (Ast.Expr a : call.args) expr(a);
+                    emit(Bytecode.Instr.of(Bytecode.Op.EXTERN, nativeName, call.args.size()));
                     return;
                 }
                 if (call.callee instanceof Ast.FieldAccess) {
@@ -300,6 +363,14 @@ public final class Compiler {
                 if (!prefix) throw new IllegalStateException("字段后置自增暂不支持作为表达式值");
                 return;
             }
+            if (target instanceof Ast.Index) {
+                Ast.Index idx = (Ast.Index) target;
+                expr(idx.target);
+                expr(idx.index);
+                emit(Bytecode.Instr.of(Bytecode.Op.ARRAY_INC,
+                        op == Bytecode.Op.ADD ? 1 : -1, prefix));
+                return;
+            }
             throw new IllegalStateException("非法自增目标");
         }
 
@@ -315,6 +386,14 @@ public final class Compiler {
                 emit(Bytecode.Instr.of(Bytecode.Op.LOAD_FIELD, f.name));
                 return;
             }
+            if (target instanceof Ast.Index) {
+                Ast.Index idx = (Ast.Index) target;
+                expr(idx.target);
+                expr(idx.index);
+                emit(Bytecode.Instr.of(Bytecode.Op.DUP2),
+                        Bytecode.Instr.of(Bytecode.Op.ARRAY_LOAD));
+                return;
+            }
             throw new IllegalStateException("非法赋值目标");
         }
 
@@ -325,6 +404,10 @@ public final class Compiler {
             }
             if (target instanceof Ast.FieldAccess) {
                 emit(Bytecode.Instr.of(Bytecode.Op.STORE_FIELD, ((Ast.FieldAccess) target).name));
+                return;
+            }
+            if (target instanceof Ast.Index) {
+                emit(Bytecode.Instr.of(Bytecode.Op.ARRAY_STORE));
                 return;
             }
             throw new IllegalStateException("非法赋值目标");

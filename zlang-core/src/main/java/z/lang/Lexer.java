@@ -63,7 +63,18 @@ public final class Lexer {
         KEYWORDS.put("protected", TokenType.PROTECTED);
         KEYWORDS.put("static", TokenType.STATIC);
         KEYWORDS.put("final", TokenType.FINAL);
+        KEYWORDS.put("package", TokenType.PACKAGE);
+        KEYWORDS.put("import", TokenType.IMPORT);
         KEYWORDS.put("class", TokenType.CLASS);
+        KEYWORDS.put("interface", TokenType.INTERFACE);
+        KEYWORDS.put("extends", TokenType.EXTENDS);
+        KEYWORDS.put("implements", TokenType.IMPLEMENTS);
+        KEYWORDS.put("extern", TokenType.EXTERN);
+        KEYWORDS.put("try", TokenType.TRY);
+        KEYWORDS.put("catch", TokenType.CATCH);
+        KEYWORDS.put("finally", TokenType.FINALLY);
+        KEYWORDS.put("throw", TokenType.THROW);
+        KEYWORDS.put("throws", TokenType.THROWS);
         KEYWORDS.put("new", TokenType.NEW);
         KEYWORDS.put("this", TokenType.THIS);
         KEYWORDS.put("null", TokenType.NULL);

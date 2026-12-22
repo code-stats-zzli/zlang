@@ -3,9 +3,11 @@ package z.vm;
 import z.compiler.Bytecode;
 import z.lang.TokenType;
 import z.lang.ZType;
+import z.runtime.NativeRegistry;
 import z.runtime.ObjectTable;
 import z.runtime.StringMethods;
 import z.runtime.Values;
+import z.runtime.ZArray;
 import z.runtime.ZObject;
 import z.runtime.ZString;
 
@@ -24,22 +26,31 @@ public final class Vm {
     private final ToIntFunction<String> instanceCount;
     /** 统一对象表供给器：字符串字面量驻留与对象分配走同一张表。 */
     private final Supplier<ObjectTable> storeSupplier;
+    /** 原生函数白名单，与解释器共用。 */
+    private final NativeRegistry natives;
 
     public Vm(Bytecode.ProgramCode program, Consumer<String> out) {
-        this(program, out, null, null);
+        this(program, out, null, null, NativeRegistry.standard());
     }
 
     public Vm(Bytecode.ProgramCode program, Consumer<String> out,
               ToIntFunction<String> instanceCount) {
-        this(program, out, instanceCount, null);
+        this(program, out, instanceCount, null, NativeRegistry.standard());
     }
 
     public Vm(Bytecode.ProgramCode program, Consumer<String> out,
               ToIntFunction<String> instanceCount, Supplier<ObjectTable> storeSupplier) {
+        this(program, out, instanceCount, storeSupplier, NativeRegistry.standard());
+    }
+
+    public Vm(Bytecode.ProgramCode program, Consumer<String> out,
+              ToIntFunction<String> instanceCount, Supplier<ObjectTable> storeSupplier,
+              NativeRegistry natives) {
         this.program = program;
         this.out = out;
         this.instanceCount = instanceCount;
         this.storeSupplier = storeSupplier;
+        this.natives = natives;
     }
 
     private ObjectTable table() {
@@ -132,6 +143,15 @@ public final class Vm {
                 case DUP:
                     frame.stack.add(frame.stack.get(frame.stack.size() - 1));
                     break;
+                case DUP2: {
+                    int size = frame.stack.size();
+                    if (size < 2) throw new IllegalStateException("栈不足，无法 DUP2");
+                    Object top = frame.stack.get(size - 1);
+                    Object next = frame.stack.get(size - 2);
+                    frame.stack.add(next);
+                    frame.stack.add(top);
+                    break;
+                }
                 case SWAP: {
                     Object a = pop(frame);
                     Object b = pop(frame);
@@ -209,6 +229,48 @@ public final class Vm {
                     frame.stack.add(newObject((String) ins.a, args));
                     break;
                 }
+                case NEW_ARRAY: {
+                    int size = ((Number) pop(frame)).intValue();
+                    if (size < 0) throw new IllegalArgumentException("数组长度不能为负: " + size);
+                    frame.stack.add(new ZArray((ZType) ins.a, size));
+                    break;
+                }
+                case ARRAY_LOAD: {
+                    int index = ((Number) pop(frame)).intValue();
+                    ZArray array = asArray(pop(frame));
+                    frame.stack.add(array.get(index));
+                    break;
+                }
+                case ARRAY_STORE: {
+                    Object value = pop(frame);
+                    int index = ((Number) pop(frame)).intValue();
+                    ZArray array = asArray(pop(frame));
+                    array.set(index, value);
+                    frame.stack.add(value);
+                    break;
+                }
+                case ARRAY_LENGTH:
+                    frame.stack.add(asArray(pop(frame)).length());
+                    break;
+                case ARRAY_INC: {
+                    int index = ((Number) pop(frame)).intValue();
+                    ZArray array = asArray(pop(frame));
+                    Object old = array.get(index);
+                    int delta = ((Number) ins.a).intValue();
+                    Object next = Values.binary(delta > 0 ? TokenType.PLUS : TokenType.MINUS, old, Math.abs(delta));
+                    array.set(index, next);
+                    frame.stack.add(Boolean.TRUE.equals(ins.b) ? next : old);
+                    break;
+                }
+                case EXTERN: {
+                    int count = (Integer) ins.b;
+                    List<Object> args = popArgs(frame, count);
+                    String name = (String) ins.a;
+                    NativeRegistry.Entry entry = natives == null ? null : natives.find(name);
+                    if (entry == null) throw new IllegalStateException("未注册的原生函数: " + name);
+                    frame.stack.add(entry.fn.invoke(args, new NativeRegistry.Context(out, table())));
+                    break;
+                }
                 case PRINT:
                     out.accept(Values.print(pop(frame)));
                     frame.stack.add(null);
@@ -253,11 +315,21 @@ public final class Vm {
 
     private static boolean matchesParam(ZType type, Object value) {
         if (value == null) return type.isReference();
+        if (type.isArray()) {
+            return value instanceof ZArray
+                    && ((ZArray) value).elementType.equals(type.elementType.erase());
+        }
         if (type.isReference()) {
+            if (value instanceof ZArray) return type.className == null;
             return value instanceof ZObject
                     && (type.className == null || type.className.equals(((ZObject) value).className));
         }
         return Values.convertSafe(value, type) != null;
+    }
+
+    private static ZArray asArray(Object value) {
+        if (!(value instanceof ZArray)) throw new IllegalStateException("不是数组: " + value);
+        return (ZArray) value;
     }
 
     private static List<Object> popArgs(Frame frame, int count) {

@@ -25,10 +25,20 @@ public final class Values {
     }
 
     private static Object checked(Object value, ZType target) {
+        if (target.kind == ZType.Kind.ARRAY) {
+            if (value == null) return null;
+            if (!(value instanceof ZArray)) throw new IllegalArgumentException("不是数组");
+            ZArray arr = (ZArray) value;
+            if (!arr.elementType.equals(target.elementType.erase())) {
+                throw new IllegalArgumentException("数组元素类型不匹配: 期望 " + target.elementType + "，实际 " + arr.elementType);
+            }
+            return value;
+        }
         if (target.kind == ZType.Kind.REF) {
             if (value == null) return null;
-            if (!(value instanceof ZObject)) throw new IllegalArgumentException("不是引用");
-            return value;
+            if (value instanceof ZObject) return value;
+            if (target.className == null && value instanceof ZArray) return value;
+            throw new IllegalArgumentException("不是引用");
         }
         if (target.kind == ZType.Kind.BOOLEAN) {
             if (!(value instanceof Boolean)) throw new IllegalArgumentException("不是 boolean");
@@ -80,8 +90,21 @@ public final class Values {
     }
 
     public static Object convert(Object value, ZType target) {
+        if (target.kind == ZType.Kind.ARRAY) {
+            if (value == null) return null;
+            if (!(value instanceof ZArray)) throw new IllegalArgumentException("数组类型赋值失败: " + value);
+            ZArray arr = (ZArray) value;
+            if (!arr.elementType.equals(target.elementType.erase())) {
+                throw new IllegalArgumentException("数组元素类型不匹配: 期望 " + target.elementType + "，实际 " + arr.elementType);
+            }
+            return value;
+        }
         if (target.kind == ZType.Kind.REF) {
             if (value == null) return null;
+            if (value instanceof ZArray) {
+                if (target.className == null) return value;
+                throw new IllegalArgumentException("引用类型不匹配: 期望 " + target.className + "，实际数组");
+            }
             if (!(value instanceof ZObject)) throw new IllegalArgumentException("引用类型赋值失败: " + value);
             if (target.className != null && !target.className.equals(((ZObject) value).className)) {
                 throw new IllegalArgumentException("引用类型不匹配: 期望 " + target.className + "，实际 " + ((ZObject) value).className);

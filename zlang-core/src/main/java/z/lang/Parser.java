@@ -18,13 +18,30 @@ public final class Parser {
     }
 
     public Ast.Program parseProgram() {
+        String packageName = "";
+        List<String> imports = new ArrayList<>();
+        if (match(TokenType.PACKAGE)) {
+            packageName = parseQualifiedName();
+            expect(TokenType.SEMI);
+        }
+        while (match(TokenType.IMPORT)) {
+            String name = parseQualifiedName();
+            if (match(TokenType.STAR)) name += ".*";
+            expect(TokenType.SEMI);
+            imports.add(name);
+        }
         List<Ast.ClassDecl> classes = new ArrayList<>();
         List<Ast.MethodDecl> functions = new ArrayList<>();
+        List<Ast.ExternDecl> externs = new ArrayList<>();
         int entryCount = 0;
         while (!is(TokenType.EOF)) {
             int modifiers = parseModifiers();
-            if (is(TokenType.CLASS)) {
-                Ast.ClassDecl cls = parseClass(modifiers);
+            if (is(TokenType.EXTERN)) {
+                externs.add(parseExtern());
+                continue;
+            }
+            if (is(TokenType.INTERFACE) || is(TokenType.CLASS)) {
+                Ast.ClassDecl cls = parseClass(modifiers, packageName);
                 classes.add(cls);
             } else if (is(TokenType.FN)) {
                 // v1 兼容语法：fn name(params) -> type { ... }，顶层函数隐含 static
@@ -38,12 +55,46 @@ public final class Parser {
             }
         }
         if (entryCount > 1) throw error(previous(), "main 入口重复");
-        return new Ast.Program(classes, functions);
+        return new Ast.Program(packageName, imports, classes, functions, externs);
     }
 
-    private Ast.ClassDecl parseClass(int modifiers) {
-        expect(TokenType.CLASS);
+    /** 解析 a.b.C 形式的分段名称。 */
+    private String parseQualifiedName() {
+        StringBuilder sb = new StringBuilder(expect(TokenType.IDENT).text);
+        while (is(TokenType.DOT) && peek(1).type == TokenType.IDENT) {
+            advance();
+            sb.append('.').append(advance().text);
+        }
+        return sb.toString();
+    }
+
+    private Ast.ExternDecl parseExtern() {
+        Token kw = expect(TokenType.EXTERN);
+        ZType returnType = parseType();
+        String name = parseQualifiedName();
+        List<Ast.Param> params = parseParams();
+        expect(TokenType.SEMI);
+        int dot = name.lastIndexOf('.');
+        String namespace = dot < 0 ? "" : name.substring(0, dot);
+        String simple = dot < 0 ? name : name.substring(dot + 1);
+        return new Ast.ExternDecl(namespace, simple, returnType, params, kw);
+    }
+
+    private Ast.ClassDecl parseClass(int modifiers, String packageName) {
+        boolean isInterface = match(TokenType.INTERFACE);
+        if (!isInterface) expect(TokenType.CLASS);
         Token name = expect(TokenType.IDENT);
+        List<String> typeParams = parseTypeParams();
+        List<String> interfaces = new ArrayList<>();
+        if (match(TokenType.EXTENDS)) {
+            interfaces.add(parseQualifiedName());
+            while (match(TokenType.COMMA)) interfaces.add(parseQualifiedName());
+        }
+        if (match(TokenType.IMPLEMENTS)) {
+            interfaces.add(parseQualifiedName());
+            while (match(TokenType.COMMA)) interfaces.add(parseQualifiedName());
+        }
+        String qualified = packageName.isEmpty() ? name.text : packageName + "." + name.text;
         expect(TokenType.LBRACE);
         List<Ast.FieldDecl> fields = new ArrayList<>();
         List<Ast.MethodDecl> methods = new ArrayList<>();
@@ -51,6 +102,17 @@ public final class Parser {
         while (!is(TokenType.RBRACE)) {
             if (is(TokenType.EOF)) throw error(peek(), "类缺少 }");
             int memberMods = parseModifiers();
+            if (match(TokenType.EXTERN)) {
+                Token kw = previous();
+                ZType returnType = parseType();
+                Token memberName = expect(TokenType.IDENT);
+                List<Ast.Param> params = parseParams();
+                expect(TokenType.SEMI);
+                methods.add(new Ast.MethodDecl(memberName.text, returnType, params, null,
+                        (memberMods & MOD_STATIC) != 0, (memberMods & MOD_PRIVATE) != 0, kw,
+                        true, qualified + "." + memberName.text, new ArrayList<String>()));
+                continue;
+            }
             if (is(TokenType.IDENT) && peek().text.equals(name.text) && peek(1).type == TokenType.LPAREN) {
                 if (constructor != null) throw error(peek(), "构造器重复");
                 constructor = parseConstructor();
@@ -90,7 +152,18 @@ public final class Parser {
             }
         }
         expect(TokenType.RBRACE);
-        return new Ast.ClassDecl(name.text, fields, methods, constructor);
+        return new Ast.ClassDecl(name.text, qualified, fields, methods, constructor,
+                isInterface, interfaces, typeParams);
+    }
+
+    private List<String> parseTypeParams() {
+        List<String> params = new ArrayList<>();
+        if (!match(TokenType.LT)) return params;
+        do {
+            params.add(expect(TokenType.IDENT).text);
+        } while (match(TokenType.COMMA));
+        expect(TokenType.GT);
+        return params;
     }
 
     // ---------- v1 兼容语法：fn / var / -> ----------
@@ -159,9 +232,15 @@ public final class Parser {
 
     private Ast.MethodDecl parseMethodTail(Token name, ZType returnType, int modifiers) {
         List<Ast.Param> params = parseParams();
+        List<String> throwsTypes = new ArrayList<>();
+        if (match(TokenType.THROWS)) {
+            throwsTypes.add(parseQualifiedName());
+            while (match(TokenType.COMMA)) throwsTypes.add(parseQualifiedName());
+        }
         Ast.Block body = parseBlock();
         return new Ast.MethodDecl(name.text, returnType, params, body,
-                (modifiers & MOD_STATIC) != 0, (modifiers & MOD_PRIVATE) != 0, name);
+                (modifiers & MOD_STATIC) != 0, (modifiers & MOD_PRIVATE) != 0, name,
+                false, null, throwsTypes);
     }
 
     private Ast.ConstructorDecl parseConstructor() {
@@ -214,6 +293,25 @@ public final class Parser {
         Token t = peek();
         if (is(TokenType.VAR)) return parseV1VarDecl();
         if (is(TokenType.LBRACE)) return parseBlock();
+        if (match(TokenType.TRY)) {
+            Ast.Block body = parseBlock();
+            List<Ast.Catch> catches = new ArrayList<>();
+            while (match(TokenType.CATCH)) {
+                expect(TokenType.LPAREN);
+                ZType type = parseType();
+                Token name = expect(TokenType.IDENT);
+                expect(TokenType.RPAREN);
+                catches.add(new Ast.Catch(name, type, name.text, parseBlock()));
+            }
+            Ast.Block finallyBlock = match(TokenType.FINALLY) ? parseBlock() : null;
+            if (catches.isEmpty() && finallyBlock == null) throw error(t, "try 必须带 catch 或 finally");
+            return new Ast.Try(t, body, catches, finallyBlock);
+        }
+        if (match(TokenType.THROW)) {
+            Ast.Expr value = parseExpression();
+            expect(TokenType.SEMI);
+            return new Ast.Throw(t, value);
+        }
         if (match(TokenType.IF)) {
             expect(TokenType.LPAREN);
             Ast.Expr cond = parseExpression();
@@ -378,6 +476,11 @@ public final class Parser {
                 }
                 expect(TokenType.RPAREN);
                 expr = new Ast.Call(expr, open, args);
+            } else if (is(TokenType.LBRACKET)) {
+                Token open = advance();
+                Ast.Expr index = parseExpression();
+                expect(TokenType.RBRACKET);
+                expr = new Ast.Index(open, expr, index);
             } else if (is(TokenType.INCREMENT) || is(TokenType.DECREMENT)) {
                 Token op = advance();
                 expr = new Ast.Postfix(expr, op);
@@ -400,14 +503,46 @@ public final class Parser {
         if (t.type == TokenType.IDENT || t.type == TokenType.PRINT) return new Ast.Var(t, t.text);
         if (t.type == TokenType.THIS) return new Ast.This(t);
         if (t.type == TokenType.NEW) {
-            Token name = expect(TokenType.IDENT);
+            Token first = peek();
+            if (isPrimitiveType(first.type) || first.type == TokenType.IDENT) {
+                ZType elementType = parseType();
+                if (is(TokenType.LBRACKET)) {
+                    expect(TokenType.LBRACKET);
+                    if (is(TokenType.RBRACKET)) {
+                        expect(TokenType.RBRACKET);
+                        expect(TokenType.LBRACE);
+                        List<Ast.Expr> elements = new ArrayList<>();
+                        if (!is(TokenType.RBRACE)) {
+                            do { elements.add(parseExpression()); } while (match(TokenType.COMMA));
+                        }
+                        expect(TokenType.RBRACE);
+                        return new Ast.ArrayInit(t, elementType, elements);
+                    }
+                    Ast.Expr size = parseExpression();
+                    expect(TokenType.RBRACKET);
+                    return new Ast.ArrayNew(t, elementType, size);
+                }
+                // 普通对象创建：new a.b.C(...)
+                String className = elementType.descriptor();
+                expect(TokenType.LPAREN);
+                List<Ast.Expr> args = new ArrayList<>();
+                if (!is(TokenType.RPAREN)) {
+                    do { args.add(parseExpression()); } while (match(TokenType.COMMA));
+                }
+                expect(TokenType.RPAREN);
+                String rawName = className;
+                int gen = rawName.indexOf('<');
+                if (gen >= 0) rawName = rawName.substring(0, gen);
+                return new Ast.New(t, rawName, args);
+            }
+            String className = parseQualifiedName();
             expect(TokenType.LPAREN);
             List<Ast.Expr> args = new ArrayList<>();
             if (!is(TokenType.RPAREN)) {
                 do { args.add(parseExpression()); } while (match(TokenType.COMMA));
             }
             expect(TokenType.RPAREN);
-            return new Ast.New(t, name.text, args);
+            return new Ast.New(t, className, args);
         }
         if (t.type == TokenType.LPAREN) {
             Ast.Expr inner = parseExpression();
@@ -419,9 +554,32 @@ public final class Parser {
 
     private ZType parseType() {
         Token t = advance();
-        if (isPrimitiveType(t.type)) return ZType.from(t.type);
-        if (t.type == TokenType.IDENT) return ZType.ref(t.text);
-        throw error(t, "期望类型，实际为 " + t.type);
+        ZType base;
+        if (isPrimitiveType(t.type)) {
+            base = ZType.from(t.type);
+        } else if (t.type == TokenType.IDENT) {
+            StringBuilder name = new StringBuilder(t.text);
+            while (is(TokenType.DOT) && peek(1).type == TokenType.IDENT) {
+                advance();
+                name.append('.').append(advance().text);
+            }
+            if (match(TokenType.LT)) {
+                List<ZType> args = new ArrayList<>();
+                do { args.add(parseType()); } while (match(TokenType.COMMA));
+                expect(TokenType.GT);
+                base = ZType.generic(name.toString(), args);
+            } else {
+                base = ZType.ref(name.toString());
+            }
+        } else {
+            throw error(t, "期望类型，实际为 " + t.type);
+        }
+        while (is(TokenType.LBRACKET) && peek(1).type == TokenType.RBRACKET) {
+            advance();
+            advance();
+            base = ZType.array(base);
+        }
+        return base;
     }
 
     private int parseModifiers() {

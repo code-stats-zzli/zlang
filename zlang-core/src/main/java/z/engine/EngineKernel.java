@@ -4,11 +4,13 @@ import z.lang.Parser;
 import z.lang.Sema;
 import z.lang.ast.Ast;
 import z.runtime.Interpreter;
+import z.runtime.NativeRegistry;
 import z.runtime.ObjectHeap;
 import z.runtime.ObjectTable;
 import z.runtime.ZObject;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -47,26 +49,43 @@ final class EngineKernel {
     void install(List<String> sources) {
         List<Ast.ClassDecl> classes = new ArrayList<>();
         List<Ast.MethodDecl> functions = new ArrayList<>();
+        List<Ast.ExternDecl> externs = new ArrayList<>();
+        List<String> imports = new ArrayList<>();
+        String packageName = "";
         for (String text : sources) {
             Ast.Program parsed = Parser.parse(text);
             classes.addAll(parsed.classes);
             functions.addAll(parsed.functions);
+            externs.addAll(parsed.externs);
+            imports.addAll(parsed.imports);
+            if (!parsed.packageName.isEmpty()) packageName = parsed.packageName;
         }
-        Ast.Program merged = new Ast.Program(classes, functions);
-        Sema.check(merged);
+        Ast.Program merged = new Ast.Program(packageName, imports, classes, functions, externs);
+        NativeRegistry natives = NativeRegistry.standard();
+        Sema.check(merged, Collections.emptyList(), natives);
 
         ToIntFunction<String> effectiveCount = instanceCount;
         if (effectiveCount == null && storeSupplier != null) {
+            final Ast.Program loaded = merged;
             effectiveCount = name -> {
                 ObjectTable t = storeSupplier.get();
                 if (t == null) return 0;
+                String target = name;
+                if (target != null && !target.contains(".")) {
+                    for (Ast.ClassDecl c : loaded.classes) {
+                        if (c.name.equals(target) || c.qualifiedName().equals(target)) {
+                            target = c.qualifiedName();
+                            break;
+                        }
+                    }
+                }
                 int n = 0;
-                for (ZObject o : t.all()) if (name.equals(o.className)) n++;
+                for (ZObject o : t.all()) if (target.equals(o.className)) n++;
                 return n;
             };
         }
         ObjectHeap nextHeap = new ObjectHeap(storeSupplier);
-        Interpreter next = new Interpreter(merged, output, nextHeap, effectiveCount, storeSupplier);
+        Interpreter next = new Interpreter(merged, output, nextHeap, effectiveCount, storeSupplier, natives);
         // 全部成功后才原子替换
         program = merged;
         heap = nextHeap;
