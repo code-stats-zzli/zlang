@@ -58,6 +58,7 @@ public final class Sema {
         // 内置 String 标准库类：以 ZObject 承载，占 oid、进关系图、可被 count(String) 统计。
         registerClass(builtinStringClass());
         for (Ast.ClassDecl builtin : builtinClasses()) registerClass(builtin);
+        for (Ast.ClassDecl builtin : builtinAnnotations()) registerClass(builtin);
         for (Ast.ClassDecl c : program.classes) {
             if ("String".equals(c.qualifiedName()) || classes.containsKey(c.qualifiedName())) {
                 throw typeError(null, "内置类 " + c.qualifiedName() + " 不可重定义");
@@ -80,6 +81,90 @@ public final class Sema {
 
         for (Ast.ClassDecl c : program.classes) checkClass(c);
         for (Ast.MethodDecl f : program.functions) checkMethod(f, null, true);
+        for (Ast.ClassDecl c : program.classes) {
+            checkAnnotations(c.annotations, c, false, null);
+            for (Ast.FieldDecl f : c.fields) checkAnnotations(f.annotations, c, false, null);
+            for (Ast.MethodDecl m : c.methods) {
+                if ("<clinit>".equals(m.name)) continue;
+                checkAnnotations(m.annotations, c, true, m);
+            }
+        }
+        for (Ast.MethodDecl f : program.functions) checkAnnotations(f.annotations, null, true, f);
+    }
+
+    /** 内置编译期注解：@Override 与 @Deprecated。 */
+    private static List<Ast.ClassDecl> builtinAnnotations() {
+        List<Ast.ClassDecl> out = new ArrayList<>();
+        for (String name : new String[]{"Override", "Deprecated"}) {
+            out.add(new Ast.ClassDecl(name, name, new ArrayList<Ast.FieldDecl>(),
+                    new ArrayList<Ast.MethodDecl>(), null, false, true, null,
+                    new ArrayList<String>(), new ArrayList<String>(),
+                    new ArrayList<Ast.Annotation>(), true));
+        }
+        return out;
+    }
+
+    private void checkAnnotations(List<Ast.Annotation> annotations, Ast.ClassDecl owner,
+                                  boolean onMethod, Ast.MethodDecl method) {
+        if (annotations == null) return;
+        for (Ast.Annotation a : annotations) {
+            String full = resolve(a.name);
+            Ast.ClassDecl target = full == null ? null : classes.get(full);
+            if (target == null) throw typeError(a.token, "注解类型未定义: " + a.name);
+            if (!target.isAnnotation) throw typeError(a.token, "不是 @interface 注解类型: " + a.name);
+            if ("Override".equals(target.name) && "Override".equals(full)) {
+                if (!onMethod || owner == null || method == null) {
+                    throw typeError(a.token, "@Override 只能标注类方法");
+                }
+                if (!overridesSomething(owner, method)) {
+                    throw typeError(a.token, "@Override 未重写父类或接口方法: " + method.name);
+                }
+            }
+            Map<String, Ast.MethodDecl> elements = new HashMap<>();
+            for (Ast.MethodDecl e : target.methods) elements.put(e.name, e);
+            for (Map.Entry<String, Ast.Expr> kv : a.values.entrySet()) {
+                Ast.MethodDecl e = elements.get(kv.getKey());
+                if (e == null) throw typeError(a.token, "@" + target.name + " 没有元素 " + kv.getKey());
+                ZType actual = typeOf(kv.getValue(), new TypeEnv(null), null, true);
+                requireAssignable(e.returnType, actual, a.token, "注解元素 " + kv.getKey());
+            }
+            for (Ast.MethodDecl e : target.methods) {
+                if (e.annotationDefault == null && !a.values.containsKey(e.name)) {
+                    throw typeError(a.token, "@" + target.name + " 缺少必填元素 " + e.name);
+                }
+            }
+        }
+    }
+
+    private boolean overridesSomething(Ast.ClassDecl owner, Ast.MethodDecl method) {
+        List<ZType> params = new ArrayList<>();
+        for (Ast.Param p : method.params) params.add(Generics.erase(p.type, owner.typeParams).erase());
+        if (owner.superClass != null) {
+            String full = resolve(owner.superClass);
+            Ast.ClassDecl parent = full == null ? null : classes.get(full);
+            if (parent != null) {
+                Ast.MethodDecl hit = findInheritedMethod(parent, method.name, params, false);
+                if (hit != null && !hit.isPrivate) return true;
+            }
+        }
+        for (String iface : owner.interfaces) {
+            String full = resolve(iface);
+            Ast.ClassDecl target = full == null ? null : classes.get(full);
+            if (target != null) {
+                for (Ast.MethodDecl im : target.methods) {
+                    if (!im.name.equals(method.name) || im.params.size() != params.size()) continue;
+                    boolean match = true;
+                    for (int i = 0; i < params.size(); i++) {
+                        if (!Generics.erase(im.params.get(i).type, target.typeParams).erase().equals(params.get(i))) {
+                            match = false;
+                            break;
+                        }
+                    }
+                    if (match) return true;
+                }
+            }
+        }
+        return false;
     }
 
     private void checkExtern(Ast.ExternDecl e) {
@@ -210,6 +295,15 @@ public final class Sema {
     }
 
     private void checkClass(Ast.ClassDecl c) {
+        if (c.isAnnotation) {
+            for (Ast.MethodDecl m : c.methods) {
+                if (m.annotationDefault != null) {
+                    ZType actual = typeOf(m.annotationDefault, new TypeEnv(null), null, true);
+                    requireAssignable(m.returnType, actual, m.token, "注解元素默认值");
+                }
+            }
+            return;
+        }
         if (c.isInterface) {
             Set<String> methods = new HashSet<>();
             for (Ast.MethodDecl m : c.methods) {

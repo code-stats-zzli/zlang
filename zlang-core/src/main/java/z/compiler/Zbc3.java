@@ -1,6 +1,8 @@
 package z.compiler;
 
 import z.lang.Sema;
+import z.lang.Token;
+import z.lang.TokenType;
 import z.lang.ZType;
 import z.lang.ast.Ast;
 
@@ -38,6 +40,7 @@ public final class Zbc3 {
     private static final int TAG_TYPE = 7;
     private static final int TAG_LABEL = 8;
     private static final int TAG_CHAR = 9;
+    private static final int TAG_ARRAY = 10;
 
     public static byte[] writeClass(Bytecode.ClassCode cls) throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();

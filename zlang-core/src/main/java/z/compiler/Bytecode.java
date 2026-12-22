@@ -63,6 +63,8 @@ public final class Bytecode {
     public static final class FieldCode implements Serializable {
         public final String name;
         public final ZType type;
+        /** 注解名 → (元素名 → 常量值)。 */
+        public final Map<String, Map<String, Object>> annotations = new LinkedHashMap<>();
         public FieldCode(String name, ZType type) {
             this.name = name;
             this.type = type;
@@ -90,6 +92,7 @@ public final class Bytecode {
         public boolean isFinal;
         public final List<Instr> code = new ArrayList<>();
         public final List<ExceptionEntry> handlers = new ArrayList<>();
+        public final Map<String, Map<String, Object>> annotations = new LinkedHashMap<>();
 
         public MethodCode(String name) { this.name = name; }
     }
@@ -103,9 +106,11 @@ public final class Bytecode {
         public MethodCode staticInitializer;
         public boolean isInterface;
         public boolean isFinal;
+        public boolean isAnnotation;
         public String superClass;
         public final List<String> interfaces = new ArrayList<>();
         public final List<String> typeParams = new ArrayList<>();
+        public final Map<String, Map<String, Object>> annotations = new LinkedHashMap<>();
 
         public ClassCode(String name) { this.name = name; }
     }

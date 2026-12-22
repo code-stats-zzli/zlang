@@ -107,10 +107,10 @@ class EnumSwitchTest {
 
     @Test
     void enumRejectsInheritanceAndConstantReassignment() {
-        assertThrows(IllegalArgumentException.class, () -> Parser.parse(
+        assertThrows(IllegalArgumentException.class, () -> Sema.check(Parser.parse(
                 "public enum Suit { SPADE, HEART }\n" +
                 "public class Bad extends Suit {}\n" +
-                "public static void main() {}\n"));
+                "public static void main() {}\n")));
         Ast.Program program = Parser.parse(
                 "public enum Suit { SPADE, HEART }\n" +
                 "public static void main() { Suit.SPADE = Suit.HEART; }\n");

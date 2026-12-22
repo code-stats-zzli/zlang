@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -135,6 +136,8 @@ public final class Compiler {
         Bytecode.ClassCode cc = new Bytecode.ClassCode(cls.qualifiedName());
         cc.isInterface = cls.isInterface;
         cc.isFinal = cls.isFinal;
+        cc.isAnnotation = cls.isAnnotation;
+        cc.annotations.putAll(annotationData(cls.annotations));
         cc.superClass = cls.superClass == null ? null : resolveClass(cls.superClass);
         for (String iface : cls.interfaces) {
             String full = resolveClass(iface);
@@ -142,8 +145,10 @@ public final class Compiler {
         }
         cc.typeParams.addAll(cls.typeParams);
         for (Ast.FieldDecl f : cls.fields) {
-            if (f.isStatic) cc.staticFields.add(new Bytecode.FieldCode(f.name, f.type.erase()));
-            else cc.fields.add(new Bytecode.FieldCode(f.name, f.type.erase()));
+            Bytecode.FieldCode fc = new Bytecode.FieldCode(f.name, f.type.erase());
+            fc.annotations.putAll(annotationData(f.annotations));
+            if (f.isStatic) cc.staticFields.add(fc);
+            else cc.fields.add(fc);
         }
         for (Ast.MethodDecl m : cls.methods) {
             if (m.isExtern || m.body == null) continue;
@@ -219,6 +224,7 @@ public final class Compiler {
         mc.returnType = m.returnType;
         mc.isStatic = m.isStatic;
         mc.isFinal = m.isFinal;
+        mc.annotations.putAll(annotationData(m.annotations));
         Emitter e = new Emitter();
         e.ownerClass = owner;
         e.ownerStaticFields = staticFieldNames.getOrDefault(owner, java.util.Collections.emptySet());
@@ -242,6 +248,7 @@ public final class Compiler {
         mc.owner = "<global>";
         mc.returnType = f.returnType;
         mc.isStatic = true;
+        mc.annotations.putAll(annotationData(f.annotations));
         Emitter e = new Emitter();
         for (Ast.Param p : f.params) {
             mc.params.add(p.name);
@@ -824,6 +831,31 @@ public final class Compiler {
             this.target = target;
             this.catchType = catchType;
         }
+    }
+
+    /** 把源码注解常量化为可写入 ZBC3 的元数据。 */
+    private static Map<String, Map<String, Object>> annotationData(List<Ast.Annotation> annotations) {
+        Map<String, Map<String, Object>> out = new LinkedHashMap<>();
+        for (Ast.Annotation a : annotations) {
+            Map<String, Object> values = new LinkedHashMap<>();
+            for (Map.Entry<String, Ast.Expr> e : a.values.entrySet()) {
+                values.put(e.getKey(), annotationValue(e.getValue()));
+            }
+            out.put(a.name, values);
+        }
+        return out;
+    }
+
+    private static Object annotationValue(Ast.Expr expr) {
+        if (expr instanceof Ast.Literal) return ((Ast.Literal) expr).value;
+        if (expr instanceof Ast.ArrayInit) {
+            List<Ast.Expr> items = ((Ast.ArrayInit) expr).elements;
+            Object[] values = new Object[items.size()];
+            for (int i = 0; i < items.size(); i++) values[i] = annotationValue(items.get(i));
+            return values;
+        }
+        String qualified = Sema.qualifiedNameOf(expr);
+        return qualified == null ? expr.toString() : qualified;
     }
 
     private static Bytecode.Op binaryOp(TokenType t) {

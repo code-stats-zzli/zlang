@@ -4,7 +4,10 @@ import z.lang.Token;
 import z.lang.ZType;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 public final class Ast {
     private Ast() {}
@@ -29,6 +32,19 @@ public final class Ast {
     }
 
     /** 原生函数声明：extern int math.sqrt(double x); */
+    /** 注解声明或使用：@Name 或 @Name(key=value, ...)。 */
+    public static final class Annotation {
+        public final String name;
+        public final Map<String, Expr> values;
+        public final Token token;
+
+        public Annotation(String name, Map<String, Expr> values, Token token) {
+            this.name = name;
+            this.values = values == null ? Collections.emptyMap() : Collections.unmodifiableMap(new LinkedHashMap<>(values));
+            this.token = token;
+        }
+    }
+
     public static final class ExternDecl {
         public final String namespace;
         public final String name;
@@ -56,6 +72,9 @@ public final class Ast {
         public final String superClass;
         public final List<String> interfaces;
         public final List<String> typeParams;
+        public final List<Annotation> annotations;
+        public final boolean isAnnotation;
+
         public ClassDecl(String name, List<FieldDecl> fields, List<MethodDecl> methods, ConstructorDecl constructor) {
             this(name, name, fields, methods, constructor, false, null, new ArrayList<String>(), new ArrayList<String>());
         }
@@ -74,6 +93,13 @@ public final class Ast {
         public ClassDecl(String name, String qualifiedName, List<FieldDecl> fields, List<MethodDecl> methods,
                          ConstructorDecl constructor, boolean isInterface, boolean isFinal,
                          String superClass, List<String> interfaces, List<String> typeParams) {
+            this(name, qualifiedName, fields, methods, constructor, isInterface, isFinal,
+                    superClass, interfaces, typeParams, new ArrayList<Annotation>(), false);
+        }
+        public ClassDecl(String name, String qualifiedName, List<FieldDecl> fields, List<MethodDecl> methods,
+                         ConstructorDecl constructor, boolean isInterface, boolean isFinal,
+                         String superClass, List<String> interfaces, List<String> typeParams,
+                         List<Annotation> annotations, boolean isAnnotation) {
             this.name = name;
             this.qualifiedName = qualifiedName == null || qualifiedName.isEmpty() ? name : qualifiedName;
             this.fields = fields;
@@ -84,6 +110,8 @@ public final class Ast {
             this.superClass = superClass;
             this.interfaces = interfaces;
             this.typeParams = typeParams;
+            this.annotations = annotations == null ? new ArrayList<Annotation>() : annotations;
+            this.isAnnotation = isAnnotation;
         }
         public String qualifiedName() { return qualifiedName; }
 
@@ -112,17 +140,23 @@ public final class Ast {
         public final boolean isPrivate;
         public final boolean isStatic;
         public final boolean isFinal;
+        public final List<Annotation> annotations;
         public FieldDecl(String name, ZType type, Expr initializer, boolean isPrivate) {
             this(name, type, initializer, isPrivate, false, false);
         }
         public FieldDecl(String name, ZType type, Expr initializer, boolean isPrivate,
                          boolean isStatic, boolean isFinal) {
+            this(name, type, initializer, isPrivate, isStatic, isFinal, new ArrayList<Annotation>());
+        }
+        public FieldDecl(String name, ZType type, Expr initializer, boolean isPrivate,
+                         boolean isStatic, boolean isFinal, List<Annotation> annotations) {
             this.name = name;
             this.type = type;
             this.initializer = initializer;
             this.isPrivate = isPrivate;
             this.isStatic = isStatic;
             this.isFinal = isFinal;
+            this.annotations = annotations == null ? new ArrayList<Annotation>() : annotations;
         }
     }
 
@@ -152,6 +186,8 @@ public final class Ast {
         public final String nativeName;
         public final List<String> throwsTypes;
         public final boolean isFinal;
+        public final List<Annotation> annotations;
+        public final Expr annotationDefault;
 
         public MethodDecl(String name, ZType returnType, List<Param> params, Block body,
                           boolean isStatic, boolean isPrivate, Token token) {
@@ -168,6 +204,13 @@ public final class Ast {
                           boolean isStatic, boolean isPrivate, Token token,
                           boolean isExtern, String nativeName, List<String> throwsTypes,
                           boolean isFinal) {
+            this(name, returnType, params, body, isStatic, isPrivate, token,
+                    isExtern, nativeName, throwsTypes, isFinal, new ArrayList<Annotation>(), null);
+        }
+        public MethodDecl(String name, ZType returnType, List<Param> params, Block body,
+                          boolean isStatic, boolean isPrivate, Token token,
+                          boolean isExtern, String nativeName, List<String> throwsTypes,
+                          boolean isFinal, List<Annotation> annotations, Expr annotationDefault) {
             this.name = name;
             this.returnType = returnType;
             this.params = params;
@@ -179,6 +222,8 @@ public final class Ast {
             this.nativeName = nativeName;
             this.throwsTypes = throwsTypes;
             this.isFinal = isFinal;
+            this.annotations = annotations == null ? new ArrayList<Annotation>() : annotations;
+            this.annotationDefault = annotationDefault;
         }
     }
 

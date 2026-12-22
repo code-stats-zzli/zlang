@@ -3,7 +3,9 @@ package z.lang;
 import z.lang.ast.Ast;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class Parser {
@@ -41,23 +43,26 @@ public final class Parser {
         List<Ast.ExternDecl> externs = new ArrayList<>();
         int entryCount = 0;
         while (!is(TokenType.EOF)) {
+            List<Ast.Annotation> annotations = parseAnnotations();
             int modifiers = parseModifiers();
             if (is(TokenType.EXTERN)) {
                 externs.add(parseExtern());
                 continue;
             }
-            if (is(TokenType.ENUM)) {
-                classes.add(parseEnum(modifiers, packageName));
+            if (is(TokenType.AT) && peek(1).type == TokenType.INTERFACE) {
+                classes.add(parseAnnotationDecl(modifiers, packageName));
+            } else if (is(TokenType.ENUM)) {
+                classes.add(parseEnum(modifiers, packageName, annotations));
             } else if (is(TokenType.INTERFACE) || is(TokenType.CLASS)) {
-                Ast.ClassDecl cls = parseClass(modifiers, packageName);
+                Ast.ClassDecl cls = parseClass(modifiers, packageName, annotations);
                 classes.add(cls);
             } else if (is(TokenType.FN)) {
                 // v1 兼容语法：fn name(params) -> type { ... }，顶层函数隐含 static
-                Ast.MethodDecl fn = parseV1Function(modifiers | MOD_STATIC);
+                Ast.MethodDecl fn = parseV1Function(modifiers | MOD_STATIC, annotations);
                 functions.add(fn);
                 if (fn.name.equals("main")) entryCount++;
             } else {
-                Ast.MethodDecl fn = parseMethodOrFunction(null, modifiers);
+                Ast.MethodDecl fn = parseMethodOrFunction(null, modifiers, annotations);
                 functions.add(fn);
                 if (fn.name.equals("main") && fn.isStatic) entryCount++;
             }
@@ -94,12 +99,79 @@ public final class Parser {
         return new Ast.ExternDecl(namespace, simple, returnType, params, kw);
     }
 
+    /** 解析声明或成员前的注解列表；@interface 留待专门分支处理。 */
+    private List<Ast.Annotation> parseAnnotations() {
+        List<Ast.Annotation> out = new ArrayList<>();
+        while (is(TokenType.AT) && peek(1).type != TokenType.INTERFACE) {
+            Token at = advance();
+            String name = parseQualifiedName();
+            Map<String, Ast.Expr> values = new LinkedHashMap<>();
+            if (is(TokenType.LPAREN)) {
+                advance();
+                if (!is(TokenType.RPAREN)) {
+                    do {
+                        if (is(TokenType.IDENT) && peek(1).type == TokenType.ASSIGN) {
+                            String key = advance().text;
+                            advance();
+                            values.put(key, parseAnnotationValue());
+                        } else {
+                            values.put("value", parseAnnotationValue());
+                        }
+                    } while (match(TokenType.COMMA));
+                }
+                expect(TokenType.RPAREN);
+            }
+            out.add(new Ast.Annotation(name, values, at));
+        }
+        return out;
+    }
+
+    private Ast.Expr parseAnnotationValue() {
+        if (is(TokenType.LBRACE)) {
+            Token t = advance();
+            List<Ast.Expr> items = new ArrayList<>();
+            if (!is(TokenType.RBRACE)) {
+                do { items.add(parseAnnotationValue()); } while (match(TokenType.COMMA));
+            }
+            expect(TokenType.RBRACE);
+            return new Ast.ArrayInit(t, ZType.STRING, items);
+        }
+        return parseExpression();
+    }
+
+    /** @interface Name { Type element() [default expr]; } */
+    private Ast.ClassDecl parseAnnotationDecl(int modifiers, String packageName) {
+        expect(TokenType.AT);
+        expect(TokenType.INTERFACE);
+        Token name = expect(TokenType.IDENT);
+        String qualified = packageName.isEmpty() ? name.text : packageName + "." + name.text;
+        expect(TokenType.LBRACE);
+        List<Ast.FieldDecl> fields = new ArrayList<>();
+        List<Ast.MethodDecl> methods = new ArrayList<>();
+        while (!is(TokenType.RBRACE)) {
+            if (is(TokenType.EOF)) throw error(peek(), "@interface 缺少 }");
+            List<Ast.Annotation> memberAnns = parseAnnotations();
+            ZType type = parseType();
+            Token member = expect(TokenType.IDENT);
+            expect(TokenType.LPAREN);
+            expect(TokenType.RPAREN);
+            Ast.Expr defaultValue = match(TokenType.DEFAULT) ? parseAnnotationValue() : null;
+            expect(TokenType.SEMI);
+            methods.add(new Ast.MethodDecl(member.text, type, new ArrayList<Ast.Param>(), null,
+                    true, false, member, false, null, new ArrayList<String>(), false, memberAnns, defaultValue));
+        }
+        expect(TokenType.RBRACE);
+        return new Ast.ClassDecl(name.text, qualified, fields, methods, null,
+                false, true, null, new ArrayList<String>(), new ArrayList<String>(),
+                new ArrayList<Ast.Annotation>(), true);
+    }
+
     /**
      * enum 语法降级为等价的 final 类：每个常量是一个 public static final 字段，
      * 在 &lt;clinit&gt; 中按声明顺序构造，附带 name()/ordinal()/values()/valueOf()。
      * 降级后解释器与编译器共享同一套语义，双模式天然一致。
      */
-    private Ast.ClassDecl parseEnum(int modifiers, String packageName) {
+    private Ast.ClassDecl parseEnum(int modifiers, String packageName, List<Ast.Annotation> annotations) {
         Token kw = expect(TokenType.ENUM);
         Token name = expect(TokenType.IDENT);
         String qualified = packageName.isEmpty() ? name.text : packageName + "." + name.text;
@@ -113,7 +185,15 @@ public final class Parser {
         StringBuilder extra = new StringBuilder();
         if (match(TokenType.SEMI)) {
             int start = pos;
-            while (!is(TokenType.RBRACE) && !is(TokenType.EOF)) advance();
+            int depth = 0;
+            while (!is(TokenType.EOF)) {
+                if (is(TokenType.LBRACE)) depth++;
+                else if (is(TokenType.RBRACE)) {
+                    if (depth == 0) break;
+                    depth--;
+                }
+                advance();
+            }
             extra.append(tokensToText(start, pos));
         }
         expect(TokenType.RBRACE);
@@ -158,7 +238,8 @@ public final class Parser {
         if (unit.classes.size() != 1) throw error(kw, "枚举降级失败");
         Ast.ClassDecl generated = unit.classes.get(0);
         return new Ast.ClassDecl(generated.name, qualified, generated.fields, generated.methods,
-                generated.constructor, false, true, null, generated.interfaces, generated.typeParams);
+                generated.constructor, false, true, null, generated.interfaces, generated.typeParams,
+                annotations, false);
     }
 
     /** 将 token 区间还原为等价源码文本（用于语法降级）。 */
@@ -176,7 +257,7 @@ public final class Parser {
         expect(TokenType.LPAREN);
         int subjectStart = pos;
         parseExpression();
-        String subject = tokensToText(subjectStart, pos - 1);
+        String subject = tokensToText(subjectStart, pos);
         expect(TokenType.RPAREN);
         expect(TokenType.LBRACE);
         List<String> cases = new ArrayList<>();
@@ -187,7 +268,7 @@ public final class Parser {
                 advance();
                 int labelStart = pos;
                 parseExpression();
-                String label = tokensToText(labelStart, pos - 1).trim();
+                String label = tokensToText(labelStart, pos).trim();
                 expect(TokenType.COLON);
                 StringBuilder body = new StringBuilder();
                 while (!is(TokenType.CASE) && !is(TokenType.DEFAULT)
@@ -265,6 +346,10 @@ public final class Parser {
     }
 
     private Ast.ClassDecl parseClass(int modifiers, String packageName) {
+        return parseClass(modifiers, packageName, new ArrayList<Ast.Annotation>());
+    }
+
+    private Ast.ClassDecl parseClass(int modifiers, String packageName, List<Ast.Annotation> annotations) {
         boolean isInterface = match(TokenType.INTERFACE);
         if (!isInterface) expect(TokenType.CLASS);
         Token name = expect(TokenType.IDENT);
@@ -287,6 +372,7 @@ public final class Parser {
         List<Ast.Stmt> staticInitStmts = new ArrayList<>();
         while (!is(TokenType.RBRACE)) {
             if (is(TokenType.EOF)) throw error(peek(), "类缺少 }");
+            List<Ast.Annotation> memberAnns = parseAnnotations();
             int memberMods = parseModifiers();
             if ((memberMods & MOD_STATIC) != 0 && is(TokenType.LBRACE)) {
                 Ast.Block block = parseBlock();
@@ -301,7 +387,8 @@ public final class Parser {
                 expect(TokenType.SEMI);
                 methods.add(new Ast.MethodDecl(memberName.text, returnType, params, null,
                         (memberMods & MOD_STATIC) != 0, (memberMods & MOD_PRIVATE) != 0, kw,
-                        true, qualified + "." + memberName.text, new ArrayList<String>()));
+                        true, qualified + "." + memberName.text, new ArrayList<String>(),
+                        false, memberAnns, null));
                 continue;
             }
             if (is(TokenType.IDENT) && peek().text.equals(name.text) && peek(1).type == TokenType.LPAREN) {
@@ -311,19 +398,19 @@ public final class Parser {
             }
             // v1 兼容语法：fn name(params) -> type { ... } 为实例方法
             if (is(TokenType.FN)) {
-                Ast.MethodDecl m = parseV1Function(memberMods);
+                Ast.MethodDecl m = parseV1Function(memberMods, memberAnns);
                 methods.add(m);
                 continue;
             }
             // v1 兼容语法：var name: type = init; 为字段
             if (is(TokenType.VAR)) {
-                fields.add(moveStaticInit(parseV1Field(memberMods), qualified, staticInitStmts));
+                fields.add(moveStaticInit(parseV1Field(memberMods, memberAnns), qualified, staticInitStmts));
                 continue;
             }
             ZType type = parseType();
             Token memberName = expect(TokenType.IDENT);
             if (is(TokenType.LPAREN)) {
-                Ast.MethodDecl method = parseMethodTail(memberName, type, memberMods);
+                Ast.MethodDecl method = parseMethodTail(memberName, type, memberMods, memberAnns);
                 methods.add(method);
                 if (method.name.equals("main")) throw error(memberName, "main 必须是顶层函数");
             } else {
@@ -334,7 +421,7 @@ public final class Parser {
                     Ast.Expr init = null;
                     if (match(TokenType.ASSIGN)) init = parseExpression();
                     fields.add(moveStaticInit(
-                            new Ast.FieldDecl(memberName.text, type, init, isPrivate, isStatic, isFinal),
+                            new Ast.FieldDecl(memberName.text, type, init, isPrivate, isStatic, isFinal, memberAnns),
                             qualified, staticInitStmts));
                     if (match(TokenType.COMMA)) {
                         memberName = expect(TokenType.IDENT);
@@ -353,7 +440,8 @@ public final class Parser {
                     new ArrayList<String>(), true));
         }
         return new Ast.ClassDecl(name.text, qualified, fields, methods, constructor,
-                isInterface, (modifiers & MOD_FINAL) != 0, superClass, interfaces, typeParams);
+                isInterface, (modifiers & MOD_FINAL) != 0, superClass, interfaces, typeParams,
+                annotations, false);
     }
 
     /** 把静态字段初始值转为 <clinit> 中的赋值语句，确保与 static {} 块严格按源码顺序执行。 */
@@ -365,7 +453,7 @@ public final class Parser {
         Ast.Expr target = new Ast.FieldAccess(new Ast.Var(at, qualified), field.name, at);
         staticInitStmts.add(new Ast.ExprStmt(at, new Ast.Assign(target, assign, field.initializer)));
         return new Ast.FieldDecl(field.name, field.type, null, field.isPrivate,
-                field.isStatic, field.isFinal);
+                field.isStatic, field.isFinal, field.annotations);
     }
 
     private List<String> parseTypeParams() {
@@ -382,24 +470,34 @@ public final class Parser {
 
     /** fn name(p1: T1, ...) -> R { ... }；无 -> 时返回 void。 */
     private Ast.MethodDecl parseV1Function(int modifiers) {
+        return parseV1Function(modifiers, new ArrayList<Ast.Annotation>());
+    }
+
+    private Ast.MethodDecl parseV1Function(int modifiers, List<Ast.Annotation> annotations) {
         expect(TokenType.FN);
         Token name = expect(TokenType.IDENT);
         List<Ast.Param> params = parseV1Params();
         ZType returnType = match(TokenType.ARROW) ? parseType() : ZType.VOID;
         Ast.Block body = parseBlock();
         return new Ast.MethodDecl(name.text, returnType, params, body,
-                (modifiers & MOD_STATIC) != 0, (modifiers & MOD_PRIVATE) != 0, name);
+                (modifiers & MOD_STATIC) != 0, (modifiers & MOD_PRIVATE) != 0, name,
+                false, null, new ArrayList<String>(), false, annotations, null);
     }
 
     /** var name: type [= init]; */
     private Ast.FieldDecl parseV1Field(int modifiers) {
+        return parseV1Field(modifiers, new ArrayList<Ast.Annotation>());
+    }
+
+    private Ast.FieldDecl parseV1Field(int modifiers, List<Ast.Annotation> annotations) {
         expect(TokenType.VAR);
         Token name = expect(TokenType.IDENT);
         expect(TokenType.COLON);
         ZType type = parseType();
         Ast.Expr init = match(TokenType.ASSIGN) ? parseExpression() : null;
         expect(TokenType.SEMI);
-        return new Ast.FieldDecl(name.text, type, init, (modifiers & MOD_PRIVATE) != 0);
+        return new Ast.FieldDecl(name.text, type, init, (modifiers & MOD_PRIVATE) != 0,
+                false, false, annotations);
     }
 
     /** var name: type [= init];（语句级） */
@@ -438,12 +536,22 @@ public final class Parser {
     }
 
     private Ast.MethodDecl parseMethodOrFunction(String className, int modifiers) {
+        return parseMethodOrFunction(className, modifiers, new ArrayList<Ast.Annotation>());
+    }
+
+    private Ast.MethodDecl parseMethodOrFunction(String className, int modifiers,
+                                                  List<Ast.Annotation> annotations) {
         ZType type = parseType();
         Token name = expect(TokenType.IDENT);
-        return parseMethodTail(name, type, modifiers);
+        return parseMethodTail(name, type, modifiers, annotations);
     }
 
     private Ast.MethodDecl parseMethodTail(Token name, ZType returnType, int modifiers) {
+        return parseMethodTail(name, returnType, modifiers, new ArrayList<Ast.Annotation>());
+    }
+
+    private Ast.MethodDecl parseMethodTail(Token name, ZType returnType, int modifiers,
+                                           List<Ast.Annotation> annotations) {
         List<Ast.Param> params = parseParams();
         List<String> throwsTypes = new ArrayList<>();
         if (match(TokenType.THROWS)) {
@@ -454,7 +562,7 @@ public final class Parser {
         if (body == null) advance();
         return new Ast.MethodDecl(name.text, returnType, params, body,
                 (modifiers & MOD_STATIC) != 0, (modifiers & MOD_PRIVATE) != 0, name,
-                false, null, throwsTypes, (modifiers & MOD_FINAL) != 0);
+                false, null, throwsTypes, (modifiers & MOD_FINAL) != 0, annotations, null);
     }
 
     private Ast.ConstructorDecl parseConstructor() {
@@ -693,7 +801,20 @@ public final class Parser {
         if (!is(TokenType.LPAREN)) return false;
         Token next = peek(1);
         if (isPrimitiveType(next.type)) return peek(2).type == TokenType.RPAREN;
-        return next.type == TokenType.IDENT && peek(2).type == TokenType.RPAREN;
+        // (Name) 既可能是强转也可能是括号表达式；只有其后紧跟表达式起始符号时才判为强转。
+        if (next.type == TokenType.IDENT && peek(2).type == TokenType.RPAREN) {
+            TokenType after = peek(3).type;
+            switch (after) {
+                case IDENT: case PRINT: case THIS: case SUPER: case NEW:
+                case NULL: case TRUE: case FALSE: case LPAREN:
+                case INT_LIT: case LONG_LIT: case FLOAT_LIT: case DOUBLE_LIT:
+                case CHAR_LIT: case STRING_LIT: case PLUS: case MINUS: case BANG:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+        return false;
     }
 
     private Ast.Expr parsePostfix() {
