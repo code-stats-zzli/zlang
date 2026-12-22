@@ -61,9 +61,26 @@ class StdlibLibraryTest {
             + "    if (Time.now() > 0L) print(1);\n"
             + "    Console.writeInt(42);\n"
             + "    print(count(std.util.Counter));\n"
+            + "    print(std.lang.Integer.toString(123));\n"
+            + "    print(std.lang.Integer.parse(\"456\"));\n"
+            + "    std.lang.StringBuilder sb = new std.lang.StringBuilder();\n"
+            + "    sb.append(\"a\").appendInt(7);\n"
+            + "    print(sb.toString());\n"
+            + "    print(std.text.Strings.upper(\"ab\"));\n"
+            + "    print(std.text.Strings.trim(\"  x  \"));\n"
+            + "    print(std.math.MathExt.floor(2.9));\n"
+            + "    print(std.math.MathExt.sign(-3.5));\n"
+            + "    std.util.StringList sl = new std.util.StringList();\n"
+            + "    sl.add(\"p\"); sl.add(\"q\");\n"
+            + "    print(sl.get(1));\n"
+            + "    std.util.Pair<String, String> pair = new std.util.Pair<String, String>(\"k\", \"v\");\n"
+            + "    print(pair.getSecond());\n"
+            + "    print(std.json.Json.field(\"a\", \"1\"));\n"
+            + "    print(std.time.Clock.now() > 0L ? 1 : 0);\n"
             + "}\n";
 
-    private static final String EXPECTED = "5\n8\n5\n1\n2\n8\n10\n3.0\n1\n42\n1";
+    private static final String EXPECTED =
+            "5\n8\n5\n1\n2\n8\n10\n3.0\n1\n42\n1\n123\n456\na7\nAB\nx\n2.0\n-1\nq\nv\n\"a\":1\n1";
 
     /** 直接编译 stdlib/ 下全部 Z 源码，不依赖 build/ 目录是否预先生成。 */
     private static ZbcLibrary buildStdlib() throws IOException {
@@ -84,11 +101,15 @@ class StdlibLibraryTest {
     }
 
     @Test
-    void stdlibContainsSixClassesWithSignatures() throws IOException {
+    void stdlibContainsAllClassesWithSignatures() throws IOException {
         ZbcLibrary library = buildStdlib();
-        assertEquals(6, library.size());
-        List<String> expected = Arrays.asList("std.io.Console", "std.math.Math",
-                "std.util.ArrayUtil", "std.util.Counter", "std.util.IntList", "std.time.Time");
+        assertEquals(15, library.size());
+        List<String> expected = Arrays.asList(
+                "std.io.Console", "std.json.Json", "std.lang.Double", "std.lang.Integer",
+                "std.lang.StringBuilder", "std.math.Math", "std.math.MathExt",
+                "std.text.Strings", "std.time.Clock", "std.time.Time",
+                "std.util.ArrayUtil", "std.util.Counter", "std.util.IntList",
+                "std.util.Pair", "std.util.StringList");
         for (String name : expected) {
             assertTrue(library.contains(name), "缺少标准类: " + name);
             assertEquals(name, Zbc3.signature(library.classes().get(name)).qualifiedName());
