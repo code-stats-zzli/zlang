@@ -23,7 +23,17 @@ public final class Bytecode {
         JMP, JMP_IF_FALSE, JMP_IF_TRUE,
         CALL, CALL_VIRTUAL, NEW, CONVERT,
         PRINT, POP, DUP, SWAP, NOP, RETURN, HALT,
-        INSTANCES
+        INSTANCES, LDC_STRING
+    }
+
+    /** 方法表键：方法名 + 参数类型列表（重载按签名区分，不含返回类型）。 */
+    public static String methodKey(String name, List<ZType> paramTypes) {
+        StringBuilder sb = new StringBuilder(name).append('(');
+        for (int i = 0; i < paramTypes.size(); i++) {
+            if (i > 0) sb.append(',');
+            sb.append(paramTypes.get(i).descriptor());
+        }
+        return sb.append(')').toString();
     }
 
     public static final class Instr implements Serializable {

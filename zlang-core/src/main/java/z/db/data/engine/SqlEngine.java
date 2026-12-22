@@ -275,7 +275,6 @@ public final class SqlEngine {
                 break;
             }
             case ADD_METHOD: {
-                if (next.method(cmd.name) != null) throw new IllegalArgumentException("方法已存在: " + cmd.name);
                 // 探针必须带上已有字段与已有方法：新方法体里几乎必然用 this.<字段> 或调旧方法，
                 // 只拿一个空壳类去校验会误报「没有字段」。
                 StringBuilder probeSrc = new StringBuilder();
@@ -295,6 +294,11 @@ public final class SqlEngine {
                 SemaCheck.check(probe);
                 ClassDef rebuilt = buildFromSource(def.name, probeSrc.toString());
                 ClassDef.MethodDef md = rebuilt.methods.get(rebuilt.methods.size() - 1);
+                for (ClassDef.MethodDef exist : next.methods) {
+                    if (exist.name.equals(md.name) && exist.descriptor.equals(md.descriptor)) {
+                        throw new IllegalArgumentException("方法已存在: " + md.name + md.descriptor);
+                    }
+                }
                 next.methods.add(md);
                 break;
             }
@@ -462,7 +466,7 @@ public final class SqlEngine {
         Catalog snapshot = cat;
         Ast.Program program = Parser.parse(SchemaSource.renderProgram(snapshot.all()));
         SemaCheck.check(program);
-        Interpreter interpreter = new Interpreter(program, out);
+        Interpreter interpreter = interpreter(program);
         List<Object> args = new ArrayList<>();
         for (Object arg : cmd.args) args.add(resolveLiteral(arg, st));
         Object result = interpreter.callMethod(obj, cmd.method, args);
@@ -486,7 +490,7 @@ public final class SqlEngine {
             Interpreter interpreter = new Interpreter(program, line -> {
                 printed.add(line);
                 if (out != null) out.accept(line);
-            });
+            }, null, null, SqlEngine.this::activeStore);
             Object result = interpreter.runMain(new ArrayList<>());
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("return", Values.print(result));
@@ -504,7 +508,7 @@ public final class SqlEngine {
                     + " ADD METHOD <名> AS $$ ... $$ 加方法后再 RUN");
         }
         String method = cmd.method == null ? def.methods.get(0).name : cmd.method;
-        ClassDef.MethodDef md = def.method(method);
+        ClassDef.MethodDef md = def.method(method, cmd.args.size());
         if (md == null) {
             throw new IllegalArgumentException("类 " + cmd.className + " 没有方法: " + method
                     + "（现有: " + methodNames(def) + "）");
@@ -518,7 +522,7 @@ public final class SqlEngine {
         // 一次渲染、一次校验、一个解释器：所有实例共享同一份已编译程序
         Ast.Program program = Parser.parse(SchemaSource.renderProgram(cat.all()));
         SemaCheck.check(program);
-        Interpreter interpreter = new Interpreter(program, out);
+        Interpreter interpreter = interpreter(program);
 
         List<Object> args = new ArrayList<>();
         for (Object arg : cmd.args) args.add(resolveLiteral(arg, st));
@@ -608,7 +612,12 @@ public final class SqlEngine {
         return String.valueOf(actual).compareTo(String.valueOf(expected));
     }
 
-    /** 字面量中若含 @引用，解析为对象；否则原样返回。 */
+    /** 以当前生效对象表装配解释器：运行时分配、字符串驻留与 count() 共用同一张表。 */
+    private Interpreter interpreter(Ast.Program program) {
+        return new Interpreter(program, out, null, null, this::activeStore);
+    }
+
+    /** 字面量中若含 @引用，解析为对象；字符串字面量驻留为 ZString。 */
     private Object resolveLiteral(Object value, ObjectStore st) {
         if (value instanceof ZObject && ((ZObject) value).className.equals("@ref")) {
             long oid = ((ZObject) value).oid;
@@ -617,6 +626,7 @@ public final class SqlEngine {
             if (ref == null) throw new IllegalArgumentException("引用的对象不存在: @" + oid);
             return ref;
         }
+        if (value instanceof String && st != null) return st.intern((String) value);
         return value;
     }
 

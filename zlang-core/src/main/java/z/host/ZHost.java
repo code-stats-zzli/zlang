@@ -17,6 +17,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -141,7 +142,7 @@ public final class ZHost {
         synchronized (lock) {
             if (source == null || source.trim().isEmpty()) throw new IllegalArgumentException("源码为空");
             try {
-                ZEngine engine = ZEngine.withOutputAndInstanceCount(this::recordOutput, this::instanceCount);
+                ZEngine engine = ZEngine.withStore(this::recordOutput, () -> ensureSqlEngine().store());
                 LoadResult result = engine.loadSource(catalogSourcePrefix(source), "<host>");
                 zEngine = engine;
                 loadedSource = source;
@@ -232,14 +233,11 @@ public final class ZHost {
                     }
                 }
             }
+            // 统一对象表后，运行时分配的对象已直接写入 ObjectStore，这里只做类注册与核对。
             for (ZObject obj : zEngine.liveObjects()) {
                 if (!engine.catalog().has(obj.className)) continue;
-                if (engine.store().contains(obj.oid)) {
-                    existing++;
-                    continue;
-                }
-                engine.store().put(obj);
-                objects++;
+                if (engine.store().contains(obj.oid)) existing++;
+                else objects++;
             }
             summary.put("registeredClasses", registered);
             summary.put("objectsAdded", objects);
@@ -291,7 +289,7 @@ public final class ZHost {
                 throw new IllegalArgumentException("源码目录不存在: " + dir);
             }
             try {
-                ZEngine engine = ZEngine.withOutputAndInstanceCount(this::recordOutput, this::instanceCount);
+                ZEngine engine = ZEngine.withStore(this::recordOutput, () -> ensureSqlEngine().store());
                 LoadResult result = engine.loadDirectory(dir);
                 zEngine = engine;
                 loadedSource = "目录加载: " + dir.toAbsolutePath().normalize();
@@ -325,7 +323,7 @@ public final class ZHost {
 
     private void ensureEngine() {
         if (zEngine == null) {
-            ZEngine engine = ZEngine.withOutputAndInstanceCount(this::recordOutput, this::instanceCount);
+            ZEngine engine = ZEngine.withStore(this::recordOutput, () -> ensureSqlEngine().store());
             LoadResult result = engine.loadSource(catalogSourcePrefix(DEFAULT_SOURCE), "<default>");
             zEngine = engine;
             loadedSource = DEFAULT_SOURCE;
@@ -635,8 +633,29 @@ public final class ZHost {
                 }
             }
 
+            // 内置 String 类：只要对象表中存在字符串实例就展示，标注 builtin 供前端折叠。
+            int stringCount = store.count("String");
+            if (stringCount > 0) {
+                Map<String, Object> n = new LinkedHashMap<>();
+                n.put("id", "class:String");
+                n.put("kind", "class");
+                n.put("label", "String");
+                n.put("name", "String");
+                n.put("builtin", true);
+                n.put("version", 1);
+                n.put("fields", new ArrayList<String>());
+                n.put("methods", new ArrayList<>(Arrays.asList("length()", "charAt(int)",
+                        "substring(int,int)", "equals(String)", "isEmpty()",
+                        "indexOf(String)", "concat(String)", "parseInt()", "toString()")));
+                n.put("instances", stringCount);
+                n.put("ddl", "");
+                nodes.add(n);
+            }
+
             int objectCount = 0;
-            for (String name : catalog.names()) {
+            List<String> objectClasses = new ArrayList<>(catalog.names());
+            if (stringCount > 0) objectClasses.add("String");
+            for (String name : objectClasses) {
                 for (ZObject obj : store.ofClass(name)) {
                     objectCount++;
                     String oid = "@" + obj.oid;
@@ -664,6 +683,11 @@ public final class ZHost {
                     on.put("label", oid);
                     on.put("oid", oid);
                     on.put("className", name);
+                    if (obj instanceof z.runtime.ZString) {
+                        on.put("builtin", true);
+                        on.put("label", oid + " " + ((z.runtime.ZString) obj).value());
+                        values.put("value", ((z.runtime.ZString) obj).value());
+                    }
                     on.put("values", values);
                     nodes.add(on);
 
@@ -748,6 +772,24 @@ public final class ZHost {
             ClassDef def = catalog.get(name);
             total += store.ofClass(name).size();
             classes.add(classDetail(def, catalog, store));
+        }
+        int stringCount = store.count("String");
+        if (stringCount > 0) {
+            total += stringCount;
+            Map<String, Object> builtin = new LinkedHashMap<>();
+            builtin.put("name", "String");
+            builtin.put("builtin", true);
+            builtin.put("version", 1);
+            builtin.put("fieldCount", 0);
+            builtin.put("methodCount", 9);
+            builtin.put("instances", stringCount);
+            builtin.put("ddl", "");
+            builtin.put("source", "");
+            builtin.put("fields", new ArrayList<>());
+            builtin.put("methods", new ArrayList<>());
+            builtin.put("objects", new ArrayList<>());
+            builtin.put("references", new LinkedHashMap<>());
+            classes.add(builtin);
         }
         m.put("classCount", catalog.size());
         m.put("objectCount", total);

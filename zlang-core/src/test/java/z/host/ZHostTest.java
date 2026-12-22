@@ -44,7 +44,8 @@ class ZHostTest {
         @SuppressWarnings("unchecked")
         Map<String, Object> sql = (Map<String, Object>) snapshot.get("sqlEngine");
         assertEquals(1, sql.get("classCount"));
-        assertEquals(1, sql.get("objectCount"));
+        // 统一对象表后，源码里的 new Acc(2) 与 SQL INSERT 的 Acc 共用同一张对象表
+        assertEquals(2, sql.get("objectCount"));
     }
 
     @Test

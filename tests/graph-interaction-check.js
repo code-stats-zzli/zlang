@@ -450,5 +450,11 @@ ok(!splitter.classList.contains('dragging'), '松开分隔条应退出拖动状�
 App.$('sqlConsoleClearBtn').onclick();
 ok(App.$('sqlConsoleOutput').children.length === 0, '清屏应清空控制台输出');
 
+// 内置 String 类可在关系图折叠
+ok(html.indexOf('id="graphHideBuiltin"') >= 0, '关系图工具栏应有隐藏 String 开关');
+ok(cssText.indexOf('.graph-toggle') >= 0, '隐藏 String 开关应有样式');
+ok(code.indexOf('n.builtin') >= 0 && code.indexOf('visibleIds') >= 0,
+  '关系图应根据 builtin 标记过滤 String 节点与关联边');
+
 console.log('graph interaction checks: ' + checks + '/' + checks + ' passed');
 process.exit(0);

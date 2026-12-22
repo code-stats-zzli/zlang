@@ -122,6 +122,11 @@ public final class Values {
     }
 
     public static Object binary(TokenType op, Object left, Object right) {
+        return binary(op, left, right, null);
+    }
+
+    /** 带统一对象表的二元运算：支持 String 拼接与内容相等。 */
+    public static Object binary(TokenType op, Object left, Object right, ObjectTable table) {
         switch (op) {
             case AND_AND:
                 return ((Boolean) left) && ((Boolean) right);
@@ -131,6 +136,11 @@ public final class Values {
             case NE:
                 boolean equal = valueEquals(left, right);
                 return op == TokenType.EQ ? equal : !equal;
+            case PLUS:
+                if (left instanceof ZString || right instanceof ZString) {
+                    return StringMethods.concat(table, left, right);
+                }
+                break;
             default:
                 break;
         }
@@ -265,6 +275,10 @@ public final class Values {
 
     private static boolean valueEquals(Object a, Object b) {
         if (a == null || b == null) return a == b;
+        if (a instanceof ZString || b instanceof ZString) {
+            return a instanceof ZString && b instanceof ZString
+                    && ((ZString) a).value().equals(((ZString) b).value());
+        }
         if (a instanceof Number && b instanceof Number) {
             Object[] p = promote(a, b);
             if (p[0] instanceof Double) return ((Double) p[0]).doubleValue() == ((Double) p[1]).doubleValue();

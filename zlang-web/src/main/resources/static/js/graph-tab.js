@@ -18,6 +18,8 @@
   App.register('graph', {
     init: function () {
       bindClick('graphRefreshBtn', function () { loadGraph(); });
+      var hideBuiltin = App.$('graphHideBuiltin');
+      if (hideBuiltin) hideBuiltin.onchange = function () { render(); };
       bindClick('graphZoomInBtn', function () { zoomBy(1.2); });
       bindClick('graphZoomOutBtn', function () { zoomBy(1 / 1.2); });
       bindClick('graphZoomResetBtn', resetView);
@@ -91,8 +93,16 @@
     var canvas = App.$('graphCanvas');
     var empty = App.$('graphEmpty');
     if (!canvas) return;
-    var nodes = graphData.nodes || [];
-    var edges = graphData.edges || [];
+    var toggle = App.$('graphHideBuiltin');
+    var hideBuiltin = !!(toggle && toggle.checked);
+    var nodes = (graphData.nodes || []).filter(function (n) {
+      return !(hideBuiltin && n.builtin);
+    });
+    var visibleIds = {};
+    nodes.forEach(function (n) { visibleIds[n.id] = true; });
+    var edges = (graphData.edges || []).filter(function (e) {
+      return visibleIds[e.from] && visibleIds[e.to];
+    });
     var classes = nodes.filter(function (n) { return n.kind === 'class'; });
     var objects = nodes.filter(function (n) { return n.kind === 'object'; });
     var byId = {};

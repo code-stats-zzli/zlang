@@ -35,7 +35,11 @@ public final class Compiler {
     private void compileClass(Ast.ClassDecl cls) {
         Bytecode.ClassCode cc = new Bytecode.ClassCode(cls.name);
         for (Ast.FieldDecl f : cls.fields) cc.fields.add(new Bytecode.FieldCode(f.name, f.type));
-        for (Ast.MethodDecl m : cls.methods) cc.methods.put(m.name, compileMethod(m, cls.name));
+        for (Ast.MethodDecl m : cls.methods) {
+            List<ZType> paramTypes = new ArrayList<>();
+            for (Ast.Param p : m.params) paramTypes.add(p.type);
+            cc.methods.put(Bytecode.methodKey(m.name, paramTypes), compileMethod(m, cls.name));
+        }
         if (cls.constructor != null) {
             cc.constructor = compileConstructor(cls);
         } else if (hasInitializer(cls)) {
@@ -136,7 +140,12 @@ public final class Compiler {
 
         void expr(Ast.Expr expr) {
             if (expr instanceof Ast.Literal) {
-                emit(Bytecode.Instr.of(Bytecode.Op.PUSH_CONST, ((Ast.Literal) expr).value));
+                Ast.Literal lit = (Ast.Literal) expr;
+                if (lit.type.isString()) {
+                    emit(Bytecode.Instr.of(Bytecode.Op.LDC_STRING, lit.value));
+                } else {
+                    emit(Bytecode.Instr.of(Bytecode.Op.PUSH_CONST, lit.value));
+                }
                 return;
             }
             if (expr instanceof Ast.Var) {

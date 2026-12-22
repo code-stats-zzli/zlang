@@ -23,7 +23,10 @@ public final class Sema {
     }
 
     private void checkAll() {
+        // 内置 String 标准库类：以 ZObject 承载，占 oid、进关系图、可被 count(String) 统计。
+        classes.put("String", builtinStringClass());
         for (Ast.ClassDecl c : program.classes) {
+            if ("String".equals(c.name)) throw typeError(null, "内置类 String 不可重定义");
             if (classes.put(c.name, c) != null) throw typeError(null, "类重复定义: " + c.name);
         }
         for (Ast.MethodDecl f : program.functions) {
@@ -37,6 +40,26 @@ public final class Sema {
 
         for (Ast.ClassDecl c : program.classes) checkClass(c);
         for (Ast.MethodDecl f : program.functions) checkMethod(f, null, false);
+    }
+
+    private static Ast.ClassDecl builtinStringClass() {
+        java.util.List<Ast.MethodDecl> methods = new ArrayList<>();
+        methods.add(builtinMethod("length", ZType.INT));
+        methods.add(builtinMethod("charAt", ZType.CHAR, new Ast.Param("index", ZType.INT)));
+        methods.add(builtinMethod("substring", ZType.STRING,
+                new Ast.Param("begin", ZType.INT), new Ast.Param("end", ZType.INT)));
+        methods.add(builtinMethod("equals", ZType.BOOLEAN, new Ast.Param("other", ZType.STRING)));
+        methods.add(builtinMethod("isEmpty", ZType.BOOLEAN));
+        methods.add(builtinMethod("indexOf", ZType.INT, new Ast.Param("needle", ZType.STRING)));
+        methods.add(builtinMethod("concat", ZType.STRING, new Ast.Param("other", ZType.STRING)));
+        methods.add(builtinMethod("parseInt", ZType.INT));
+        methods.add(builtinMethod("toString", ZType.STRING));
+        return new Ast.ClassDecl("String", new ArrayList<>(), methods, null);
+    }
+
+    private static Ast.MethodDecl builtinMethod(String name, ZType returnType, Ast.Param... params) {
+        return new Ast.MethodDecl(name, returnType, java.util.Arrays.asList(params),
+                new Ast.Block(null, new ArrayList<>()), false, false, null);
     }
 
     private void checkClass(Ast.ClassDecl c) {
@@ -164,6 +187,9 @@ public final class Sema {
                 if (!compatibleForEquality(left, right)) throw typeError(b.op, "不可比较的类型: " + left + " 与 " + right);
                 return ZType.BOOLEAN;
             }
+            if (b.op.type == TokenType.PLUS && (left.isString() || right.isString())) {
+                return ZType.STRING;
+            }
             if (!left.isNumeric() || !right.isNumeric()) throw typeError(b.op, "算术运算要求数值类型");
             if (b.op.type == TokenType.LT || b.op.type == TokenType.LE
                     || b.op.type == TokenType.GT || b.op.type == TokenType.GE) return ZType.BOOLEAN;
@@ -202,6 +228,9 @@ public final class Sema {
         }
         if (expr instanceof Ast.New) {
             Ast.New n = (Ast.New) expr;
+            if ("String".equals(n.className)) {
+                throw typeError(n.token, "String 是内置类，请使用字符串字面量创建");
+            }
             Ast.ClassDecl cls = classes.get(n.className);
             if (cls == null) throw typeError(n.token, "未知类: " + n.className);
             if (cls.constructor == null && !n.args.isEmpty()) throw typeError(n.token, cls.name + " 没有构造器");
@@ -247,8 +276,10 @@ public final class Sema {
             String name = ((Ast.Var) call.callee).name;
             if (name.equals("print")) {
                 if (argTypes.size() != 1 || (!argTypes.get(0).isNumeric()
-                        && !argTypes.get(0).equals(ZType.BOOLEAN) && !argTypes.get(0).equals(ZType.CHAR))) {
-                    throw typeError(call.token, "print 参数必须是八种基本类型之一");
+                        && !argTypes.get(0).equals(ZType.BOOLEAN)
+                        && !argTypes.get(0).equals(ZType.CHAR)
+                        && !argTypes.get(0).isString())) {
+                    throw typeError(call.token, "print 参数必须是八种基本类型或 String");
                 }
                 return ZType.VOID;
             }
@@ -258,12 +289,8 @@ public final class Sema {
                 return fn.returnType;
             }
             if (owner != null) {
-                for (Ast.MethodDecl m : owner.methods) {
-                    if (m.name.equals(name) && (isStatic == m.isStatic || !isStatic)) {
-                        checkArgTypes(call.token, m.params, argTypes);
-                        return m.returnType;
-                    }
-                }
+                Ast.MethodDecl m = findMethod(owner.methods, name, argTypes, isStatic, call.token);
+                return m.returnType;
             }
             throw typeError(call.token, "未定义函数或方法: " + name);
         }
@@ -272,15 +299,53 @@ public final class Sema {
             ZType objectType = typeOf(f.object, env, owner, isStatic);
             Ast.ClassDecl cls = classes.get(objectType.className);
             if (cls == null) throw typeError(f.token, "未知类型: " + objectType);
-            for (Ast.MethodDecl m : cls.methods) {
-                if (m.name.equals(f.name)) {
-                    checkArgTypes(call.token, m.params, argTypes);
-                    return m.returnType;
-                }
-            }
-            throw typeError(f.token, cls.name + " 没有方法 " + f.name);
+            Ast.MethodDecl m = findMethod(cls.methods, f.name, argTypes, false, f.token);
+            return m.returnType;
         }
         throw typeError(call.token, "不可调用的表达式");
+    }
+
+    /** 按方法名与实参类型选择重载；参数不匹配时给出明确诊断。 */
+    private static Ast.MethodDecl findMethod(List<Ast.MethodDecl> methods, String name,
+                                             List<ZType> argTypes, boolean requireStatic, Token token) {
+        List<Ast.MethodDecl> candidates = new ArrayList<>();
+        for (Ast.MethodDecl m : methods) {
+            if (!m.name.equals(name)) continue;
+            if (requireStatic && !m.isStatic) continue;
+            if (m.params.size() != argTypes.size()) continue;
+            boolean match = true;
+            for (int i = 0; i < argTypes.size(); i++) {
+                if (!isAssignable(m.params.get(i).type, argTypes.get(i), null)) {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) candidates.add(m);
+        }
+        if (candidates.isEmpty()) {
+            throw typeError(token, "没有匹配的方法 " + name + "(" + joinTypes(argTypes) + ")");
+        }
+        // 选择参数类型最精确的重载（数值提升时窄类型优先）
+        Ast.MethodDecl best = candidates.get(0);
+        for (int i = 1; i < candidates.size(); i++) {
+            if (rank(candidates.get(i).params) < rank(best.params)) best = candidates.get(i);
+        }
+        return best;
+    }
+
+    private static int rank(List<Ast.Param> params) {
+        int sum = 0;
+        for (Ast.Param p : params) sum += Math.max(0, p.type.rank());
+        return sum;
+    }
+
+    private static String joinTypes(List<ZType> types) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < types.size(); i++) {
+            if (i > 0) sb.append(',');
+            sb.append(types.get(i));
+        }
+        return sb.toString();
     }
 
     private void checkArgs(Token token, List<Ast.Param> params, List<Ast.Expr> args,
@@ -347,7 +412,7 @@ public final class Sema {
             if (i > 0) sb.append(',');
             sb.append(m.params.get(i).type.descriptor());
         }
-        return sb.append(')').append(m.returnType.descriptor()).toString();
+        return sb.append(')').toString();
     }
 
     private static IllegalArgumentException typeError(Token token, String message) {

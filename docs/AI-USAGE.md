@@ -40,7 +40,13 @@
 
 SQL 现支持 `RUN CLASS [CALL m(args)]` 批量执行实例方法、`RUN SOURCE $$...$$` 直接跑一段 Z 程序，以及 `$$` 美元块原样承载 Z 源码；`RUN` 是求值命令，不写 WAL。多语句切分统一走 `z.sql.SqlStatements`，不要在各入口重复写分号切分逻辑。
 
-**内置 `count(类名)`**：语言级内置函数（非 SQL 命令），参数是类名标识符，返回数据平面中该类当前实例数。贯穿 `Sema`（识别为 int）、`Interpreter`（`ToIntFunction<String>` 数据源）、`Compiler`/`Vm`（`INSTANCES` 指令）四层；`ZHost` 用 `withOutputAndInstanceCount` 注入 `SqlEngine.store().count(name)` 的实时查询。示例 `demos/live-graph/main.z` 用 `if (count(Sensor) >= 100 ...) return;` 让源码自己封顶对象数。新增类似内置函数时：Sema 开特例、解释器在参数求值前拦截类名参数、编译器发新指令、VM 加分支，并保持源码直跑与编译执行一致。
+**内置 `count(类名)`**：语言级内置函数（非 SQL 命令），参数是类名标识符，返回数据平面中该类当前实例数。贯穿 `Sema`（识别为 int）、`Interpreter`（`ToIntFunction<String>` 数据源）、`Compiler`/`Vm`（`INSTANCES` 指令）四层；`ZHost` 用 `ZEngine.withStore` 注入 `SqlEngine::store`，计数从统一对象表实时读取。示例 `demos/live-graph/main.z` 用 `if (count(Sensor) >= 100 ...) return;` 让源码自己封顶对象数。新增类似内置函数时：Sema 开特例、解释器在参数求值前拦截类名参数、编译器发新指令、VM 加分支，并保持源码直跑与编译执行一致。
+
+**统一对象表不变量**：`ZObject` 不再有静态 `NEXT_OID`；oid 唯一由 `ObjectStore.allocateOid()` 分配。`ObjectHeap` 通过 `Supplier<ObjectTable>` 持有当前生效表（兼容事务提交替换），`alloc()` 直接写入该表，`collect()` 从表中移除未标记对象。`ZHost.publishSourceObjects()` 只负责注册类与核对统计，不再搬运对象。新增运行时对象分配路径时必须走 `ObjectHeap.alloc` 或 `ObjectTable.allocateOid()+put`，禁止另建计数器。
+
+**方法重载**：`Sema` 按方法名 + 参数类型选重载（重复签名不含返回类型）；`Bytecode.ClassCode.methods` 以 `Bytecode.methodKey(name, paramTypes)` 为键，`Interpreter` 与 `Vm` 按方法名 + 实参运行时类型选择重载。禁止再按方法名单点索引类方法表。
+
+**String 标准库类**：`ZType.STRING = ZType.ref("String")`，不新增 `Kind`；`ZString extends ZObject` 占 oid、进关系图；`ObjectStore.intern` 驻留字面量，拼接走 `StringMethods.newString` 非驻留分配；字节码用 `LDC_STRING` 存文本而非对象引用；`Interpreter` 与 `Vm` 共享 `StringMethods` 与 `Values.binary(..., ObjectTable)`。完整规格见 `spec/String-standard-library-design.md`，测试见 `z.P0AndStringTest`。
 
 ---
 
@@ -260,10 +266,10 @@ spec/Z2-Java-SQL-Design.md 第 5-7 节
 AI 生成 Z2 代码时必须遵守：
 
 1. 所有变量、参数、字段、返回值都要显式类型。
-2. 只用八种基础数据类型：`byte short int long float double char boolean`。
+2. 基本类型用八种：`byte short int long float double char boolean`；文本用标准库 `String`（`"..."`，占 oid、按内容驻留、`==` 比较内容）。
 3. `void` 只用于不返回值的方法。
 4. 引用类型必须是已存在的类名；`null` 只能用于引用。
-5. 不要假设有 `String`、`Array`、异常、继承或泛型，除非规格明确升级。
+5. 不要假设有 `Array`、异常、继承或泛型；`String` 已实现为标准库类，但不支持 `new String(...)`。
 6. 整数字面量要匹配类型：`long` 用 `L`，`float` 用 `f`，`double` 用 `d` 或默认小数。
 7. 窄化转换必须显式强转。
 8. 优先写小而纯的方法，便于类型检查与测试。

@@ -1,17 +1,22 @@
 package z.db.data.store;
 
+import z.runtime.ObjectTable;
 import z.runtime.ZObject;
+import z.runtime.ZString;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** 对象表：oid 到对象的索引，提供事务深拷贝与按类查询。 */
-public final class ObjectStore {
+/** 对象表：oid 到对象的索引，提供事务深拷贝、按类查询与字符串驻留。 */
+public final class ObjectStore implements ObjectTable {
     private final Map<Long, ZObject> objects = new LinkedHashMap<>();
+    private final Map<String, ZString> interned = new HashMap<>();
     private long nextOid = 1;
 
+    @Override
     public ZObject get(long oid) {
         return objects.get(oid);
     }
@@ -20,20 +25,44 @@ public final class ObjectStore {
         return objects.containsKey(oid);
     }
 
-    /** 每个对象表独立分配 oid，避免多个 .zrun 目录共享全局计数器冲突。 */
+    /** 全引擎唯一 oid 分配器。 */
+    @Override
     public long allocateOid() {
         return nextOid++;
     }
 
+    @Override
     public void put(ZObject object) {
         objects.put(object.oid, object);
         if (nextOid <= object.oid) nextOid = object.oid + 1;
-        // 同步全局计数器，供 Z2 解释器在方法内 new 对象时尽量不冲突
-        if (ZObject.nextOid() <= object.oid) ZObject.setNextOid(object.oid + 1);
+        if (object instanceof ZString) interned.put(((ZString) object).value(), (ZString) object);
     }
 
+    @Override
     public ZObject remove(long oid) {
-        return objects.remove(oid);
+        ZObject removed = objects.remove(oid);
+        if (removed instanceof ZString) {
+            ZString s = (ZString) removed;
+            if (interned.get(s.value()) == s) interned.remove(s.value());
+        }
+        return removed;
+    }
+
+    /** 按内容驻留字符串：字面量在表内共享同一 oid。 */
+    @Override
+    public ZString intern(String value) {
+        String text = value == null ? "" : value;
+        ZString hit = interned.get(text);
+        if (hit != null && get(hit.oid) == hit) return hit;
+        ZString s = new ZString(allocateOid(), text);
+        put(s);
+        return s;
+    }
+
+    /** 驻留池是 GC 常驻根，避免字面量被回收。 */
+    @Override
+    public Iterable<Object> roots() {
+        return new ArrayList<Object>(interned.values());
     }
 
     public List<ZObject> ofClass(String className) {
@@ -42,6 +71,7 @@ public final class ObjectStore {
         return result;
     }
 
+    @Override
     public List<ZObject> all() {
         return new ArrayList<>(objects.values());
     }
@@ -50,13 +80,16 @@ public final class ObjectStore {
         return ofClass(className).size();
     }
 
-    /** 深拷贝对象；引用字段按 oid 重新解析到副本。 */
+    /** 深拷贝对象；引用字段按 oid 重新解析到副本，并重建字符串驻留表。 */
     public ObjectStore copy() {
         ObjectStore copy = new ObjectStore();
         copy.nextOid = this.nextOid;
         for (ZObject src : objects.values()) {
-            ZObject dst = new ZObject(src.oid, src.className);
+            ZObject dst = src instanceof ZString
+                    ? new ZString(src.oid, ((ZString) src).value())
+                    : new ZObject(src.oid, src.className);
             copy.objects.put(src.oid, dst);
+            if (dst instanceof ZString) copy.interned.put(((ZString) dst).value(), (ZString) dst);
         }
         for (ZObject src : objects.values()) {
             ZObject dst = copy.objects.get(src.oid);
@@ -82,7 +115,11 @@ public final class ObjectStore {
             Map<String, Object> row = Json.asObject(item);
             long oid = Json.num(row, "oid");
             String className = Json.str(row, "className");
-            store.objects.put(oid, new ZObject(oid, className));
+            ZObject obj = "String".equals(className)
+                    ? new ZString(oid, Json.str(row, "value"))
+                    : new ZObject(oid, className);
+            store.objects.put(oid, obj);
+            if (obj instanceof ZString) store.interned.put(((ZString) obj).value(), (ZString) obj);
         }
         // 再填字段，引用按 oid 解析
         for (Object item : rows) {
@@ -102,7 +139,6 @@ public final class ObjectStore {
         long maxOid = 0;
         for (ZObject o : store.objects.values()) maxOid = Math.max(maxOid, o.oid);
         store.nextOid = maxOid + 1;
-        ZObject.setNextOid(maxOid + 1);
         return store;
     }
 
@@ -113,6 +149,7 @@ public final class ObjectStore {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("oid", object.oid);
             row.put("className", object.className);
+            if (object instanceof ZString) row.put("value", ((ZString) object).value());
             Map<String, Object> fields = new LinkedHashMap<>();
             for (Map.Entry<String, Object> e : object.fields.entrySet()) {
                 fields.put(e.getKey(), Values.vencode(e.getValue()));

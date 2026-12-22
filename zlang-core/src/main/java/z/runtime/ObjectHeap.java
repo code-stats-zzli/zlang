@@ -1,45 +1,60 @@
 package z.runtime;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Iterator;
 import java.util.List;
+import java.util.function.Supplier;
 
 /**
- * Z2 对象堆：跟踪所有由解释器分配的对象，并按分配次数触发标记-清除 GC。
+ * Z2 对象堆：以统一对象表 {@link ObjectTable} 为唯一对象存储，并在此之上执行标记-清除 GC。
  *
- * <p>根集由解释器在调用帧中注册（活跃局部变量与求值栈）。GC 采用保守策略：
- * 只要对象能从任一根经字段图到达即存活。未标记对象被回收，槽位置空。</p>
+ * <p>根集 = 解释器活跃调用帧中的对象引用 + 对象表自带的常驻根（如字符串驻留池）。
+ * 未标记对象会从对象表与本堆索引中一并移除，避免"堆已回收、数据库仍强引用"的分裂。</p>
  */
 public final class ObjectHeap {
     private static final int GC_INTERVAL = 128;
 
+    private final Supplier<ObjectTable> tableSupplier;
     private final List<ZObject> objects = new ArrayList<>();
     private final List<Integer> freeList = new ArrayList<>();
+    private long fallbackOid = 1;
     private int sinceGC = 0;
     private int gcCount = 0;
 
     /** 由解释器提供当前 GC 根（活跃 Env 中的所有对象引用）。 */
-    private Iterable<Object> rootSource = java.util.Collections.emptyList();
+    private Iterable<Object> rootSource = Collections.emptyList();
 
-    public void setRootSource(Iterable<Object> source) {
-        this.rootSource = source == null ? java.util.Collections.emptyList() : source;
+    public ObjectHeap() {
+        this(null);
     }
 
-    /** 分配对象；必要时触发 GC。 */
+    /** 注入统一对象表供给器（每次取当前生效表，兼容事务提交后的表替换）。 */
+    public ObjectHeap(Supplier<ObjectTable> tableSupplier) {
+        this.tableSupplier = tableSupplier;
+    }
+
+    public void setRootSource(Iterable<Object> source) {
+        this.rootSource = source == null ? Collections.emptyList() : source;
+    }
+
+    public ObjectTable table() {
+        return tableSupplier == null ? null : tableSupplier.get();
+    }
+
+    /** 分配对象；必要时触发 GC。分配出的对象立即进入统一对象表。 */
     public ZObject alloc(String className) {
         maybeCollect();
-        ZObject obj = new ZObject(className);
+        ObjectTable t = table();
+        ZObject obj = t == null
+                ? new ZObject(fallbackOid++, className)
+                : new ZObject(t.allocateOid(), className);
         if (freeList.isEmpty()) {
             objects.add(obj);
         } else {
             objects.set(freeList.remove(freeList.size() - 1), obj);
         }
-        return obj;
-    }
-
-    /** 以指定 oid 登记（持久化恢复用），不触发 GC。 */
-    public ZObject register(long oid, String className) {
-        ZObject obj = new ZObject(oid, className);
-        objects.add(obj);
+        if (t != null) t.put(obj);
         return obj;
     }
 
@@ -54,6 +69,8 @@ public final class ObjectHeap {
     public void collect() {
         for (ZObject o : objects) if (o != null) o.marked = false;
         for (Object root : rootSource) mark(root);
+        ObjectTable t = table();
+        if (t != null) for (Object root : t.roots()) mark(root);
         reclaimUnmarked();
     }
 
@@ -66,10 +83,12 @@ public final class ObjectHeap {
     }
 
     private void reclaimUnmarked() {
+        ObjectTable t = table();
         for (int i = 0; i < objects.size(); i++) {
             ZObject obj = objects.get(i);
             if (obj == null) continue;
             if (!obj.marked) {
+                if (t != null && t.get(obj.oid) == obj) t.remove(obj.oid);
                 objects.set(i, null);
                 freeList.add(i);
             } else {
@@ -79,10 +98,12 @@ public final class ObjectHeap {
     }
 
     public int gcCount() { return gcCount; }
+
     public int liveCount() {
         int n = 0;
         for (ZObject o : objects) if (o != null) n++;
         return n;
     }
+
     public List<ZObject> objects() { return objects; }
 }

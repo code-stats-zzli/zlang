@@ -32,6 +32,20 @@ public final class ClassDef {
         return null;
     }
 
+    /** 按方法名与参数个数选择重载（用于 RUN CLASS 等 SQL 入口）。 */
+    public MethodDef method(String methodName, int argCount) {
+        for (MethodDef m : methods) {
+            if (!m.name.equals(methodName)) continue;
+            int open = m.descriptor.indexOf('(');
+            int close = m.descriptor.indexOf(')');
+            if (open < 0 || close < open) continue;
+            String params = m.descriptor.substring(open + 1, close).trim();
+            int count = params.isEmpty() ? 0 : params.split(",").length;
+            if (count == argCount) return m;
+        }
+        return method(methodName);
+    }
+
     public int slotOf(String fieldName) {
         FieldDef f = field(fieldName);
         return f == null ? -1 : f.slot;
@@ -52,7 +66,9 @@ public final class ClassDef {
             Map<String, Object> m = new java.util.LinkedHashMap<>();
             m.put("name", f.name);
             m.put("type", f.type.persist());
-            m.put("default", Values.vencode(f.defaultValue));
+            Object defVal = f.defaultValue instanceof z.runtime.ZString
+                    ? ((z.runtime.ZString) f.defaultValue).value() : f.defaultValue;
+            m.put("default", Values.vencode(defVal));
             m.put("slot", f.slot);
             fs.add(m);
         }

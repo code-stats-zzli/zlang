@@ -13,6 +13,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
 
 public final class Interpreter {
@@ -21,6 +22,8 @@ public final class Interpreter {
     private final Map<String, Ast.MethodDecl> functions = new HashMap<>();
     private final Consumer<String> out;
     private final ObjectHeap heap;
+    /** 统一对象表供给器：字符串字面量驻留与无堆模式对象分配走同一张表。 */
+    private final Supplier<ObjectTable> storeSupplier;
     /** 内置 count(ClassName) 的数据源；未注入时退回当前堆内存活对象计数。 */
     private final ToIntFunction<String> instanceCount;
     /** 活动调用帧的局部环境，作为 GC 根集。 */
@@ -46,27 +49,38 @@ public final class Interpreter {
     };
 
     public Interpreter(Ast.Program program, Consumer<String> out) {
-        this(program, out, null, null);
+        this(program, out, null, null, null);
     }
 
     /** 注入对象堆，使解释器分配的对象纳入 GC 管理。 */
     public Interpreter(Ast.Program program, Consumer<String> out, ObjectHeap heap) {
-        this(program, out, heap, null);
+        this(program, out, heap, null, null);
     }
 
     /** 同时注入对象堆与类实例计数源（供内置 count(ClassName) 使用）。 */
     public Interpreter(Ast.Program program, Consumer<String> out, ObjectHeap heap,
                        ToIntFunction<String> instanceCount) {
+        this(program, out, heap, instanceCount, heap == null ? null : heap::table);
+    }
+
+    /** 注入对象堆、类实例计数源与统一对象表（支持字符串驻留与无堆模式分配）。 */
+    public Interpreter(Ast.Program program, Consumer<String> out, ObjectHeap heap,
+                       ToIntFunction<String> instanceCount, Supplier<ObjectTable> storeSupplier) {
         this.program = program;
         this.out = out;
         this.heap = heap;
         this.instanceCount = instanceCount;
+        this.storeSupplier = storeSupplier;
         if (heap != null) heap.setRootSource(rootSource);
         for (Ast.ClassDecl c : program.classes) classes.put(c.name, c);
         for (Ast.MethodDecl f : program.functions) functions.put(f.name, f);
     }
 
     public ObjectHeap heap() { return heap; }
+
+    private ObjectTable table() {
+        return storeSupplier != null ? storeSupplier.get() : (heap == null ? null : heap.table());
+    }
 
     public Object runMain(List<Object> args) {
         Ast.MethodDecl main = functions.get("main");
@@ -102,18 +116,26 @@ public final class Interpreter {
     }
 
     public Object callMethod(ZObject object, String name, List<Object> args) {
+        if (object instanceof ZString) return StringMethods.invoke(table(), (ZString) object, name, args);
         Ast.ClassDecl cls = classes.get(object.className);
         if (cls == null) throw new IllegalStateException("未定义类: " + object.className);
-        for (Ast.MethodDecl m : cls.methods) {
-            if (m.name.equals(name)) return call(m, object, args);
-        }
-        throw new IllegalStateException(cls.name + " 没有方法 " + name);
+        Ast.MethodDecl m = selectMethod(cls.methods, name, args, false);
+        if (m == null) throw new IllegalStateException(cls.name + " 没有匹配的方法 " + name);
+        return call(m, object, args);
     }
 
     public ZObject newObject(String className, List<Object> args) {
+        if ("String".equals(className)) throw new IllegalStateException("String 是内置类，请使用字符串字面量创建");
         Ast.ClassDecl cls = classes.get(className);
         if (cls == null) throw new IllegalStateException("未定义类: " + className);
-        ZObject object = heap != null ? heap.alloc(className) : new ZObject(className);
+        ZObject object;
+        if (heap != null) {
+            object = heap.alloc(className);
+        } else {
+            ObjectTable t = table();
+            object = t == null ? new ZObject(0, className) : new ZObject(t.allocateOid(), className);
+            if (t != null) t.put(object);
+        }
         Env env = new Env(null);
         env.define("$this", object);
         env.define("$class", className);
@@ -224,7 +246,15 @@ public final class Interpreter {
     }
 
     private Object eval(Ast.Expr expr, Env env) {
-        if (expr instanceof Ast.Literal) return ((Ast.Literal) expr).value;
+        if (expr instanceof Ast.Literal) {
+            Ast.Literal lit = (Ast.Literal) expr;
+            if (lit.type.isString()) {
+                String text = (String) lit.value;
+                ObjectTable t = table();
+                return t == null ? new ZString(0, text) : t.intern(text);
+            }
+            return lit.value;
+        }
         if (expr instanceof Ast.Var) return readVar((Ast.Var) expr, env);
         if (expr instanceof Ast.This) {
             Object self = env.get("$this");
@@ -241,7 +271,7 @@ public final class Interpreter {
                 if (truthy(eval(b.left, env))) return true;
                 return truthy(eval(b.right, env));
             }
-            return Values.binary(b.op.type, eval(b.left, env), eval(b.right, env));
+            return Values.binary(b.op.type, eval(b.left, env), eval(b.right, env), table());
         }
         if (expr instanceof Ast.Unary) {
             Ast.Unary u = (Ast.Unary) expr;
@@ -266,7 +296,7 @@ public final class Interpreter {
             if (a.op.type != TokenType.ASSIGN) {
                 Object current = readTarget(a.target, env);
                 TokenType binaryOp = compoundBase(a.op.type);
-                value = Values.binary(binaryOp, current, value);
+                value = Values.binary(binaryOp, current, value, table());
             }
             writeTarget(a.target, value, env);
             return value;
@@ -324,17 +354,15 @@ public final class Interpreter {
             if (self != null) {
                 Ast.ClassDecl cls = classes.get(((ZObject) self).className);
                 if (cls != null) {
-                    for (Ast.MethodDecl m : cls.methods) {
-                        if (m.name.equals(name)) return call(m, (ZObject) self, args);
-                    }
+                    Ast.MethodDecl m = selectMethod(cls.methods, name, args, false);
+                    if (m != null) return call(m, (ZObject) self, args);
                 }
             }
             String className = (String) env.get("$class");
             Ast.ClassDecl current = className == null ? null : classes.get(className);
             if (current != null) {
-                for (Ast.MethodDecl m : current.methods) {
-                    if (m.name.equals(name) && m.isStatic) return call(m, null, args);
-                }
+                Ast.MethodDecl m = selectMethod(current.methods, name, args, true);
+                if (m != null) return call(m, null, args);
             }
             throw new IllegalStateException("未定义函数或方法: " + name);
         }
@@ -342,15 +370,47 @@ public final class Interpreter {
         if (call.callee instanceof Ast.FieldAccess) {
             Ast.FieldAccess f = (Ast.FieldAccess) call.callee;
             ZObject object = asObject(eval(f.object, env));
+            if (object instanceof ZString) {
+                return StringMethods.invoke(table(), (ZString) object, f.name, args);
+            }
             Ast.ClassDecl cls = classes.get(object.className);
             if (cls == null) throw new IllegalStateException("未定义类: " + object.className);
-            for (Ast.MethodDecl m : cls.methods) {
-                if (m.name.equals(f.name)) return call(m, object, args);
-            }
-            throw new IllegalStateException(cls.name + " 没有方法 " + f.name);
+            Ast.MethodDecl m = selectMethod(cls.methods, f.name, args, false);
+            if (m == null) throw new IllegalStateException(cls.name + " 没有匹配的方法 " + f.name);
+            return call(m, object, args);
         }
 
         throw new IllegalStateException("不支持的调用目标: " + call.callee);
+    }
+
+    /** 按方法名 + 实参运行时类型选择重载。 */
+    private static Ast.MethodDecl selectMethod(List<Ast.MethodDecl> methods, String name,
+                                               List<Object> args, boolean requireStatic) {
+        Ast.MethodDecl best = null;
+        int bestRank = Integer.MAX_VALUE;
+        for (Ast.MethodDecl m : methods) {
+            if (!m.name.equals(name)) continue;
+            if (requireStatic && !m.isStatic) continue;
+            if (m.params.size() != args.size()) continue;
+            boolean ok = true;
+            int rank = 0;
+            for (int i = 0; i < args.size(); i++) {
+                ZType expected = m.params.get(i).type;
+                if (!matchesParam(expected, args.get(i))) { ok = false; break; }
+                rank += Math.max(0, expected.rank());
+            }
+            if (ok && rank < bestRank) { best = m; bestRank = rank; }
+        }
+        return best;
+    }
+
+    private static boolean matchesParam(ZType type, Object value) {
+        if (value == null) return type.isReference();
+        if (type.isReference()) {
+            return value instanceof ZObject
+                    && (type.className == null || type.className.equals(((ZObject) value).className));
+        }
+        return Values.convertSafe(value, type) != null;
     }
 
     private Object readTarget(Ast.Expr target, Env env) {

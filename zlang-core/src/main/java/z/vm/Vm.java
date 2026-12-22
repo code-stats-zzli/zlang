@@ -3,14 +3,18 @@ package z.vm;
 import z.compiler.Bytecode;
 import z.lang.TokenType;
 import z.lang.ZType;
+import z.runtime.ObjectTable;
+import z.runtime.StringMethods;
 import z.runtime.Values;
 import z.runtime.ZObject;
+import z.runtime.ZString;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
 
 public final class Vm {
@@ -18,16 +22,28 @@ public final class Vm {
     private final Consumer<String> out;
     /** 内置 count(ClassName) 的数据源；未注入时返回 0。 */
     private final ToIntFunction<String> instanceCount;
+    /** 统一对象表供给器：字符串字面量驻留与对象分配走同一张表。 */
+    private final Supplier<ObjectTable> storeSupplier;
 
     public Vm(Bytecode.ProgramCode program, Consumer<String> out) {
-        this(program, out, null);
+        this(program, out, null, null);
     }
 
     public Vm(Bytecode.ProgramCode program, Consumer<String> out,
               ToIntFunction<String> instanceCount) {
+        this(program, out, instanceCount, null);
+    }
+
+    public Vm(Bytecode.ProgramCode program, Consumer<String> out,
+              ToIntFunction<String> instanceCount, Supplier<ObjectTable> storeSupplier) {
         this.program = program;
         this.out = out;
         this.instanceCount = instanceCount;
+        this.storeSupplier = storeSupplier;
+    }
+
+    private ObjectTable table() {
+        return storeSupplier == null ? null : storeSupplier.get();
     }
 
     public Object runMain(List<Object> args) {
@@ -43,17 +59,21 @@ public final class Vm {
     }
 
     public Object callMethod(ZObject object, String name, List<Object> args) {
+        if (object instanceof ZString) return StringMethods.invoke(table(), (ZString) object, name, args);
         Bytecode.ClassCode cls = program.classes.get(object.className);
         if (cls == null) throw new IllegalStateException("未定义类: " + object.className);
-        Bytecode.MethodCode method = cls.methods.get(name);
-        if (method == null) throw new IllegalStateException(object.className + " 没有方法 " + name);
+        Bytecode.MethodCode method = findMethod(cls, name, args, false);
+        if (method == null) throw new IllegalStateException(object.className + " 没有匹配的方法 " + name);
         return invoke(method, args, object);
     }
 
     public ZObject newObject(String className, List<Object> args) {
+        if ("String".equals(className)) throw new IllegalStateException("String 是内置类，请使用字符串字面量创建");
         Bytecode.ClassCode cls = program.classes.get(className);
         if (cls == null) throw new IllegalStateException("未定义类: " + className);
-        ZObject object = new ZObject(className);
+        ObjectTable t = table();
+        ZObject object = t == null ? new ZObject(0, className) : new ZObject(t.allocateOid(), className);
+        if (t != null) t.put(object);
         for (Bytecode.FieldCode field : cls.fields) object.fields.put(field.name, field.type.zeroValue());
         if (cls.constructor != null) invoke(cls.constructor, args, object);
         else if (!args.isEmpty()) throw new IllegalStateException(cls.name + " 没有构造器");
@@ -82,6 +102,12 @@ public final class Vm {
                 case PUSH_CONST:
                     frame.stack.add(ins.a);
                     break;
+                case LDC_STRING: {
+                    String text = (String) ins.a;
+                    ObjectTable t = table();
+                    frame.stack.add(t == null ? new ZString(0, text) : t.intern(text));
+                    break;
+                }
                 case LOAD:
                     String loadName = (String) ins.a;
                     if (!frame.locals.containsKey(loadName)) throw new IllegalStateException("未定义局部变量: " + loadName);
@@ -121,7 +147,7 @@ public final class Vm {
                 case BIT_AND: case BIT_OR: case BIT_XOR: case SHL: case SHR: case USHR: {
                     Object right = pop(frame);
                     Object left = pop(frame);
-                    frame.stack.add(Values.binary(binaryToken(ins.op), left, right));
+                    frame.stack.add(Values.binary(binaryToken(ins.op), left, right, table()));
                     break;
                 }
                 case NEG: case BANG: case BIT_NOT:
@@ -154,7 +180,8 @@ public final class Vm {
                         frame.stack.add(invoke(target, args, null));
                     } else {
                         Bytecode.ClassCode cls = program.classes.get(frame.locals.get("$class"));
-                        Bytecode.MethodCode m = cls == null ? null : cls.methods.get(name);
+                        boolean requireStatic = frame.locals.get("$this") == null;
+                        Bytecode.MethodCode m = cls == null ? null : findMethod(cls, name, args, requireStatic);
                         if (m == null) throw new IllegalStateException("未定义函数或方法: " + name);
                         ZObject self = m.isStatic ? null : (ZObject) frame.locals.get("$this");
                         frame.stack.add(invoke(m, args, self));
@@ -165,10 +192,14 @@ public final class Vm {
                     int count = (Integer) ins.b;
                     List<Object> args = popArgs(frame, count);
                     ZObject object = asObject(pop(frame));
+                    if (object instanceof ZString) {
+                        frame.stack.add(StringMethods.invoke(table(), (ZString) object, (String) ins.a, args));
+                        break;
+                    }
                     Bytecode.ClassCode cls = program.classes.get(object.className);
                     if (cls == null) throw new IllegalStateException("未定义类: " + object.className);
-                    Bytecode.MethodCode m = cls.methods.get((String) ins.a);
-                    if (m == null) throw new IllegalStateException(object.className + " 没有方法 " + ins.a);
+                    Bytecode.MethodCode m = findMethod(cls, (String) ins.a, args, false);
+                    if (m == null) throw new IllegalStateException(object.className + " 没有匹配的方法 " + ins.a);
                     frame.stack.add(invoke(m, args, object));
                     break;
                 }
@@ -197,6 +228,36 @@ public final class Vm {
             }
         }
         return null;
+    }
+
+    /** 按方法名 + 实参运行时类型选择重载；返回 null 表示无匹配。 */
+    private static Bytecode.MethodCode findMethod(Bytecode.ClassCode cls, String name,
+                                                  List<Object> args, boolean requireStatic) {
+        Bytecode.MethodCode best = null;
+        int bestRank = Integer.MAX_VALUE;
+        for (Bytecode.MethodCode m : cls.methods.values()) {
+            if (!m.name.equals(name)) continue;
+            if (requireStatic && !m.isStatic) continue;
+            if (m.paramTypes.size() != args.size()) continue;
+            boolean ok = true;
+            int rank = 0;
+            for (int i = 0; i < args.size(); i++) {
+                ZType expected = m.paramTypes.get(i);
+                if (!matchesParam(expected, args.get(i))) { ok = false; break; }
+                rank += Math.max(0, expected.rank());
+            }
+            if (ok && rank < bestRank) { best = m; bestRank = rank; }
+        }
+        return best;
+    }
+
+    private static boolean matchesParam(ZType type, Object value) {
+        if (value == null) return type.isReference();
+        if (type.isReference()) {
+            return value instanceof ZObject
+                    && (type.className == null || type.className.equals(((ZObject) value).className));
+        }
+        return Values.convertSafe(value, type) != null;
     }
 
     private static List<Object> popArgs(Frame frame, int count) {

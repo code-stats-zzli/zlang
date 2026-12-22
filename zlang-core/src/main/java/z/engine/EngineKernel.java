@@ -5,11 +5,13 @@ import z.lang.Sema;
 import z.lang.ast.Ast;
 import z.runtime.Interpreter;
 import z.runtime.ObjectHeap;
+import z.runtime.ObjectTable;
 import z.runtime.ZObject;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
 
 /**
@@ -21,17 +23,24 @@ import java.util.function.ToIntFunction;
 final class EngineKernel {
     private final Consumer<String> output;
     private final ToIntFunction<String> instanceCount;
+    private final Supplier<ObjectTable> storeSupplier;
     private Ast.Program program;
     private Interpreter interpreter;
     private ObjectHeap heap;
 
     EngineKernel(Consumer<String> output) {
-        this(output, null);
+        this(output, null, null);
     }
 
     EngineKernel(Consumer<String> output, ToIntFunction<String> instanceCount) {
+        this(output, instanceCount, null);
+    }
+
+    EngineKernel(Consumer<String> output, ToIntFunction<String> instanceCount,
+                 Supplier<ObjectTable> storeSupplier) {
         this.output = output;
         this.instanceCount = instanceCount;
+        this.storeSupplier = storeSupplier;
     }
 
     /** 原子安装：先解析+校验+构建新解释器，全部成功才替换旧版本。 */
@@ -46,8 +55,18 @@ final class EngineKernel {
         Ast.Program merged = new Ast.Program(classes, functions);
         Sema.check(merged);
 
-        ObjectHeap nextHeap = new ObjectHeap();
-        Interpreter next = new Interpreter(merged, output, nextHeap, instanceCount);
+        ToIntFunction<String> effectiveCount = instanceCount;
+        if (effectiveCount == null && storeSupplier != null) {
+            effectiveCount = name -> {
+                ObjectTable t = storeSupplier.get();
+                if (t == null) return 0;
+                int n = 0;
+                for (ZObject o : t.all()) if (name.equals(o.className)) n++;
+                return n;
+            };
+        }
+        ObjectHeap nextHeap = new ObjectHeap(storeSupplier);
+        Interpreter next = new Interpreter(merged, output, nextHeap, effectiveCount, storeSupplier);
         // 全部成功后才原子替换
         program = merged;
         heap = nextHeap;

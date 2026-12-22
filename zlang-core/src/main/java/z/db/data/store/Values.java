@@ -29,6 +29,8 @@ public final class Values {
             box.put("$t", "float"); box.put("v", ((Float) value).doubleValue());
         } else if (value instanceof Double) {
             box.put("$t", "double"); box.put("v", value);
+        } else if (value instanceof String) {
+            box.put("$t", "string"); box.put("v", value);
         } else if (value instanceof ZObject) {
             box.put("$ref", ((ZObject) value).oid);
         } else {
@@ -63,6 +65,7 @@ public final class Values {
             case "long": return ((Number) v).longValue();
             case "float": return ((Number) v).floatValue();
             case "double": return ((Number) v).doubleValue();
+            case "string": return String.valueOf(v);
             default: throw new IllegalArgumentException("未知值标签: " + tag);
         }
     }

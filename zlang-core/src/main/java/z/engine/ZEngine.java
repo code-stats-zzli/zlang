@@ -1,6 +1,7 @@
 package z.engine;
 
 import z.engine.api.LoadResult;
+import z.runtime.ObjectTable;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -11,6 +12,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -25,7 +27,6 @@ import java.util.stream.Stream;
  * <p>语言前端与解释器统一由 Z2 内核提供；引擎层只负责多源合并与热重载装配。</p>
  */
 public final class ZEngine {
-    private final Consumer<String> output;
     private final EngineKernel kernel;
     private int reloadCount;
     private int lastClasses;
@@ -34,12 +35,16 @@ public final class ZEngine {
     private List<String> loadedSourceNames = new ArrayList<>();
 
     private ZEngine(Consumer<String> output) {
-        this(output, null);
+        this(output, null, null);
     }
 
     private ZEngine(Consumer<String> output, ToIntFunction<String> instanceCount) {
-        this.output = output;
-        this.kernel = new EngineKernel(output, instanceCount);
+        this(output, instanceCount, null);
+    }
+
+    private ZEngine(Consumer<String> output, ToIntFunction<String> instanceCount,
+                    Supplier<ObjectTable> storeSupplier) {
+        this.kernel = new EngineKernel(output, instanceCount, storeSupplier);
     }
 
     public static ZEngine create() {
@@ -58,6 +63,13 @@ public final class ZEngine {
     public static ZEngine withOutputAndInstanceCount(Consumer<String> sink,
                                                      ToIntFunction<String> instanceCount) {
         return new ZEngine(sink, instanceCount);
+    }
+
+    /**
+     * 注入统一对象表：对象堆直接建在该表上，count(ClassName) 与字符串驻留也以它为唯一事实源。
+     */
+    public static ZEngine withStore(Consumer<String> sink, Supplier<ObjectTable> storeSupplier) {
+        return new ZEngine(sink, null, storeSupplier);
     }
 
     public LoadResult loadSource(String source) {

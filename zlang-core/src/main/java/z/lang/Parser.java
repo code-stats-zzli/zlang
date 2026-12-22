@@ -394,7 +394,7 @@ public final class Parser {
         if (t.type == TokenType.FLOAT_LIT) return new Ast.Literal(t, t.literal, ZType.FLOAT);
         if (t.type == TokenType.DOUBLE_LIT) return new Ast.Literal(t, t.literal, ZType.DOUBLE);
         if (t.type == TokenType.CHAR_LIT) return new Ast.Literal(t, t.literal, ZType.CHAR);
-        if (t.type == TokenType.STRING_LIT) throw error(t, "Z2 核心类型不含 String");
+        if (t.type == TokenType.STRING_LIT) return new Ast.Literal(t, t.literal, ZType.STRING);
         if (t.type == TokenType.TRUE || t.type == TokenType.FALSE) return new Ast.Literal(t, t.literal, ZType.BOOLEAN);
         if (t.type == TokenType.NULL) return new Ast.Literal(t, null, ZType.NULL);
         if (t.type == TokenType.IDENT || t.type == TokenType.PRINT) return new Ast.Var(t, t.text);

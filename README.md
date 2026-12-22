@@ -145,9 +145,13 @@ public static void main() {
 }
 ```
 
-已实现：类 / 字段 / 构造器 / 方法 / 访问控制、`if/else`、`for/while/do/break/continue`、三元、复合赋值、强转、位运算、递归、方法链、短路逻辑、对象引用与 GC。
+已实现：类 / 字段 / 构造器 / 方法 / 方法重载（按签名区分）/ 访问控制、`if/else`、`for/while/do/break/continue`、三元、复合赋值、强转、位运算、递归、方法链、短路逻辑、对象引用、标准库 `String` 与 GC。
 
-**内置 `count(类名)`**：查询统一数据平面中该类的当前实例数，返回 `int`。参数是类名标识符（如 `count(Sensor)`），源码直跑与编译执行两种模式都支持。循环示例 `demos/live-graph/main.z` 就用它自行判断——每类达到 100 个实例即 `return` 不再 `new`，对象数量由示例代码掌控，而非引擎底层强制拦截。源码直跑时由 `ZHost` 注入数据平面实时计数；独立 `ZEngine` 未注入时退回统计当前堆内存活对象。
+**标准库 `String`（ZObject 类）**：`"hello"` 字面量按内容驻留进统一 `ObjectStore`（占 oid、进关系图、计入 `count(String)`）；`+` 拼接生成非驻留新对象，由 GC 回收；`==` 按内容比较；内置方法 `length / charAt / substring / equals / isEmpty / indexOf / concat / parseInt / toString`；`print(String)` 输出原文；SQL 字段类型 `String` 支持默认值与持久化往返。规格见 `spec/String-standard-library-design.md`，示例见 `demos/string-demo/main.z`。
+
+**内置 `count(类名)`**：查询统一数据平面中该类的当前实例数，返回 `int`。参数是类名标识符（如 `count(Sensor)`、`count(String)`），源码直跑与编译执行两种模式都支持。循环示例 `demos/live-graph/main.z` 就用它自行判断——每类达到 100 个实例即 `return` 不再 `new`，对象数量由示例代码掌控，而非引擎底层强制拦截。
+
+**统一对象表**：`ObjectHeap` 直接建在 `ObjectStore` 上，运行时 `new` 的对象与 SQL `INSERT` 的对象共用唯一 oid 分配器，不再有静态 `ZObject.NEXT_OID` 与事后搬运。
 
 ### 3.2 SQL 能做什么
 
@@ -175,7 +179,7 @@ UPDATE Counter SET value = 99 WHERE OID = @1;
 DELETE FROM Counter WHERE OID = @1;
 ```
 
-`WHERE` 支持 `= != <> < <= > >=`、`IS NULL / IS NOT NULL`、`AND / OR`。字段支持八种基础类型，字面量含 `123 / 123L / 1.5f / 1.5d / 'A' / "hello" / true / false / null / @1`。
+`WHERE` 支持 `= != <> < <= > >=`、`IS NULL / IS NOT NULL`、`AND / OR`。字段支持八种基础类型与 `String` 引用类型，字面量含 `123 / 123L / 1.5f / 1.5d / 'A' / "hello" / true / false / null / @1`。
 
 **调用方法 / 批量执行**
 
@@ -443,6 +447,7 @@ zlang/                          Spring Boot 父子多模块
 | `examples/v2/class_field.z` | 字段、构造器、多参数方法、方法链 | 默认源码运行示例 |
 | `examples/v2/gc_stress.z` | 大量分配与 GC | 默认源码运行示例 |
 | `examples/v2/directory-demo/*.z` | 多文件目录加载、跨文件引用、目录树运行态 | Web「运行态」目录加载示例 |
+| `demos/string-demo/main.z` | String 驻留、拼接、内置方法、`count(String)` 编程控制 | 标准库 String 演示 |
 | `examples/sql/*.sql` | 实时改类改对象 / RUN 执行 | 默认数据面板示例 |
 | `examples/zdb/demo.sql` | 内存关系表 SQL 与事务 | 默认 zdb 示例 |
 | `examples/hello.z` / `arith.z` / `logic.z` / `loop.z` / `factorial.z` / `class_field.z` / `gc_stress.z` | v1 `fn/var` 语法 golden 回归 | 兼容保留，后续废弃，不作为演示入口 |
@@ -451,6 +456,7 @@ zlang/                          Spring Boot 父子多模块
 
 - `spec/Z-Language.md` — v1 语言规格；`spec/zbc-format.md` — 字节码格式
 - `spec/Z2-Java-SQL-Design.md` — Z2 完整设计（Java 语法、八类型、SQL 实时修改）
+- `spec/String-standard-library-design.md` — String 标准库类设计（ZObject + 驻留 + LDC_STRING）
 - `docs/ARCHITECTURE.md` — 目标架构与扩展点；`docs/AI-USAGE.md` — AI 维护与使用说明
 - `AGENTS.md` — AI 改动硬规则；`DESIGN.md` — 单模块架构与迭代路线
 

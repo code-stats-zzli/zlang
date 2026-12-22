@@ -24,6 +24,8 @@ public final class ZType implements Serializable {
     public static final ZType BOOLEAN = new ZType(Kind.BOOLEAN, null);
     public static final ZType VOID = new ZType(Kind.VOID, null);
     public static final ZType NULL = new ZType(Kind.REF, null);
+    /** 标准库 String 类：是引用类型，不新增 Kind，保持八基本类型边界。 */
+    public static final ZType STRING = ref("String");
 
     public static ZType ref(String className) {
         return new ZType(Kind.REF, className);
@@ -80,6 +82,10 @@ public final class ZType implements Serializable {
 
     public boolean isReference() {
         return kind == Kind.REF;
+    }
+
+    public boolean isString() {
+        return Kind.REF == kind && "String".equals(className);
     }
 
     public boolean isVoid() {

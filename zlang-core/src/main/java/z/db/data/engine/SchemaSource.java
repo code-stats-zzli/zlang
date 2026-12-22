@@ -112,6 +112,15 @@ public final class SchemaSource {
             case FLOAT: return ((Number) value).floatValue() + "f";
             case DOUBLE: return String.valueOf(((Number) value).doubleValue());
             case BOOLEAN: return ((Boolean) value) ? "true" : "false";
+            case REF:
+                if ((type.isString() || value instanceof z.runtime.ZString)
+                        && (value instanceof z.runtime.ZString || value instanceof String)) {
+                    String s = value instanceof z.runtime.ZString
+                            ? ((z.runtime.ZString) value).value() : (String) value;
+                    return '"' + s.replace("\\", "\\\\").replace("\"", "\\\"")
+                            .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t") + '"';
+                }
+                return "null";
             default: return "null";
         }
     }
@@ -121,6 +130,11 @@ public final class SchemaSource {
         if (value == null) {
             if (type.kind == z.lang.ZType.Kind.REF) return null;
             return type.zeroValue();
+        }
+        if (type.isString()) {
+            if (value == null) return null;
+            if (value instanceof z.runtime.ZString) return value;
+            return new z.runtime.ZString(0, String.valueOf(value));
         }
         if (type.kind == z.lang.ZType.Kind.REF) {
             if (value instanceof z.runtime.ZObject) return value;
