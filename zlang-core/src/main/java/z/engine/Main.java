@@ -23,6 +23,7 @@ public final class Main {
                 throw new IllegalArgumentException("路径不存在: " + target);
             }
             Path fsRoot = Paths.get(System.getProperty("user.dir"));
+            boolean allowNetwork = false;
             Path libPath = null;
             String[] cliArgs = new String[0];
             int callIndex = -1;
@@ -33,6 +34,10 @@ public final class Main {
                     fsRoot = Paths.get(args[++i]);
                 } else if ("--no-fs".equals(args[i])) {
                     fsRoot = null;
+                } else if ("--net".equals(args[i])) {
+                    allowNetwork = true;
+                } else if ("--no-net".equals(args[i])) {
+                    allowNetwork = false;
                 } else if ("--args".equals(args[i])) {
                     List<String> rest = new ArrayList<>();
                     for (int j = i + 1; j < args.length; j++) {
@@ -47,7 +52,7 @@ public final class Main {
                     break;
                 }
             }
-            ZEngine engine = ZEngine.withCapabilities(System.out::println, fsRoot, cliArgs);
+            ZEngine engine = ZEngine.withCapabilities(System.out::println, fsRoot, cliArgs, allowNetwork);
             if (libPath != null) engine.loadLibrary(libPath);
             LoadResult loaded = Files.isDirectory(target)
                     ? engine.loadDirectory(target)

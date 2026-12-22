@@ -81,7 +81,7 @@ class IoStreamTest {
             + "}\n";
 
     private static final String EXPECTED = String.join("\n",
-            "line1", "second", "line1\nsecond!", "65", "66", "-1",
+            "line1", "second", "line1\nsecond\n!", "65", "66", "-1",
             "a.txt", "case/io/b.txt", "2", "alpha",
             "boom", "before", "1", "3");
 

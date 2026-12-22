@@ -76,28 +76,39 @@ public final class NativeRegistry {
         @Override public int activeCount() { return 0; }
     };
 
-    /** 默认安全原生库：math / time / io / str / concurrent，不含文件系统与网络。 */
+    /** 默认安全原生库：含全部官方签名，但文件系统与网络默认未授权。 */
     public static NativeRegistry standard() {
-        return create(NO_THREADS, null, null);
+        return create(NO_THREADS, null, null, false);
     }
 
     /** 在标准白名单上装配真实的 Z 线程启动器（由引擎注入）。 */
     public static NativeRegistry withThreads(ThreadLauncher launcher) {
-        return create(launcher == null ? NO_THREADS : launcher, null, null);
+        return create(launcher == null ? NO_THREADS : launcher, null, null, false);
     }
 
     /** 在标准白名单之上显式授权受根目录约束的文件与流能力。 */
     public static NativeRegistry withFileSystem(Path root) {
-        return create(NO_THREADS, root, null);
+        return create(NO_THREADS, root, null, false);
     }
 
     public static NativeRegistry withFileSystem(Path root, String[] args) {
-        return create(NO_THREADS, root, args);
+        return create(NO_THREADS, root, args, false);
     }
 
     /** 同时装配线程启动器、受根目录约束的文件系统与命令行参数。 */
     public static NativeRegistry withCapabilities(ThreadLauncher launcher, Path fsRoot, String[] args) {
-        return create(launcher == null ? NO_THREADS : launcher, fsRoot, args);
+        return create(launcher == null ? NO_THREADS : launcher, fsRoot, args, false);
+    }
+
+    /** 完整能力装配：线程、文件系统、CLI 参数与网络授权。 */
+    public static NativeRegistry withCapabilities(ThreadLauncher launcher, Path fsRoot,
+                                                  String[] args, boolean allowNetwork) {
+        return create(launcher == null ? NO_THREADS : launcher, fsRoot, args, allowNetwork);
+    }
+
+    /** 便捷入口：授权网络（可同时授权下载目标根目录）。 */
+    public static NativeRegistry withNetwork(boolean allowNetwork, Path fsRoot, String[] args) {
+        return create(NO_THREADS, fsRoot, args, allowNetwork);
     }
 
     /** 复制既有白名单并装配真实线程启动器，保留文件/网络等已授权能力。 */
@@ -109,14 +120,17 @@ public final class NativeRegistry {
             }
             r.annotations = base.annotations;
             r.fs = base.fs;
+            r.codec = base.codec;
+            r.net = base.net;
         }
         registerConcurrent(r, launcher == null ? NO_THREADS : launcher);
         return r;
     }
 
-    private static NativeRegistry create(ThreadLauncher launcher, Path fsRoot, String[] args) {
+    private static NativeRegistry create(ThreadLauncher launcher, Path fsRoot, String[] args, boolean allowNetwork) {
         NativeRegistry r = new NativeRegistry();
         r.fs = fsRoot == null ? null : new FsService(fsRoot, args);
+        r.net = new NetService(allowNetwork, r.fs);
         r.register("math", "abs", ZType.INT, ZType.INT, (a, c) -> Math.abs(intArg(a, 0)));
         r.register("math", "min", Arrays.asList(ZType.INT, ZType.INT), ZType.INT, (a, c) -> Math.min(intArg(a, 0), intArg(a, 1)));
         r.register("math", "max", Arrays.asList(ZType.INT, ZType.INT), ZType.INT, (a, c) -> Math.max(intArg(a, 0), intArg(a, 1)));
@@ -241,6 +255,8 @@ public final class NativeRegistry {
                 (a, c) -> newString(c, orEmpty(c.annotations.valueOf(
                         stringArg(a, 0) + "." + stringArg(a, 1), stringArg(a, 2), stringArg(a, 3)))));
         registerFileSystem(r);
+        registerCodec(r);
+        registerNetwork(r);
         return r;
     }
 
@@ -380,6 +396,100 @@ public final class NativeRegistry {
         }
         return r.fs;
     }
+
+    /** 编解码与正则原生签名（无安全边界限制，句柄由宿主持有）。 */
+    private static void registerCodec(NativeRegistry r) {
+        ZType bytes = ZType.array(ZType.BYTE);
+        ZType strings = ZType.array(ZType.STRING);
+        r.register("codec", "base64Encode", ZType.STRING, ZType.STRING,
+                (a, c) -> newString(c, r.codec.base64Encode(stringArg(a, 0))));
+        r.register("codec", "base64EncodeBytes", bytes, ZType.STRING,
+                (a, c) -> newString(c, r.codec.base64EncodeBytes(CodecService.toJavaBytes((ZArray) a.get(0)))));
+        r.register("codec", "base64Decode", ZType.STRING, bytes,
+                (a, c) -> CodecService.toZBytes(r.codec.base64Decode(stringArg(a, 0))));
+        r.register("codec", "hexEncode", bytes, ZType.STRING,
+                (a, c) -> newString(c, r.codec.hexEncode(CodecService.toJavaBytes((ZArray) a.get(0)))));
+        r.register("codec", "hexDecode", ZType.STRING, bytes,
+                (a, c) -> CodecService.toZBytes(r.codec.hexDecode(stringArg(a, 0))));
+        r.register("codec", "urlEncode", ZType.STRING, ZType.STRING,
+                (a, c) -> newString(c, r.codec.urlEncode(stringArg(a, 0))));
+        r.register("codec", "urlDecode", ZType.STRING, ZType.STRING,
+                (a, c) -> newString(c, r.codec.urlDecode(stringArg(a, 0))));
+        r.register("codec", "encode", Arrays.asList(ZType.STRING, ZType.STRING), bytes,
+                (a, c) -> CodecService.toZBytes(r.codec.encode(stringArg(a, 0), stringArg(a, 1))));
+        r.register("codec", "decode", Arrays.asList(bytes, ZType.STRING), ZType.STRING,
+                (a, c) -> newString(c, r.codec.decode(CodecService.toJavaBytes((ZArray) a.get(0)), stringArg(a, 1))));
+        r.register("regex", "compile", ZType.STRING, ZType.LONG,
+                (a, c) -> r.codec.compile(stringArg(a, 0)));
+        r.register("regex", "matcher", Arrays.asList(ZType.LONG, ZType.STRING), ZType.LONG,
+                (a, c) -> r.codec.matcher(longArg(a, 0), stringArg(a, 1)));
+        r.register("regex", "find", ZType.LONG, ZType.BOOLEAN,
+                (a, c) -> r.codec.find(longArg(a, 0)));
+        r.register("regex", "matchesHandle", ZType.LONG, ZType.BOOLEAN,
+                (a, c) -> r.codec.matches(longArg(a, 0)));
+        r.register("regex", "lookingAt", ZType.LONG, ZType.BOOLEAN,
+                (a, c) -> r.codec.lookingAt(longArg(a, 0)));
+        r.register("regex", "group", Arrays.asList(ZType.LONG, ZType.INT), ZType.STRING,
+                (a, c) -> newString(c, orEmpty(r.codec.group(longArg(a, 0), intArg(a, 1)))));
+        r.register("regex", "groupCount", ZType.LONG, ZType.INT,
+                (a, c) -> r.codec.groupCount(longArg(a, 0)));
+        r.register("regex", "start", Arrays.asList(ZType.LONG, ZType.INT), ZType.INT,
+                (a, c) -> r.codec.start(longArg(a, 0), intArg(a, 1)));
+        r.register("regex", "end", Arrays.asList(ZType.LONG, ZType.INT), ZType.INT,
+                (a, c) -> r.codec.end(longArg(a, 0), intArg(a, 1)));
+        r.register("regex", "replaceAllHandle", Arrays.asList(ZType.LONG, ZType.STRING, ZType.STRING), ZType.STRING,
+                (a, c) -> newString(c, r.codec.replaceAll(longArg(a, 0), stringArg(a, 1), stringArg(a, 2))));
+        r.register("regex", "splitHandle", Arrays.asList(ZType.LONG, ZType.STRING), strings,
+                (a, c) -> newStringArray(c, r.codec.split(longArg(a, 0), stringArg(a, 1))));
+        r.register("regex", "matches", Arrays.asList(ZType.STRING, ZType.STRING), ZType.BOOLEAN,
+                (a, c) -> r.codec.matches(stringArg(a, 0), stringArg(a, 1)));
+        r.register("regex", "replaceAll", Arrays.asList(ZType.STRING, ZType.STRING, ZType.STRING), ZType.STRING,
+                (a, c) -> newString(c, r.codec.replaceAll(stringArg(a, 0), stringArg(a, 1), stringArg(a, 2))));
+        r.register("regex", "split", Arrays.asList(ZType.STRING, ZType.STRING), strings,
+                (a, c) -> newStringArray(c, r.codec.split(stringArg(a, 0), stringArg(a, 1))));
+        r.register("regex", "close", ZType.LONG, ZType.VOID, (a, c) -> {
+            r.codec.close(longArg(a, 0));
+            return null;
+        });
+    }
+
+    /** 网络原生签名；默认未授权，需显式开启网络能力。 */
+    private static void registerNetwork(NativeRegistry r) {
+        ZType bytes = ZType.array(ZType.BYTE);
+        r.register("net", "httpGet", ZType.STRING, ZType.STRING,
+                (a, c) -> newString(c, requireNet(r).httpGet(stringArg(a, 0))));
+        r.register("net", "httpGetBytes", ZType.STRING, bytes,
+                (a, c) -> CodecService.toZBytes(requireNet(r).httpGetBytes(stringArg(a, 0))));
+        r.register("net", "httpPost",
+                Arrays.asList(ZType.STRING, ZType.STRING, ZType.STRING), ZType.STRING,
+                (a, c) -> newString(c, requireNet(r).httpPost(stringArg(a, 0), stringArg(a, 1), stringArg(a, 2))));
+        r.register("net", "httpStatus", ZType.STRING, ZType.INT,
+                (a, c) -> requireNet(r).httpStatus(stringArg(a, 0)));
+        r.register("net", "httpDownload", Arrays.asList(ZType.STRING, ZType.STRING), ZType.LONG,
+                (a, c) -> requireNet(r).httpDownload(stringArg(a, 0), stringArg(a, 1)));
+        r.register("net", "socketConnect", Arrays.asList(ZType.STRING, ZType.INT), ZType.LONG,
+                (a, c) -> requireNet(r).socketConnect(stringArg(a, 0), intArg(a, 1)));
+        r.register("net", "socketRead", Arrays.asList(ZType.LONG, ZType.INT), bytes,
+                (a, c) -> CodecService.toZBytes(requireNet(r).socketRead(longArg(a, 0), intArg(a, 1))));
+        r.register("net", "socketWrite", Arrays.asList(ZType.LONG, bytes), ZType.VOID, (a, c) -> {
+            requireNet(r).socketWrite(longArg(a, 0), CodecService.toJavaBytes((ZArray) a.get(1)));
+            return null;
+        });
+        r.register("net", "socketClose", ZType.LONG, ZType.VOID, (a, c) -> {
+            requireNet(r).socketClose(longArg(a, 0));
+            return null;
+        });
+    }
+
+    private static NetService requireNet(NativeRegistry r) {
+        if (r.net == null || !r.net.allowed()) {
+            throw new SecurityException("当前宿主未授权网络；请通过 --net 或 ZEngine.withNetwork 开启");
+        }
+        return r.net;
+    }
+
+    public CodecService codec() { return codec; }
+    public NetService network() { return net; }
 
     public FsService fileSystem() { return fs; }
 

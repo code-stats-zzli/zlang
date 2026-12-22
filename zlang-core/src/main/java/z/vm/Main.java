@@ -22,6 +22,7 @@ public final class Main {
         }
         ZbcLibrary library = ZbcLibrary.empty();
         Path fsRoot = Paths.get(System.getProperty("user.dir"));
+        boolean allowNetwork = false;
         String[] cliArgs = new String[0];
         for (int i = 1; i < args.length; i++) {
             if ("--lib".equals(args[i]) && i + 1 < args.length) {
@@ -30,6 +31,10 @@ public final class Main {
                 fsRoot = Paths.get(args[++i]);
             } else if ("--no-fs".equals(args[i])) {
                 fsRoot = null;
+            } else if ("--net".equals(args[i])) {
+                allowNetwork = true;
+            } else if ("--no-net".equals(args[i])) {
+                allowNetwork = false;
             } else if ("--args".equals(args[i])) {
                 List<String> rest = new ArrayList<>();
                 for (int j = i + 1; j < args.length; j++) rest.add(args[j]);
@@ -39,7 +44,7 @@ public final class Main {
         }
         Bytecode.ProgramCode code = Bytecode.read(Files.readAllBytes(Paths.get(args[0])));
         ObjectStore store = new ObjectStore();
-        NativeRegistry natives = NativeRegistry.withFileSystem(fsRoot, cliArgs);
+        NativeRegistry natives = NativeRegistry.withCapabilities(null, fsRoot, cliArgs, allowNetwork);
         AnnotationStore annotations = new AnnotationStore();
         for (Bytecode.ClassCode cc : library.classes().values()) {
             annotations.register(cc.name, cc.annotations, Collections.emptyMap(), Collections.emptyMap());

@@ -38,31 +38,38 @@ final class EngineKernel {
     private final Supplier<ObjectTable> storeSupplier;
     private final Path fsRoot;
     private final String[] cliArgs;
+    private final boolean allowNetwork;
     private final ExecutionGate gate = new ExecutionGate();
     private Ast.Program program;
     private Interpreter interpreter;
     private ObjectHeap heap;
 
     EngineKernel(Consumer<String> output) {
-        this(output, null, null, null, null);
+        this(output, null, null, null, null, false);
     }
 
     EngineKernel(Consumer<String> output, ToIntFunction<String> instanceCount) {
-        this(output, instanceCount, null, null, null);
+        this(output, instanceCount, null, null, null, false);
     }
 
     EngineKernel(Consumer<String> output, ToIntFunction<String> instanceCount,
                  Supplier<ObjectTable> storeSupplier) {
-        this(output, instanceCount, storeSupplier, null, null);
+        this(output, instanceCount, storeSupplier, null, null, false);
     }
 
     EngineKernel(Consumer<String> output, ToIntFunction<String> instanceCount,
                  Supplier<ObjectTable> storeSupplier, Path fsRoot, String[] cliArgs) {
+        this(output, instanceCount, storeSupplier, fsRoot, cliArgs, false);
+    }
+
+    EngineKernel(Consumer<String> output, ToIntFunction<String> instanceCount,
+                 Supplier<ObjectTable> storeSupplier, Path fsRoot, String[] cliArgs, boolean allowNetwork) {
         this.output = output;
         this.instanceCount = instanceCount;
         this.storeSupplier = storeSupplier;
         this.fsRoot = fsRoot;
         this.cliArgs = cliArgs;
+        this.allowNetwork = allowNetwork;
     }
 
     /** 原子安装：先解析+校验+构建新解释器，全部成功才替换旧版本。 */
@@ -137,7 +144,7 @@ final class EngineKernel {
         final Ast.Program loaded = merged;
         java.util.concurrent.atomic.AtomicReference<LibraryBridge> bridgeRef =
                 new java.util.concurrent.atomic.AtomicReference<>();
-        NativeRegistry base = NativeRegistry.withCapabilities(null, fsRoot, cliArgs);
+        NativeRegistry base = NativeRegistry.withCapabilities(null, fsRoot, cliArgs, allowNetwork);
         ZThreads threads = new ZThreads(merged, output, nextHeap, effectiveCount,
                 storeSupplier, bridgeRef::get, staticStore, gate, base);
         NativeRegistry threadAware = threads.natives();
