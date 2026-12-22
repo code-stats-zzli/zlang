@@ -1,0 +1,44 @@
+package std.net;
+
+import std.codec.Charsets;
+
+extern long net.socketConnect(String host, int port);
+extern byte[] net.socketRead(long handle, int max);
+extern void net.socketWrite(long handle, byte[] data);
+extern void net.socketClose(long handle);
+
+/** TCP 客户端套接字（需宿主 --net 授权）。 */
+public class Socket {
+    private long handle;
+
+    public Socket(String host, int port) {
+        this.handle = net.socketConnect(host, port);
+    }
+
+    public static Socket connect(String host, int port) {
+        return new Socket(host, port);
+    }
+
+    public byte[] read(int max) {
+        return net.socketRead(this.handle, max);
+    }
+
+    public String readText(int max) {
+        return Charsets.utf8String(net.socketRead(this.handle, max));
+    }
+
+    public void write(byte[] data) {
+        net.socketWrite(this.handle, data);
+    }
+
+    public void writeText(String text) {
+        net.socketWrite(this.handle, Charsets.utf8(text));
+    }
+
+    public void close() {
+        if (this.handle != 0L) {
+            net.socketClose(this.handle);
+            this.handle = 0L;
+        }
+    }
+}

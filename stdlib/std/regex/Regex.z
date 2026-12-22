@@ -1,0 +1,24 @@
+package std.regex;
+
+extern boolean regex.matches(String regex, String input);
+extern String regex.replaceAll(String regex, String input, String replacement);
+extern String[] regex.split(String regex, String input);
+
+/** 正则静态便捷门面。 */
+public class Regex {
+    public static boolean matches(String regex, String input) {
+        return regex.matches(regex, input);
+    }
+
+    public static String replaceAll(String regex, String input, String replacement) {
+        return regex.replaceAll(regex, input, replacement);
+    }
+
+    public static String[] split(String regex, String input) {
+        return regex.split(regex, input);
+    }
+
+    public static Pattern compile(String regex) {
+        return Pattern.compile(regex);
+    }
+}

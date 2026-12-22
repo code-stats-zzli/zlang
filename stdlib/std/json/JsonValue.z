@@ -1,0 +1,131 @@
+package std.json;
+
+import std.util.HashMap;
+import std.util.ArrayList;
+import std.lang.StringBuilder;
+
+extern String str.valueOfLong(long v);
+extern String str.fromDouble(double v);
+extern String str.valueOfBoolean(boolean v);
+
+/** JSON 值模型：null / boolean / number / string / array / object。 */
+public class JsonValue {
+    private String kind;
+    private String text;
+    private double number;
+    private boolean flag;
+    private HashMap object;
+    private ArrayList array;
+
+    public JsonValue(String kind) {
+        this.kind = kind;
+        this.text = "";
+        this.number = 0.0;
+        this.flag = false;
+        this.object = new HashMap();
+        this.array = new ArrayList();
+    }
+
+    public static JsonValue ofNull() {
+        return new JsonValue("null");
+    }
+
+    public static JsonValue ofBool(boolean value) {
+        JsonValue v = new JsonValue("boolean");
+        v.flag = value;
+        return v;
+    }
+
+    public static JsonValue ofNumber(double value) {
+        JsonValue v = new JsonValue("number");
+        v.number = value;
+        return v;
+    }
+
+    public static JsonValue ofInt(int value) {
+        return ofNumber((double) value);
+    }
+
+    public static JsonValue ofString(String value) {
+        JsonValue v = new JsonValue("string");
+        v.text = value;
+        return v;
+    }
+
+    public static JsonValue ofObject(HashMap map) {
+        JsonValue v = new JsonValue("object");
+        v.object = map;
+        return v;
+    }
+
+    public static JsonValue ofArray(ArrayList list) {
+        JsonValue v = new JsonValue("array");
+        v.array = list;
+        return v;
+    }
+
+    public String kind() {
+        return this.kind;
+    }
+
+    public boolean isNull() {
+        return this.kind.equals("null");
+    }
+
+    public boolean isObject() {
+        return this.kind.equals("object");
+    }
+
+    public boolean isArray() {
+        return this.kind.equals("array");
+    }
+
+    public String asString() {
+        return this.text;
+    }
+
+    public double asDouble() {
+        return this.number;
+    }
+
+    public int asInt() {
+        return (int) this.number;
+    }
+
+    public boolean asBool() {
+        return this.flag;
+    }
+
+    public HashMap asObject() {
+        return this.object;
+    }
+
+    public ArrayList asArray() {
+        return this.array;
+    }
+
+    /** 取对象字段；不存在或类型不符时返回 null 值。 */
+    public JsonValue field(String key) {
+        if (this.isObject() == false) return ofNull();
+        Object found = this.object.get(key);
+        if (found == null) return ofNull();
+        return (JsonValue) found;
+    }
+
+    /** 取数组元素；越界或类型不符时返回 null 值。 */
+    public JsonValue item(int index) {
+        if (this.isArray() == false) return ofNull();
+        if (index < 0 || index >= this.array.size()) return ofNull();
+        return (JsonValue) this.array.get(index);
+    }
+
+    public int size() {
+        if (this.isObject()) return this.object.size();
+        if (this.isArray()) return this.array.size();
+        return 0;
+    }
+
+    public String toString() {
+        return JsonParser.stringify(this);
+    }
+}

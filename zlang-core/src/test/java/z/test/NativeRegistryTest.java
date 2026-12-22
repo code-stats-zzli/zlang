@@ -19,6 +19,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -86,8 +87,16 @@ class NativeRegistryTest {
 
     @Test
     void standardRegistryExcludesFileAccess() {
-        assertFalse(NativeRegistry.standard().contains("io.fileRead"));
-        assertFalse(NativeRegistry.standard().contains("io.fileWrite"));
+        // 规格变更：官方签名总可用于编译期校验，未授权宿主在运行期拒绝文件与网络能力。
+        NativeRegistry registry = NativeRegistry.standard();
+        NativeRegistry.Entry read = registry.find("io.fileRead");
+        assertNotNull(read);
+        assertThrows(SecurityException.class, () -> read.fn.invoke(
+                Collections.singletonList("x.z"), new NativeRegistry.Context(null, null)));
+        NativeRegistry.Entry http = registry.find("net.httpGet");
+        assertNotNull(http);
+        assertThrows(SecurityException.class, () -> http.fn.invoke(
+                Collections.singletonList("http://127.0.0.1/"), new NativeRegistry.Context(null, null)));
     }
 
     @Test

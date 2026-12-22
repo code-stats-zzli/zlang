@@ -1,0 +1,69 @@
+import std.codec.Base64;
+import std.codec.Hex;
+import std.codec.UrlCodec;
+import std.codec.Charsets;
+import std.regex.Pattern;
+import std.regex.Matcher;
+import std.regex.Regex;
+import std.json.Json;
+import std.json.JsonValue;
+
+public static void testCodecs() {
+    String b64 = Base64.encode("hello");
+    if (b64.equals("aGVsbG8=") == false) throw new AssertionError("Base64: " + b64);
+    if (Base64.decode(b64).equals("hello") == false) throw new AssertionError("Base64 decode");
+    byte[] raw = Charsets.utf8("AB");
+    String hex = Hex.encode(raw);
+    if (hex.equals("4142") == false) throw new AssertionError("Hex: " + hex);
+    if (Hex.decode(hex).equals("AB") == false) throw new AssertionError("Hex decode");
+    String enc = UrlCodec.encode("a b+c");
+    if (enc.equals("a+b%2Bc") == false) throw new AssertionError("UrlCodec: " + enc);
+    if (UrlCodec.decode(enc).equals("a b+c") == false) throw new AssertionError("UrlCodec decode");
+    if (Charsets.decode(Charsets.encode("中文", "GBK"), "GBK").equals("中文") == false) {
+        throw new AssertionError("GBK 往返失败");
+    }
+}
+
+public static void testRegularExpressions() {
+    if (Regex.matches("[a-z]+", "abc") == false) throw new AssertionError("Regex.matches");
+    if (Regex.matches("[a-z]+", "a1c")) throw new AssertionError("Regex.matches 负例");
+    String replaced = Regex.replaceAll("\\d+", "a1b22c", "#");
+    if (replaced.equals("a#b#c") == false) throw new AssertionError("replaceAll: " + replaced);
+    String[] parts = Regex.split("\\s*,\\s*", "a, b ,c");
+    if (parts.length != 3) throw new AssertionError("split 长度");
+    if (parts[0].equals("a") == false || parts[1].equals("b") == false || parts[2].equals("c") == false) {
+        throw new AssertionError("split 内容");
+    }
+    Pattern p = Pattern.compile("(\\w+)=(\\d+)");
+    Matcher m = p.matcher("x=12,y=34");
+    if (m.find() == false) throw new AssertionError("find 1");
+    if (m.group(1).equals("x") == false || m.group(2).equals("12") == false) throw new AssertionError("group 1");
+    if (m.find() == false) throw new AssertionError("find 2");
+    if (m.group(1).equals("y") == false || m.group(2).equals("34") == false) throw new AssertionError("group 2");
+    if (m.find()) throw new AssertionError("find 3 应为 false");
+    m.close();
+    p.close();
+}
+
+public static void testJsonParserRoundTrip() {
+    String text = "{\"name\":\"zlang\",\"ok\":true,\"n\":42,\"pi\":3.5,\"arr\":[1,2,3],\"nil\":null}";
+    JsonValue root = Json.parse(text);
+    if (root.isObject() == false) throw new AssertionError("root 不是对象");
+    if (root.size() != 6) throw new AssertionError("root 字段数: " + root.size());
+    if (root.field("name").asString().equals("zlang") == false) throw new AssertionError("name");
+    if (root.field("ok").asBool() == false) throw new AssertionError("ok");
+    if (root.field("n").asInt() != 42) throw new AssertionError("n");
+    if (root.field("pi").asDouble() != 3.5) throw new AssertionError("pi");
+    if (root.field("nil").isNull() == false) throw new AssertionError("nil");
+    if (root.field("arr").isArray() == false) throw new AssertionError("arr");
+    if (root.field("arr").size() != 3) throw new AssertionError("arr 长度");
+    if (root.field("arr").item(2).asInt() != 3) throw new AssertionError("arr[2]");
+    String out = Json.stringify(root);
+    JsonValue again = Json.parse(out);
+    if (again.field("name").asString().equals("zlang") == false) throw new AssertionError("往返 name");
+    if (again.field("arr").item(1).asInt() != 2) throw new AssertionError("往返 arr");
+    String escaped = "{\"s\":\"a\\nb\\t\\\"c\\u0041\"}";
+    if (Json.parse(escaped).field("s").asString().equals("a\nb\t\"cA") == false) {
+        throw new AssertionError("转义解析失败");
+    }
+}

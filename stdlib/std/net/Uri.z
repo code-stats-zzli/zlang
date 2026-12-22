@@ -1,0 +1,91 @@
+package std.net;
+
+import std.codec.UrlCodec;
+
+/** URL 解析值对象：协议、主机、端口、路径、查询串与查询参数。 */
+public class Uri {
+    private String raw;
+
+    public Uri(String raw) {
+        this.raw = raw;
+    }
+
+    public static Uri of(String raw) {
+        return new Uri(raw);
+    }
+
+    public String toString() {
+        return this.raw;
+    }
+
+    public String scheme() {
+        int sep = this.raw.indexOf("://");
+        if (sep < 0) return "";
+        return this.raw.substring(0, sep);
+    }
+
+    private int authorityStart() {
+        int sep = this.raw.indexOf("://");
+        return sep < 0 ? 0 : sep + 3;
+    }
+
+    private int authorityEnd() {
+        int start = authorityStart();
+        int slash = this.raw.indexOf("/", start);
+        int q = this.raw.indexOf("?", start);
+        int end = this.raw.length();
+        if (slash >= 0 && slash < end) end = slash;
+        if (q >= 0 && q < end) end = q;
+        return end;
+    }
+
+    public String authority() {
+        return this.raw.substring(authorityStart(), authorityEnd());
+    }
+
+    public String host() {
+        String auth = authority();
+        int colon = auth.indexOf(":");
+        if (colon < 0) return auth;
+        return auth.substring(0, colon);
+    }
+
+    public int port() {
+        String auth = authority();
+        int colon = auth.indexOf(":");
+        if (colon >= 0) return Integer.parseInt(auth.substring(colon + 1));
+        String s = scheme();
+        if (s.equals("https")) return 443;
+        return 80;
+    }
+
+    public String path() {
+        int start = authorityEnd();
+        int q = this.raw.indexOf("?", start);
+        int end = q < 0 ? this.raw.length() : q;
+        if (start >= end) return "/";
+        return this.raw.substring(start, end);
+    }
+
+    public String query() {
+        int q = this.raw.indexOf("?");
+        if (q < 0) return "";
+        int hash = this.raw.indexOf("#", q);
+        int end = hash < 0 ? this.raw.length() : hash;
+        return this.raw.substring(q + 1, end);
+    }
+
+    /** 查询参数值；不存在返回空串。 */
+    public String param(String key) {
+        String q = query();
+        if (q.length() == 0) return "";
+        String[] pairs = q.split("&");
+        for (int i = 0; i < pairs.length; i++) {
+            int eq = pairs[i].indexOf("=");
+            if (eq < 0) continue;
+            String k = UrlCodec.decode(pairs[i].substring(0, eq));
+            if (k.equals(key)) return UrlCodec.decode(pairs[i].substring(eq + 1));
+        }
+        return "";
+    }
+}

@@ -198,35 +198,7 @@ class ConcurrencyTest {
     }
 
     private static ZbcLibrary buildStdlib() throws IOException {
-        List<Path> sources;
-        try (Stream<Path> paths = Files.walk(Paths.get("stdlib"))) {
-            sources = paths.filter(Files::isRegularFile)
-                    .filter(p -> !p.toString().replace('\\', '/').contains("/tests/"))
-                    .filter(p -> p.getFileName().toString().endsWith(".z"))
-                    .sorted().collect(Collectors.toList());
-        }
-        java.util.Map<String, Bytecode.ClassCode> classes = new java.util.LinkedHashMap<>();
-        java.util.Map<String, Ast.ClassDecl> signatures = new java.util.LinkedHashMap<>();
-        NativeRegistry natives = NativeRegistry.standard();
-        // 标准库类间存在前向引用，先收集签名再完整编译。
-        for (int pass = 0; pass < 4; pass++) {
-            for (Path source : sources) {
-                try {
-                    String text = new String(Files.readAllBytes(source), StandardCharsets.UTF_8);
-                    java.util.List<Ast.ClassDecl> own = z.lang.Parser.parse(text).classes;
-                    java.util.List<Ast.ClassDecl> visible = signatures.values().stream()
-                            .filter(c -> own.stream().noneMatch(o -> o.qualifiedName().equals(c.qualifiedName())))
-                            .collect(Collectors.toList());
-                    byte[] bytes = Compiler.compileClassSource(text, visible, natives);
-                    Bytecode.ClassCode cls = Zbc3.readClass(bytes);
-                    classes.put(cls.name, cls);
-                    signatures.put(cls.name, Zbc3.signature(cls));
-                } catch (IllegalArgumentException e) {
-                    if (pass == 1) throw e;
-                }
-            }
-        }
-        return ZbcLibrary.of(classes);
+        return StdlibLibraryTest.buildStdlib();
     }
 
     private static final String THREADS_SOURCE =

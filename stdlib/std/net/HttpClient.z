@@ -1,0 +1,43 @@
+package std.net;
+
+extern String net.httpGet(String url);
+extern byte[] net.httpGetBytes(String url);
+extern String net.httpPost(String url, String body, String contentType);
+extern int net.httpStatus(String url);
+extern long net.httpDownload(String url, String target);
+
+/** HTTP 客户端，含文本/字节读取、POST 与文件下载（需宿主 --net 授权）。 */
+public class HttpClient {
+    public static String get(String url) {
+        return net.httpGet(url);
+    }
+
+    public static byte[] getBytes(String url) {
+        return net.httpGetBytes(url);
+    }
+
+    public static String post(String url, String body, String contentType) {
+        return net.httpPost(url, body, contentType);
+    }
+
+    public static int status(String url) {
+        return net.httpStatus(url);
+    }
+
+    /** 下载到授权文件系统根目录内的目标路径，返回写入字节数。 */
+    public static long download(String url, String target) {
+        return net.httpDownload(url, target);
+    }
+
+    public static HttpClient of() {
+        return new HttpClient();
+    }
+
+    public String getText(String url) {
+        return net.httpGet(url);
+    }
+
+    public long downloadTo(String url, String target) {
+        return net.httpDownload(url, target);
+    }
+}

@@ -1,0 +1,39 @@
+package std.regex;
+
+extern long regex.compile(String regex);
+extern long regex.matcher(long pattern, String input);
+extern String regex.replaceAllHandle(long pattern, String input, String replacement);
+extern String[] regex.splitHandle(long pattern, String input);
+extern void regex.close(long handle);
+
+/** 编译后的正则表达式，提供匹配器、全局替换与正则切分。 */
+public class Pattern {
+    private long handle;
+
+    public Pattern(String regex) {
+        this.handle = regex.compile(regex);
+    }
+
+    public static Pattern compile(String regex) {
+        return new Pattern(regex);
+    }
+
+    public Matcher matcher(String input) {
+        return new Matcher(regex.matcher(this.handle, input));
+    }
+
+    public String replaceAll(String input, String replacement) {
+        return regex.replaceAllHandle(this.handle, input, replacement);
+    }
+
+    public String[] split(String input) {
+        return regex.splitHandle(this.handle, input);
+    }
+
+    public void close() {
+        if (this.handle != 0L) {
+            regex.close(this.handle);
+            this.handle = 0L;
+        }
+    }
+}

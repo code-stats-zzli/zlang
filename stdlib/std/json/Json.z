@@ -45,4 +45,14 @@ public class Json {
         if (colon < 0) return "";
         return str.substring(pair, colon + 1, pair.length());
     }
+
+    /** 解析完整 JSON 文本为 JsonValue 树。 */
+    public static JsonValue parse(String text) {
+        return JsonParser.parse(text);
+    }
+
+    /** 将 JsonValue 树序列化为 JSON 文本。 */
+    public static String stringify(JsonValue value) {
+        return JsonParser.stringify(value);
+    }
 }

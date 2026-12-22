@@ -1,0 +1,55 @@
+package std.log;
+
+import std.io.Stdio;
+import std.lang.StringBuilder;
+
+/** 级别日志器：输出到宿主标准错误流，默认级别 INFO。 */
+public class Logger {
+    public static final int DEBUG = 0;
+    public static final int INFO = 1;
+    public static final int WARN = 2;
+    public static final int ERROR = 3;
+
+    private String name;
+    private int level;
+
+    public Logger(String name) {
+        this.name = name;
+        this.level = INFO;
+    }
+
+    public static Logger of(String name) {
+        return new Logger(name);
+    }
+
+    public void setLevel(int level) {
+        this.level = level;
+    }
+
+    public int getLevel() {
+        return this.level;
+    }
+
+    public void debug(String message) {
+        log(DEBUG, "DEBUG", message);
+    }
+
+    public void info(String message) {
+        log(INFO, "INFO", message);
+    }
+
+    public void warn(String message) {
+        log(WARN, "WARN", message);
+    }
+
+    public void error(String message) {
+        log(ERROR, "ERROR", message);
+    }
+
+    private void log(int severity, String label, String message) {
+        if (severity < this.level) return;
+        StringBuilder sb = new StringBuilder();
+        sb.append("[").append(label).append("] ").append(this.name).append(": ").append(message);
+        Stdio.err(sb.toString());
+    }
+}

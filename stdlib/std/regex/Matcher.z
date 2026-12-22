@@ -1,0 +1,66 @@
+package std.regex;
+
+extern boolean regex.find(long handle);
+extern boolean regex.matchesHandle(long handle);
+extern boolean regex.lookingAt(long handle);
+extern String regex.group(long handle, int index);
+extern int regex.groupCount(long handle);
+extern int regex.start(long handle, int index);
+extern int regex.end(long handle, int index);
+extern void regex.close(long handle);
+
+/** 正则匹配结果句柄，由 Pattern.matcher(input) 创建。 */
+public class Matcher {
+    private long handle;
+
+    public Matcher(long handle) {
+        this.handle = handle;
+    }
+
+    public boolean find() {
+        return regex.find(this.handle);
+    }
+
+    public boolean matches() {
+        return regex.matchesHandle(this.handle);
+    }
+
+    public boolean lookingAt() {
+        return regex.lookingAt(this.handle);
+    }
+
+    public String group() {
+        return regex.group(this.handle, 0);
+    }
+
+    public String group(int index) {
+        return regex.group(this.handle, index);
+    }
+
+    public int groupCount() {
+        return regex.groupCount(this.handle);
+    }
+
+    public int start() {
+        return regex.start(this.handle, 0);
+    }
+
+    public int end() {
+        return regex.end(this.handle, 0);
+    }
+
+    public int start(int index) {
+        return regex.start(this.handle, index);
+    }
+
+    public int end(int index) {
+        return regex.end(this.handle, index);
+    }
+
+    public void close() {
+        if (this.handle != 0L) {
+            regex.close(this.handle);
+            this.handle = 0L;
+        }
+    }
+}

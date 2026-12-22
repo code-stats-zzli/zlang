@@ -1,0 +1,195 @@
+package std.json;
+
+import std.util.HashMap;
+import std.util.ArrayList;
+import std.lang.StringBuilder;
+
+extern double str.parseDouble(String text);
+extern String str.valueOfLong(long v);
+extern String str.fromDouble(double v);
+
+/** 递归下降 JSON 解析器与序列化器（Z 源码实现，无外部解析库）。 */
+public class JsonParser {
+    private String src;
+    private int pos;
+
+    public JsonParser(String src) {
+        this.src = src;
+        this.pos = 0;
+    }
+
+    public static JsonValue parse(String text) {
+        JsonParser p = new JsonParser(text);
+        p.skipWs();
+        JsonValue value = p.parseValue();
+        p.skipWs();
+        if (p.pos != p.src.length()) {
+            throw new IllegalArgumentException("JSON 尾部多余内容，位置 " + p.pos);
+        }
+        return value;
+    }
+
+    private void skipWs() {
+        while (this.pos < this.src.length()) {
+            char c = this.src.charAt(this.pos);
+            if (c == ' ' || c == '\n' || c == '\r' || c == '\t') this.pos = this.pos + 1;
+            else break;
+        }
+    }
+
+    private char peek() {
+        if (this.pos >= this.src.length()) return (char) 0;
+        return this.src.charAt(this.pos);
+    }
+
+    private boolean starts(String token) {
+        int end = this.pos + token.length();
+        if (end > this.src.length()) return false;
+        return this.src.substring(this.pos, end).equals(token);
+    }
+
+    private void expect(char wanted) {
+        if (peek() != wanted) {
+            throw new IllegalArgumentException("JSON 期望字符 '" + wanted + "'，位置 " + this.pos);
+        }
+        this.pos = this.pos + 1;
+    }
+
+    private JsonValue parseValue() {
+        char c = peek();
+        if (c == '"') return JsonValue.ofString(parseString());
+        if (c == '{') return parseObject();
+        if (c == '[') return parseArray();
+        if (starts("true")) { this.pos = this.pos + 4; return JsonValue.ofBool(true); }
+        if (starts("false")) { this.pos = this.pos + 5; return JsonValue.ofBool(false); }
+        if (starts("null")) { this.pos = this.pos + 4; return JsonValue.ofNull(); }
+        return parseNumber();
+    }
+
+    private String parseString() {
+        expect('"');
+        StringBuilder sb = new StringBuilder();
+        while (this.pos < this.src.length()) {
+            char c = this.src.charAt(this.pos);
+            this.pos = this.pos + 1;
+            if (c == '"') return sb.toString();
+            if (c != '\\') { sb.append(c); continue; }
+            if (this.pos >= this.src.length()) throw new IllegalArgumentException("JSON 字符串转义不完整");
+            char e = this.src.charAt(this.pos);
+            this.pos = this.pos + 1;
+            if (e == '"') sb.append('"');
+            else if (e == '\\') sb.append('\\');
+            else if (e == '/') sb.append('/');
+            else if (e == 'b') sb.append('\b');
+            else if (e == 'f') sb.append('\f');
+            else if (e == 'n') sb.append('\n');
+            else if (e == 'r') sb.append('\r');
+            else if (e == 't') sb.append('\t');
+            else if (e == 'u') sb.append(parseUnicode());
+            else throw new IllegalArgumentException("JSON 不支持的转义: \\" + e);
+        }
+        throw new IllegalArgumentException("JSON 字符串未闭合");
+    }
+
+    private char parseUnicode() {
+        if (this.pos + 4 > this.src.length()) throw new IllegalArgumentException("JSON Unicode 转义不完整");
+        int code = 0;
+        for (int i = 0; i < 4; i++) {
+            char h = this.src.charAt(this.pos + i);
+            int d = 0;
+            if (h >= '0' && h <= '9') d = (int) h - (int) '0';
+            else if (h >= 'a' && h <= 'f') d = (int) h - (int) 'a' + 10;
+            else if (h >= 'A' && h <= 'F') d = (int) h - (int) 'A' + 10;
+            else throw new IllegalArgumentException("JSON 非法 Unicode 十六进制字符: " + h);
+            code = code * 16 + d;
+        }
+        this.pos = this.pos + 4;
+        return (char) code;
+    }
+
+    private JsonValue parseNumber() {
+        int start = this.pos;
+        if (peek() == '-' || peek() == '+') this.pos = this.pos + 1;
+        while (this.pos < this.src.length()) {
+            char c = this.src.charAt(this.pos);
+            if ((c >= '0' && c <= '9') || c == '.' || c == 'e' || c == 'E'
+                    || c == '-' || c == '+') this.pos = this.pos + 1;
+            else break;
+        }
+        if (start == this.pos) throw new IllegalArgumentException("JSON 期望数值，位置 " + this.pos);
+        String token = this.src.substring(start, this.pos);
+        return JsonValue.ofNumber(str.parseDouble(token));
+    }
+
+    private JsonValue parseObject() {
+        expect('{');
+        HashMap map = new HashMap();
+        skipWs();
+        if (peek() == '}') { this.pos = this.pos + 1; return JsonValue.ofObject(map); }
+        while (true) {
+            skipWs();
+            String key = parseString();
+            skipWs();
+            expect(':');
+            skipWs();
+            map.put(key, parseValue());
+            skipWs();
+            if (peek() == ',') { this.pos = this.pos + 1; continue; }
+            expect('}');
+            return JsonValue.ofObject(map);
+        }
+    }
+
+    private JsonValue parseArray() {
+        expect('[');
+        ArrayList list = new ArrayList();
+        skipWs();
+        if (peek() == ']') { this.pos = this.pos + 1; return JsonValue.ofArray(list); }
+        while (true) {
+            skipWs();
+            list.add(parseValue());
+            skipWs();
+            if (peek() == ',') { this.pos = this.pos + 1; continue; }
+            expect(']');
+            return JsonValue.ofArray(list);
+        }
+    }
+
+    public static String stringify(JsonValue value) {
+        StringBuilder sb = new StringBuilder();
+        write(value, sb);
+        return sb.toString();
+    }
+
+    private static void write(JsonValue value, StringBuilder sb) {
+        String kind = value.kind();
+        if (kind.equals("null")) sb.append("null");
+        else if (kind.equals("boolean")) sb.append(value.asBool() ? "true" : "false");
+        else if (kind.equals("number")) {
+            double n = value.asDouble();
+            if (n == (double) ((long) n)) sb.append(str.valueOfLong((long) n));
+            else sb.append(str.fromDouble(n));
+        } else if (kind.equals("string")) sb.append(Json.quote(value.asString()));
+        else if (kind.equals("array")) {
+            sb.append("[");
+            ArrayList list = value.asArray();
+            for (int i = 0; i < list.size(); i++) {
+                if (i > 0) sb.append(",");
+                write((JsonValue) list.get(i), sb);
+            }
+            sb.append("]");
+        } else if (kind.equals("object")) {
+            sb.append("{");
+            HashMap map = value.asObject();
+            Object[] keys = map.keys();
+            for (int i = 0; i < keys.length; i++) {
+                if (i > 0) sb.append(",");
+                String key = (String) keys[i];
+                sb.append(Json.quote(key));
+                sb.append(":");
+                write((JsonValue) map.get(key), sb);
+            }
+            sb.append("}");
+        }
+    }
+}
