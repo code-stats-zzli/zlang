@@ -577,7 +577,7 @@ public final class Sema {
             } else {
                 if (r.value == null) throw typeError(r.token, "非 void 方法必须返回值");
                 ZType actual = typeOf(r.value, env, owner, isStatic);
-                requireAssignable(returnType, actual, r.token, "return");
+                requireAssignable(returnType, actual, r.token, "return", r.value);
             }
             return;
         }
@@ -653,7 +653,7 @@ public final class Sema {
             checkNotFinal(a.target, env, owner, isStatic);
             ZType targetType = typeOf(a.target, env, owner, isStatic);
             ZType valueType = typeOf(a.value, env, owner, isStatic);
-            requireAssignable(targetType, valueType, a.op, "赋值");
+            requireAssignable(targetType, valueType, a.op, "赋值", a.value);
             return targetType;
         }
         if (expr instanceof Ast.Index) {
@@ -674,7 +674,7 @@ public final class Sema {
             Ast.ArrayInit init = (Ast.ArrayInit) expr;
             ZType elem = init.elementType.erase();
             for (Ast.Expr e : init.elements) {
-                requireAssignable(elem, typeOf(e, env, owner, isStatic), e.token, "数组元素");
+                requireAssignable(elem, typeOf(e, env, owner, isStatic), e.token, "数组元素", e);
             }
             return ZType.array(elem);
         }
@@ -984,7 +984,7 @@ public final class Sema {
         for (int i = 0; i < params.size(); i++) {
             ZType actual = typeOf(args.get(i), env, owner, isStatic);
             requireAssignable(Generics.erase(params.get(i).type, typeParams), actual,
-                    token, "参数 " + params.get(i).name);
+                    token, "参数 " + params.get(i).name, args.get(i));
         }
     }
 
@@ -1066,6 +1066,12 @@ public final class Sema {
     }
 
     private void requireAssignable(ZType target, ZType source, Token token, String context) {
+        requireAssignable(target, source, token, context, null);
+    }
+
+    /** null 字面量可赋值给任意引用类型；其余按赋值兼容规则检查。 */
+    private void requireAssignable(ZType target, ZType source, Token token, String context, Ast.Expr expr) {
+        if (expr instanceof Ast.Literal && ((Ast.Literal) expr).value == null && target.isReference()) return;
         if (target.equals(source)) return;
         if (target.isNumeric() && source.isNumeric() && target.rank() >= source.rank()) return;
         if (target.isReference() && source.kind == ZType.Kind.REF && target.className == null) return;

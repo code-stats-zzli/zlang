@@ -45,8 +45,12 @@ public final class ZTestRunner {
     }
 
     public static Result runSource(String source, ZbcLibrary library, Consumer<String> sink) {
+        return runSource(source, library, sink, null);
+    }
+
+    public static Result runSource(String source, ZbcLibrary library, Consumer<String> sink, Path fsRoot) {
         String full = source + "\npublic static void main() {}\n";
-        ZEngine engine = ZEngine.withOutput(sink);
+        ZEngine engine = fsRoot == null ? ZEngine.withOutput(sink) : ZEngine.withCapabilities(sink, fsRoot, null);
         try {
             engine.loadLibrary(library);
         } catch (IOException e) {
@@ -74,6 +78,10 @@ public final class ZTestRunner {
 
     /** 运行目录下所有 .z 测试文件，汇总结果。 */
     public static Result runDirectory(Path dir, ZbcLibrary library, Consumer<String> sink) throws IOException {
+        return runDirectory(dir, library, sink, null);
+    }
+
+    public static Result runDirectory(Path dir, ZbcLibrary library, Consumer<String> sink, Path fsRoot) throws IOException {
         List<Path> sources;
         try (Stream<Path> stream = Files.walk(dir)) {
             sources = stream.filter(Files::isRegularFile)
@@ -84,7 +92,7 @@ public final class ZTestRunner {
         List<String> failures = new ArrayList<>();
         for (Path source : sources) {
             sink.accept("=== " + source.getFileName());
-            Result one = runSource(new String(Files.readAllBytes(source), StandardCharsets.UTF_8), library, sink);
+            Result one = runSource(new String(Files.readAllBytes(source), StandardCharsets.UTF_8), library, sink, fsRoot);
             passed += one.passed;
             failures.addAll(one.failures);
         }

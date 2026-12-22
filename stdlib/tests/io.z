@@ -1,0 +1,109 @@
+import std.io.AutoCloseable;
+import std.io.InputStream;
+import std.io.OutputStream;
+import std.io.Reader;
+import std.io.Writer;
+import std.io.ByteArrayInputStream;
+import std.io.ByteArrayOutputStream;
+import std.io.FileInputStream;
+import std.io.FileOutputStream;
+import std.io.FileReader;
+import std.io.FileWriter;
+import std.io.BufferedReader;
+import std.io.BufferedWriter;
+import std.io.File;
+import std.io.Path;
+import std.io.Files;
+import std.io.Stdio;
+
+public static void testTextFilesAndTryWithResources() {
+    String dir = "zlang-ztest-io/text";
+    Files.createDirectories(dir);
+    String path = dir + "/hello.txt";
+    try (BufferedWriter w = BufferedWriter.of(path)) {
+        w.writeLine("alpha");
+        w.writeLine("beta");
+    }
+    if (Files.exists(path) == false) throw new AssertionError("文件未创建");
+    if (Files.isFile(path) == false) throw new AssertionError("不是文件");
+    if (Files.size(path) <= 0L) throw new AssertionError("文件为空");
+    String first = "";
+    String second = "";
+    try (BufferedReader r = BufferedReader.of(path)) {
+        first = r.readLine();
+        second = r.readLine();
+    }
+    if (first.equals("alpha") == false) throw new AssertionError("第一行: " + first);
+    if (second.equals("beta") == false) throw new AssertionError("第二行: " + second);
+    Files.appendString(path, "gamma");
+    if (Files.readString(path).equals("alpha\nbeta\ngamma") == false) throw new AssertionError("追加失败");
+    Files.delete(dir);
+}
+
+public static void testByteStreamsAndInheritance() {
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    OutputStream poly = out;
+    poly.write(65);
+    poly.write(66);
+    poly.write(67);
+    byte[] data = out.toByteArray();
+    if (out.size() != 3) throw new AssertionError("字节数不对");
+    ByteArrayInputStream in = new ByteArrayInputStream(data);
+    InputStream source = in;
+    if (source.read() != 65) throw new AssertionError("第一个字节");
+    if (source.read() != 66) throw new AssertionError("第二个字节");
+    if (source.read() != 67) throw new AssertionError("第三个字节");
+    if (source.read() != -1) throw new AssertionError("EOF 应为 -1");
+    if (in.available() != 0) throw new AssertionError("available");
+    in.reset();
+    if (in.read() != 65) throw new AssertionError("reset 后应重读");
+}
+
+public static void testRawFileStreamsAndClose() {
+    String dir = "zlang-ztest-io/raw";
+    Files.createDirectories(dir);
+    String path = dir + "/data.bin";
+    try (FileOutputStream out = new FileOutputStream(path)) {
+        out.write(10);
+        out.write(20);
+        out.write(new byte[]{30, 40});
+    }
+    byte[] all = Files.readAllBytes(path);
+    if (all.length != 4) throw new AssertionError("字节长度不对: " + all.length);
+    if (all[0] != 10 || all[3] != 40) throw new AssertionError("字节内容不对");
+    try (FileInputStream in = new FileInputStream(path)) {
+        if (in.read() != 10) throw new AssertionError("读取首字节失败");
+        byte[] rest = in.readSome(3);
+        if (rest.length != 3 || rest[2] != 40) throw new AssertionError("readSome 失败");
+    }
+    String txt = dir + "/note.txt";
+    try (FileWriter w = new FileWriter(txt)) {
+        w.write("中文文本");
+        w.writeLine("!");
+    }
+    try (FileReader r = new FileReader(txt)) {
+        if (r.readAll().equals("中文文本!\n") == false) throw new AssertionError("字符流读取失败");
+    }
+    Files.delete(dir);
+}
+
+public static void testFileAndPathOperations() {
+    String dir = "zlang-ztest-io/ops";
+    Files.createDirectories(dir);
+    String src = Path.of(dir).resolve("a.txt").toString();
+    Files.writeString(src, "payload");
+    File f = new File(src);
+    if (f.exists() == false) throw new AssertionError("exists");
+    if (f.getName().equals("a.txt") == false) throw new AssertionError("getName: " + f.getName());
+    if (f.getParent().equals(dir) == false) throw new AssertionError("getParent: " + f.getParent());
+    if (f.length() != 7L) throw new AssertionError("length: " + f.length());
+    String dst = dir + "/b.txt";
+    f.copyTo(dst);
+    if (Files.readString(dst).equals("payload") == false) throw new AssertionError("copyTo");
+    f.moveTo(dir + "/c.txt");
+    if (Files.exists(src) || Files.exists(dir + "/c.txt") == false) throw new AssertionError("moveTo");
+    String[] names = Files.list(dir);
+    if (names.length != 1) throw new AssertionError("list 长度: " + names.length);
+    if (Stdio.args().length < 0) throw new AssertionError("args");
+    Files.delete(dir);
+}
