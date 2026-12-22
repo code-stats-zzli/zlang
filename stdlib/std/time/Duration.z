@@ -26,6 +26,10 @@ public class Duration {
         return new Duration(hours * 3600000L);
     }
 
+    public static Duration ofDays(long days) {
+        return new Duration(days * 86400000L);
+    }
+
     public long toMillis() {
         return this.millis;
     }

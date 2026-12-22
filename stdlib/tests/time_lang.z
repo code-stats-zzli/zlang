@@ -1,0 +1,63 @@
+import std.time.Instant;
+import std.time.Duration;
+import std.time.LocalDate;
+import std.time.LocalDateTime;
+import std.time.DateTimeFormatter;
+import std.lang.Integer;
+
+public static void testLocalDateAndDuration() {
+    LocalDate leap = LocalDate.of(2024, 2, 29);
+    LocalDate roundTrip = LocalDate.ofEpochDay(leap.toEpochDay());
+    if (roundTrip.getYear() != 2024 || roundTrip.getMonth() != 2 || roundTrip.getDayOfMonth() != 29) {
+        throw new AssertionError("epoch day 往返失败: " + roundTrip.toString());
+    }
+    LocalDate next = LocalDate.of(2024, 1, 1).plusDays(59);
+    if (next.toString().equals("2024-02-29") == false) throw new AssertionError("plusDays: " + next.toString());
+    if (Duration.ofHours(2).toMillis() != 7200000L) throw new AssertionError("Duration 小时换算");
+    if (Duration.ofMinutes(3).plus(Duration.ofSeconds(2)).toMillis() != 182000L) {
+        throw new AssertionError("Duration 相加");
+    }
+}
+
+public static void testInstantAndLocalDateTime() {
+    LocalDateTime dt = LocalDateTime.of(2024, 1, 1, 0, 0, 0);
+    if (dt.toEpochMillis() != 1704067200000L) throw new AssertionError("epoch millis: " + dt.toEpochMillis());
+    if (dt.toString().equals("2024-01-01T00:00:00") == false) throw new AssertionError("toString: " + dt.toString());
+    LocalDateTime back = LocalDateTime.fromMillis(1704067200000L);
+    if (back.getYear() != 2024 || back.getMonth() != 1 || back.getDayOfMonth() != 1) {
+        throw new AssertionError("fromMillis");
+    }
+    Instant origin = Instant.ofEpochMilli(0L);
+    if (origin.atUtc().toString().equals("1970-01-01T00:00:00") == false) throw new AssertionError("Instant UTC");
+    Instant later = origin.plus(Duration.ofDays(1));
+    if (later.isAfter(origin) == false) throw new AssertionError("Instant.isAfter");
+    if (DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm:ss").format(dt).equals("2024/01/01 00:00:00") == false) {
+        throw new AssertionError("DateTimeFormatter.format");
+    }
+    LocalDateTime parsed = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").parse("2024-01-01 12:34:56");
+    if (parsed.getHour() != 12 || parsed.getMinute() != 34 || parsed.getSecond() != 56) {
+        throw new AssertionError("DateTimeFormatter.parse");
+    }
+}
+
+public static void testEnhancedForAndInstanceOf() {
+    int[] xs = new int[3];
+    xs[0] = 1;
+    xs[1] = 2;
+    xs[2] = 3;
+    int sum = 0;
+    for (int x : xs) sum = sum + x;
+    if (sum != 6) throw new AssertionError("增强 for 求和: " + sum);
+    String[] words = new String[2];
+    words[0] = "a";
+    words[1] = "b";
+    String joined = "";
+    for (String w : words) joined = joined + w;
+    if (joined.equals("ab") == false) throw new AssertionError("增强 for 字符串: " + joined);
+    Object boxed = new Integer(3);
+    if ((boxed instanceof Integer) == false) throw new AssertionError("instanceof 包装类");
+    if ((boxed instanceof String)) throw new AssertionError("instanceof 负例");
+    String text = "x";
+    if ((text instanceof String) == false) throw new AssertionError("instanceof String");
+    if ((text instanceof Object) == false) throw new AssertionError("instanceof Object");
+}
