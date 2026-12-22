@@ -1,0 +1,29 @@
+// String 标准库类示例：字面量驻留、拼接、内置方法与实例数编程控制。
+// 字符串字面量按内容驻留（占 oid、进关系图、计入 count(String)），
+// 拼接结果是非驻留的新 String 对象，可由 GC 回收。
+public class Greeter {
+    private String prefix;
+
+    public Greeter(String prefix) {
+        this.prefix = prefix;
+    }
+
+    public String greet(String name) {
+        return this.prefix + name + " #" + count(String);
+    }
+}
+
+public static void main() {
+    // 由 Z 代码自己读取实例数决定是否继续创建，引擎层不设硬上限
+    if (count(String) >= 100) {
+        print("String 实例已达上限");
+        return;
+    }
+    Greeter g = new Greeter("Hello, ");
+    String msg = g.greet("Z");
+    print(msg);
+    print(msg.length());
+    print(msg.substring(0, 7));
+    print(msg.indexOf("Z"));
+    print(msg.concat("!"));
+}
