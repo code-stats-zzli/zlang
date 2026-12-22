@@ -5,8 +5,6 @@ import std.util.ArrayList;
 import std.lang.StringBuilder;
 
 extern double str.parseDouble(String text);
-extern String str.valueOfLong(long v);
-extern String str.fromDouble(double v);
 
 /** 递归下降 JSON 解析器与序列化器（Z 源码实现，无外部解析库）。 */
 public class JsonParser {
@@ -156,40 +154,6 @@ public class JsonParser {
     }
 
     public static String stringify(JsonValue value) {
-        StringBuilder sb = new StringBuilder();
-        write(value, sb);
-        return sb.toString();
-    }
-
-    private static void write(JsonValue value, StringBuilder sb) {
-        String kind = value.kind();
-        if (kind.equals("null")) sb.append("null");
-        else if (kind.equals("boolean")) sb.append(value.asBool() ? "true" : "false");
-        else if (kind.equals("number")) {
-            double n = value.asDouble();
-            if (n == (double) ((long) n)) sb.append(str.valueOfLong((long) n));
-            else sb.append(str.fromDouble(n));
-        } else if (kind.equals("string")) sb.append(Json.quote(value.asString()));
-        else if (kind.equals("array")) {
-            sb.append("[");
-            ArrayList list = value.asArray();
-            for (int i = 0; i < list.size(); i++) {
-                if (i > 0) sb.append(",");
-                write((JsonValue) list.get(i), sb);
-            }
-            sb.append("]");
-        } else if (kind.equals("object")) {
-            sb.append("{");
-            HashMap map = value.asObject();
-            Object[] keys = map.keys();
-            for (int i = 0; i < keys.length; i++) {
-                if (i > 0) sb.append(",");
-                String key = (String) keys[i];
-                sb.append(Json.quote(key));
-                sb.append(":");
-                write((JsonValue) map.get(key), sb);
-            }
-            sb.append("}");
-        }
+        return value.toString();
     }
 }

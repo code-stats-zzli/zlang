@@ -7,6 +7,7 @@ import std.lang.StringBuilder;
 extern String str.valueOfLong(long v);
 extern String str.fromDouble(double v);
 extern String str.valueOfBoolean(boolean v);
+extern String str.replace(String s, String from, String to);
 
 /** JSON 值模型：null / boolean / number / string / array / object。 */
 public class JsonValue {
@@ -126,6 +127,49 @@ public class JsonValue {
     }
 
     public String toString() {
-        return JsonParser.stringify(this);
+        StringBuilder sb = new StringBuilder();
+        write(this, sb);
+        return sb.toString();
+    }
+
+    private static void write(JsonValue value, StringBuilder sb) {
+        String kind = value.kind();
+        if (kind.equals("null")) sb.append("null");
+        else if (kind.equals("boolean")) sb.append(value.asBool() ? "true" : "false");
+        else if (kind.equals("number")) {
+            double n = value.asDouble();
+            if (n == (double) ((long) n)) sb.append(str.valueOfLong((long) n));
+            else sb.append(str.fromDouble(n));
+        } else if (kind.equals("string")) sb.append(quote(value.asString()));
+        else if (kind.equals("array")) {
+            sb.append("[");
+            ArrayList list = value.asArray();
+            for (int i = 0; i < list.size(); i++) {
+                if (i > 0) sb.append(",");
+                write((JsonValue) list.get(i), sb);
+            }
+            sb.append("]");
+        } else if (kind.equals("object")) {
+            sb.append("{");
+            HashMap map = value.asObject();
+            Object[] keys = map.keys();
+            for (int i = 0; i < keys.length; i++) {
+                if (i > 0) sb.append(",");
+                String key = (String) keys[i];
+                sb.append(quote(key));
+                sb.append(":");
+                write((JsonValue) map.get(key), sb);
+            }
+            sb.append("}");
+        }
+    }
+
+    private static String quote(String text) {
+        String escaped = str.replace(text, "\\", "\\\\");
+        escaped = str.replace(escaped, "\"", "\\\"");
+        escaped = str.replace(escaped, "\n", "\\n");
+        escaped = str.replace(escaped, "\r", "\\r");
+        escaped = str.replace(escaped, "\t", "\\t");
+        return "\"".concat(escaped).concat("\"");
     }
 }
