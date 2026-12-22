@@ -96,6 +96,19 @@ public final class Vm {
         }
     }
 
+    /** 按唯一短名解析已加载类（兼容引导类与标准库同名时优先标准库）。 */
+    public String resolveShortName(String raw) {
+        if (raw == null || raw.contains(".")) return null;
+        String hit = null;
+        for (String name : allClasses().keySet()) {
+            if (name.endsWith("." + raw)) {
+                if (hit != null) return null;
+                hit = name;
+            }
+        }
+        return hit;
+    }
+
     private Map<String, Bytecode.ClassCode> allClasses() {
         Map<String, Bytecode.ClassCode> all = new HashMap<>(z.compiler.Compiler.builtinClassCodes());
         all.putAll(program.classes);
