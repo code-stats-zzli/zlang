@@ -818,7 +818,8 @@ public final class Sema {
                 if (arg == null || (!arg.isNumeric()
                         && !arg.equals(ZType.BOOLEAN)
                         && !arg.equals(ZType.CHAR)
-                        && !arg.isString())) {
+                        && !arg.isString()
+                        && !arg.equals(ZType.OBJECT))) {
                     throw typeError(call.token, "print 参数必须是八种基本类型、包装类或 String");
                 }
                 return ZType.VOID;
@@ -888,12 +889,22 @@ public final class Sema {
                                              List<ZType> argTypes, boolean requireStatic,
                                              Token token, List<String> typeParams) {
         List<Ast.MethodDecl> all = new ArrayList<>();
-        for (Ast.ClassDecl p = cls; p != null; ) {
-            all.addAll(p.methods);
-            String next = p.superClass == null ? null : resolve(p.superClass);
-            p = next == null ? null : classes.get(next);
-        }
+        collectMethods(cls, all, new HashSet<String>());
         return findMethod(all, name, argTypes, requireStatic, token, typeParams);
+    }
+
+    /** 沿父类链与接口链收集方法（子类优先，去重防菱形继承）。 */
+    private void collectMethods(Ast.ClassDecl cls, List<Ast.MethodDecl> all, Set<String> visited) {
+        if (cls == null || !visited.add(cls.qualifiedName())) return;
+        all.addAll(cls.methods);
+        if (cls.superClass != null) {
+            String full = resolve(cls.superClass);
+            if (full != null) collectMethods(classes.get(full), all, visited);
+        }
+        for (String iface : cls.interfaces) {
+            String full = resolve(iface);
+            if (full != null) collectMethods(classes.get(full), all, visited);
+        }
     }
 
     /** 按方法名与实参类型选择重载；参数不匹配时给出明确诊断。 */
@@ -995,20 +1006,27 @@ public final class Sema {
         return isBoxingCompatible(target, source);
     }
 
-    private static ZType unboxType(ZType type) {
+    private ZType unboxType(ZType type) {
         if (type != null && type.kind == ZType.Kind.REF && type.typeArgs.isEmpty()) {
-            ZType primitive = Values.primitiveOfWrapper(type.className);
+            ZType primitive = primitiveOfWrapper(type.className);
             return primitive == null ? type : primitive;
         }
         return type;
     }
 
+    private ZType primitiveOfWrapper(String className) {
+        if (className == null) return null;
+        String full = resolve(className);
+        ZType p = Values.primitiveOfWrapper(full == null ? className : full);
+        return p == null ? Values.primitiveOfWrapper(className) : p;
+    }
+
     /** 8 个包装类与基本类型之间的自动装箱/拆箱兼容。 */
-    private static boolean isBoxingCompatible(ZType target, ZType source) {
+    private boolean isBoxingCompatible(ZType target, ZType source) {
         ZType tp = target.kind == ZType.Kind.REF && target.typeArgs.isEmpty()
-                ? Values.primitiveOfWrapper(target.className) : null;
+                ? primitiveOfWrapper(target.className) : null;
         ZType sp = source.kind == ZType.Kind.REF && source.typeArgs.isEmpty()
-                ? Values.primitiveOfWrapper(source.className) : null;
+                ? primitiveOfWrapper(source.className) : null;
         if (tp != null && sp != null) return (tp.isNumeric() && sp.isNumeric()) || tp.equals(sp);
         if (tp != null && source.isNumeric()) return tp.isNumeric() || tp.equals(source);
         if (sp != null && target.isNumeric()) return sp.isNumeric() || sp.equals(target);

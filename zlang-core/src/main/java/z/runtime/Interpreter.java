@@ -653,7 +653,7 @@ public final class Interpreter {
         }
         if (expr instanceof Ast.Cast) {
             Ast.Cast c = (Ast.Cast) expr;
-            return Values.convert(eval(c.value, env), c.type);
+            return Values.cast(eval(c.value, env), c.type, table());
         }
         if (expr instanceof Ast.Ternary) {
             Ast.Ternary t = (Ast.Ternary) expr;

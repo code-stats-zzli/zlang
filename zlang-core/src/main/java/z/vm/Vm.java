@@ -290,7 +290,7 @@ public final class Vm {
                     frame.stack.add(Values.unary(unaryToken(ins.op), pop(frame)));
                     break;
                 case CONVERT:
-                    frame.stack.add(coerce(pop(frame), (ZType) ins.a));
+                    frame.stack.add(Values.cast(pop(frame), (ZType) ins.a, table()));
                     break;
                 case JMP: {
                     int next = target(ins.a);

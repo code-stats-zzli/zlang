@@ -91,11 +91,24 @@ class StdlibLibraryTest {
                     .filter(p -> !p.toString().replace('\\', '/').contains("/tests/"))
                     .filter(p -> p.getFileName().toString().endsWith(".z"))
                     .sorted().collect(Collectors.toList());
-            for (Path source : sources) {
-                String text = new String(Files.readAllBytes(source), StandardCharsets.UTF_8);
-                byte[] bytes = Compiler.compileClassSource(text, Collections.emptyList(), natives);
-                Bytecode.ClassCode cls = Zbc3.readClass(bytes);
-                classes.put(cls.name, cls);
+            Map<String, Ast.ClassDecl> signatures = new LinkedHashMap<>();
+            // 类间存在前向引用（如 HashSet -> HashMap），先收集签名再完整编译。
+            for (int pass = 0; pass < 2; pass++) {
+                for (Path source : sources) {
+                    try {
+                        String text = new String(Files.readAllBytes(source), StandardCharsets.UTF_8);
+                        List<Ast.ClassDecl> own = Parser.parse(text).classes;
+                        List<Ast.ClassDecl> visible = signatures.values().stream()
+                                .filter(c -> own.stream().noneMatch(o -> o.qualifiedName().equals(c.qualifiedName())))
+                                .collect(Collectors.toList());
+                        byte[] bytes = Compiler.compileClassSource(text, visible, natives);
+                        Bytecode.ClassCode cls = Zbc3.readClass(bytes);
+                        classes.put(cls.name, cls);
+                        signatures.put(cls.name, Zbc3.signature(cls));
+                    } catch (IllegalArgumentException e) {
+                        if (pass == 1) throw e;
+                    }
+                }
             }
         }
         return ZbcLibrary.of(classes);
@@ -104,14 +117,17 @@ class StdlibLibraryTest {
     @Test
     void stdlibContainsAllClassesWithSignatures() throws IOException {
         ZbcLibrary library = buildStdlib();
-        assertEquals(19, library.size());
+        assertEquals(31, library.size());
         List<String> expected = Arrays.asList(
                 "std.concurrent.AtomicInt", "std.concurrent.Mutex", "std.concurrent.Thread",
-                "std.io.Console", "std.json.Json", "std.lang.Double", "std.lang.Integer",
+                "std.io.Console", "std.json.Json",
+                "std.lang.Boolean", "std.lang.Byte", "std.lang.Character", "std.lang.Double",
+                "std.lang.Float", "std.lang.Integer", "std.lang.Long", "std.lang.Short",
                 "std.lang.StringBuilder", "std.math.Math", "std.math.MathExt",
                 "std.reflect.Annotations", "std.text.Strings", "std.time.Clock", "std.time.Time",
-                "std.util.ArrayUtil", "std.util.Counter", "std.util.IntList",
-                "std.util.Pair", "std.util.StringList");
+                "std.util.ArrayList", "std.util.ArrayUtil", "std.util.Counter", "std.util.HashMap",
+                "std.util.HashSet", "std.util.IntList", "std.util.List", "std.util.Map",
+                "std.util.Pair", "std.util.Set", "std.util.StringList");
         for (String name : expected) {
             assertTrue(library.contains(name), "缺少标准类: " + name);
             assertEquals(name, Zbc3.signature(library.classes().get(name)).qualifiedName());

@@ -5,6 +5,7 @@ import z.lang.Sema;
 import z.lang.TokenType;
 import z.lang.ZType;
 import z.lang.ast.Ast;
+import z.runtime.Generics;
 import z.runtime.NativeRegistry;
 
 import java.io.IOException;
@@ -26,6 +27,12 @@ public final class Compiler {
     private final Map<String, String> superNames = new HashMap<>();
     private final Map<String, Set<String>> staticFieldNames = new HashMap<>();
     private final NativeRegistry natives;
+    private List<String> currentTypeParams = java.util.Collections.emptyList();
+
+    /** 运行时类型擦除：类类型变量与泛型实参统一擦除为 Object。 */
+    private ZType emitType(ZType type) {
+        return Generics.erase(type.erase(), currentTypeParams);
+    }
 
     private Compiler(Ast.Program program, NativeRegistry natives,
                      List<Ast.ClassDecl> externalSignatures) {
@@ -151,26 +158,43 @@ public final class Compiler {
             cc.interfaces.add(full == null ? iface : full);
         }
         cc.typeParams.addAll(cls.typeParams);
+        currentTypeParams = cls.typeParams;
         for (Ast.FieldDecl f : cls.fields) {
-            Bytecode.FieldCode fc = new Bytecode.FieldCode(f.name, f.type.erase());
+            Bytecode.FieldCode fc = new Bytecode.FieldCode(f.name, emitType(f.type));
             fc.annotations.putAll(annotationData(f.annotations));
             if (f.isStatic) cc.staticFields.add(fc);
             else cc.fields.add(fc);
         }
         for (Ast.MethodDecl m : cls.methods) {
-            if (m.isExtern || m.body == null) continue;
+            if (m.isExtern || m.body == null) {
+                // 接口抽象方法不产生字节码体，但必须写入签名供无源码类库调用方做类型检查。
+                if (cls.isInterface && !m.isExtern) {
+                    Bytecode.MethodCode sig = new Bytecode.MethodCode(m.name);
+                    sig.owner = cls.qualifiedName();
+                    sig.isStatic = m.isStatic;
+                    sig.returnType = emitType(m.returnType);
+                    sig.annotations.putAll(annotationData(m.annotations));
+                    for (Ast.Param p : m.params) {
+                        sig.params.add(p.name);
+                        sig.paramTypes.add(emitType(p.type));
+                    }
+                    cc.methods.put(Bytecode.methodKey(m.name, sig.paramTypes), sig);
+                }
+                continue;
+            }
             if ("<clinit>".equals(m.name)) {
                 cc.staticInitializer = compileMethod(m, cls.qualifiedName());
                 continue;
             }
             List<ZType> paramTypes = new ArrayList<>();
-            for (Ast.Param p : m.params) paramTypes.add(p.type.erase());
+            for (Ast.Param p : m.params) paramTypes.add(emitType(p.type));
             cc.methods.put(Bytecode.methodKey(m.name, paramTypes), compileMethod(m, cls.qualifiedName()));
         }
         if (cls.constructor != null || hasInitializer(cls)
                 || superNames.containsKey(cls.qualifiedName())) {
             cc.constructor = compileConstructor(cls);
         }
+        currentTypeParams = java.util.Collections.emptyList();
         out.classes.put(cls.qualifiedName(), cc);
     }
 
@@ -190,7 +214,7 @@ public final class Compiler {
         if (cls.constructor != null) {
             for (Ast.Param p : cls.constructor.params) {
                 mc.params.add(p.name);
-                mc.paramTypes.add(p.type.erase());
+                mc.paramTypes.add(emitType(p.type));
                 e.locals.add(p.name);
             }
         }
@@ -239,10 +263,10 @@ public final class Compiler {
         e.locals.add("$this");
         for (Ast.Param p : m.params) {
             mc.params.add(p.name);
-            mc.paramTypes.add(p.type.erase());
+            mc.paramTypes.add(emitType(p.type));
             e.locals.add(p.name);
         }
-        mc.returnType = m.returnType.erase();
+        mc.returnType = emitType(m.returnType);
         e.exec(m.body);
         if (m.returnType.isVoid()) e.emit(Bytecode.Instr.of(Bytecode.Op.RETURN));
         else e.emit(Bytecode.Instr.of(Bytecode.Op.PUSH_CONST, m.returnType.zeroValue()), Bytecode.Instr.of(Bytecode.Op.RETURN));

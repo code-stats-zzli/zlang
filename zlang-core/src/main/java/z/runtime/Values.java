@@ -217,6 +217,25 @@ public final class Values {
         throw new IllegalArgumentException("不能转换为 " + target);
     }
 
+    /**
+     * 显式强转：窄化整数按 Java 语义截断回绕，其余走隐式装箱/拆箱与数值转换。
+     * 与 convert 的区别：convert 用于赋值/传参等需要溢出检查的场景。
+     */
+    public static Object cast(Object value, ZType target, ObjectTable table) {
+        Object unwrapped = unbox(value);
+        if (unwrapped != value) value = unwrapped;
+        if (target.kind == ZType.Kind.REF && target.className != null
+                && WRAPPER_PRIMITIVES.containsKey(target.className)) {
+            return boxInto(value, target.className, table);
+        }
+        if (target.kind == ZType.Kind.REF) return convert(value, target);
+        if (target.kind == ZType.Kind.BYTE) return (byte) toInt(value);
+        if (target.kind == ZType.Kind.SHORT) return (short) toInt(value);
+        if (target.kind == ZType.Kind.CHAR) return (char) toInt(value);
+        if (target.kind == ZType.Kind.INT) return (int) toLong(value);
+        return convert(value, target);
+    }
+
     public static Object[] promote(Object left, Object right) {
         if (isDouble(left) || isDouble(right)) return new Object[]{toDouble(left), toDouble(right)};
         if (isFloat(left) || isFloat(right)) return new Object[]{toFloat(left), toFloat(right)};
