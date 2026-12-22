@@ -22,6 +22,8 @@ public final class Compiler {
     private final Bytecode.ProgramCode out = new Bytecode.ProgramCode();
     private final Set<String> functionNames = new HashSet<>();
     private final Map<String, String> classNames = new HashMap<>();
+    private final Map<String, String> superNames = new HashMap<>();
+    private final Map<String, Set<String>> staticFieldNames = new HashMap<>();
     private final NativeRegistry natives;
 
     private Compiler(Ast.Program program, NativeRegistry natives,
@@ -39,7 +41,21 @@ public final class Compiler {
             classNames.put(full, full);
             String simple = c.name;
             classNames.putIfAbsent(simple, full);
+            Set<String> statics = new HashSet<>();
+            for (Ast.FieldDecl f : c.fields) if (f.isStatic) statics.add(f.name);
+            staticFieldNames.put(full, statics);
         }
+        for (Ast.ClassDecl c : decls) {
+            if (c.superClass != null) {
+                String resolved = resolveClass(c.superClass);
+                if (resolved != null) superNames.put(c.qualifiedName(), resolved);
+            }
+        }
+    }
+
+    private boolean isStaticField(String owner, String name) {
+        Set<String> statics = staticFieldNames.get(owner);
+        return statics != null && statics.contains(name);
     }
 
     /** 与 Sema.resolve 同序：当前包 > 显式 import > 唯一短名。 */
@@ -63,6 +79,20 @@ public final class Compiler {
             }
         }
         return null;
+    }
+
+    private static Map<String, Bytecode.ClassCode> builtinCodes;
+
+    /** 预编译的内置异常类字节码，供虚拟机按需加载，不污染用户 .zbc 产物。 */
+    public static synchronized Map<String, Bytecode.ClassCode> builtinClassCodes() {
+        if (builtinCodes == null) {
+            Ast.Program builtins = new Ast.Program("", new ArrayList<String>(),
+                    Sema.builtinClasses(), new ArrayList<Ast.MethodDecl>(), new ArrayList<Ast.ExternDecl>());
+            Compiler compiler = new Compiler(builtins, NativeRegistry.standard(), null);
+            compiler.compileAll();
+            builtinCodes = java.util.Collections.unmodifiableMap(compiler.out.classes);
+        }
+        return builtinCodes;
     }
 
     public static Bytecode.ProgramCode compile(Ast.Program program) {
@@ -104,25 +134,35 @@ public final class Compiler {
     private void compileClass(Ast.ClassDecl cls) {
         Bytecode.ClassCode cc = new Bytecode.ClassCode(cls.qualifiedName());
         cc.isInterface = cls.isInterface;
-        cc.interfaces.addAll(cls.interfaces);
+        cc.superClass = cls.superClass == null ? null : resolveClass(cls.superClass);
+        for (String iface : cls.interfaces) {
+            String full = resolveClass(iface);
+            cc.interfaces.add(full == null ? iface : full);
+        }
         cc.typeParams.addAll(cls.typeParams);
-        for (Ast.FieldDecl f : cls.fields) cc.fields.add(new Bytecode.FieldCode(f.name, f.type.erase()));
+        for (Ast.FieldDecl f : cls.fields) {
+            if (f.isStatic) cc.staticFields.add(new Bytecode.FieldCode(f.name, f.type.erase()));
+            else cc.fields.add(new Bytecode.FieldCode(f.name, f.type.erase()));
+        }
         for (Ast.MethodDecl m : cls.methods) {
             if (m.isExtern || m.body == null) continue;
+            if ("<clinit>".equals(m.name)) {
+                cc.staticInitializer = compileMethod(m, cls.qualifiedName());
+                continue;
+            }
             List<ZType> paramTypes = new ArrayList<>();
             for (Ast.Param p : m.params) paramTypes.add(p.type.erase());
             cc.methods.put(Bytecode.methodKey(m.name, paramTypes), compileMethod(m, cls.qualifiedName()));
         }
-        if (cls.constructor != null) {
-            cc.constructor = compileConstructor(cls);
-        } else if (hasInitializer(cls)) {
+        if (cls.constructor != null || hasInitializer(cls)
+                || superNames.containsKey(cls.qualifiedName())) {
             cc.constructor = compileConstructor(cls);
         }
         out.classes.put(cls.qualifiedName(), cc);
     }
 
     private boolean hasInitializer(Ast.ClassDecl cls) {
-        for (Ast.FieldDecl f : cls.fields) if (f.initializer != null) return true;
+        for (Ast.FieldDecl f : cls.fields) if (!f.isStatic && f.initializer != null) return true;
         return false;
     }
 
@@ -131,20 +171,34 @@ public final class Compiler {
         mc.owner = cls.qualifiedName();
         mc.returnType = ZType.VOID;
         Emitter e = new Emitter();
+        e.ownerClass = cls.qualifiedName();
+        e.ownerStaticFields = staticFieldNames.getOrDefault(e.ownerClass, java.util.Collections.emptySet());
         e.locals.add("$this");
+        if (cls.constructor != null) {
+            for (Ast.Param p : cls.constructor.params) {
+                mc.params.add(p.name);
+                mc.paramTypes.add(p.type.erase());
+                e.locals.add(p.name);
+            }
+        }
+        Ast.SuperCall explicit = firstSuperCall(cls.constructor);
+        String parent = superNames.get(cls.qualifiedName());
+        if (parent != null) {
+            if (explicit != null) {
+                for (Ast.Expr arg : explicit.args) e.expr(arg);
+                e.emit(Bytecode.Instr.of(Bytecode.Op.CALL_SUPER, parent, explicit.args.size()));
+            } else {
+                e.emit(Bytecode.Instr.of(Bytecode.Op.CALL_SUPER, parent, 0));
+            }
+        }
         for (Ast.FieldDecl f : cls.fields) {
-            if (f.initializer == null) continue;
+            if (f.initializer == null || f.isStatic) continue;
             e.emit(Bytecode.Instr.of(Bytecode.Op.LOAD, "$this"));
             e.expr(f.initializer);
             e.emit(Bytecode.Instr.of(Bytecode.Op.STORE_FIELD, f.name), Bytecode.Instr.of(Bytecode.Op.POP));
         }
         if (cls.constructor != null) {
-            for (Ast.Param p : cls.constructor.params) {
-                mc.params.add(p.name);
-                mc.paramTypes.add(p.type);
-                e.locals.add(p.name);
-            }
-            e.exec(cls.constructor.body);
+            e.execSkipSuper(cls.constructor.body, explicit);
         }
         e.emit(Bytecode.Instr.of(Bytecode.Op.RETURN));
         mc.code.addAll(e.finish());
@@ -152,12 +206,21 @@ public final class Compiler {
         return mc;
     }
 
+    private static Ast.SuperCall firstSuperCall(Ast.ConstructorDecl ctor) {
+        if (ctor == null || ctor.body == null || ctor.body.statements.isEmpty()) return null;
+        Ast.Stmt first = ctor.body.statements.get(0);
+        return first instanceof Ast.SuperCall ? (Ast.SuperCall) first : null;
+    }
+
     private Bytecode.MethodCode compileMethod(Ast.MethodDecl m, String owner) {
         Bytecode.MethodCode mc = new Bytecode.MethodCode(m.name);
         mc.owner = owner;
         mc.returnType = m.returnType;
         mc.isStatic = m.isStatic;
+        mc.isFinal = m.isFinal;
         Emitter e = new Emitter();
+        e.ownerClass = owner;
+        e.ownerStaticFields = staticFieldNames.getOrDefault(owner, java.util.Collections.emptySet());
         e.locals.add("$this");
         for (Ast.Param p : m.params) {
             mc.params.add(p.name);
@@ -197,6 +260,13 @@ public final class Compiler {
         private final Set<String> locals = new HashSet<>();
         private final Deque<Bytecode.Label[]> loops = new ArrayDeque<>();
         private final List<PendingHandler> pendingHandlers = new ArrayList<>();
+        private String ownerClass;
+        private Set<String> ownerStaticFields = java.util.Collections.emptySet();
+
+        /** 当前类方法体内无类名引用的静态字段（局部变量优先）。 */
+        private boolean isOwnerStatic(String name) {
+            return ownerClass != null && !locals.contains(name) && ownerStaticFields.contains(name);
+        }
 
         /** 判断表达式是否为类名（局部变量优先），返回全限定类名。 */
         private String resolveClassName(Ast.Expr expr) {
@@ -250,7 +320,9 @@ public final class Compiler {
                 return;
             }
             if (expr instanceof Ast.Var) {
-                emit(Bytecode.Instr.of(Bytecode.Op.LOAD, ((Ast.Var) expr).name));
+                String name = ((Ast.Var) expr).name;
+                if (isOwnerStatic(name)) emit(Bytecode.Instr.of(Bytecode.Op.GET_STATIC, ownerClass + "." + name));
+                else emit(Bytecode.Instr.of(Bytecode.Op.LOAD, name));
                 return;
             }
             if (expr instanceof Ast.This) {
@@ -322,7 +394,11 @@ public final class Compiler {
                     emit(Bytecode.Instr.of(compoundOp(a.op.type)));
                 } else {
                     if (a.target instanceof Ast.FieldAccess) {
-                        expr(((Ast.FieldAccess) a.target).object);
+                        Ast.FieldAccess tf = (Ast.FieldAccess) a.target;
+                        String owner = resolveClassName(tf.object);
+                        if (owner == null || !isStaticField(owner, tf.name)) {
+                            expr(tf.object);
+                        }
                     }
                     expr(a.value);
                 }
@@ -333,7 +409,11 @@ public final class Compiler {
                 Ast.FieldAccess f = (Ast.FieldAccess) expr;
                 String owner = resolveClassName(f.object);
                 if (owner != null) {
-                    throw new IllegalStateException("暂不支持静态字段访问: " + owner + "." + f.name);
+                    if (!isStaticField(owner, f.name)) {
+                        throw new IllegalStateException("暂不支持静态字段访问: " + owner + "." + f.name);
+                    }
+                    emit(Bytecode.Instr.of(Bytecode.Op.GET_STATIC, owner + "." + f.name));
+                    return;
                 }
                 expr(f.object);
                 if ("length".equals(f.name)) {
@@ -423,6 +503,12 @@ public final class Compiler {
                 }
                 if (call.callee instanceof Ast.FieldAccess) {
                     Ast.FieldAccess f = (Ast.FieldAccess) call.callee;
+                    if (f.object instanceof Ast.Super) {
+                        for (Ast.Expr a : call.args) expr(a);
+                        emit(Bytecode.Instr.of(Bytecode.Op.INVOKE_SUPER,
+                                ownerClass + "." + f.name, call.args.size()));
+                        return;
+                    }
                     String owner = resolveClassName(f.object);
                     if (owner != null) {
                         for (Ast.Expr a : call.args) expr(a);
@@ -442,6 +528,15 @@ public final class Compiler {
         private void emitIncrement(Ast.Expr target, Bytecode.Op op, boolean prefix) {
             if (target instanceof Ast.Var) {
                 String name = ((Ast.Var) target).name;
+                if (isOwnerStatic(name)) {
+                    String key = ownerClass + "." + name;
+                    emit(Bytecode.Instr.of(Bytecode.Op.GET_STATIC, key),
+                            Bytecode.Instr.of(Bytecode.Op.PUSH_CONST, 1),
+                            Bytecode.Instr.of(op),
+                            Bytecode.Instr.of(Bytecode.Op.PUT_STATIC, key));
+                    if (!prefix) emit(Bytecode.Instr.of(Bytecode.Op.SWAP));
+                    return;
+                }
                 emit(Bytecode.Instr.of(Bytecode.Op.LOAD, name));
                 emit(Bytecode.Instr.of(Bytecode.Op.PUSH_CONST, 1), Bytecode.Instr.of(op));
                 if (prefix) {
@@ -454,6 +549,24 @@ public final class Compiler {
             }
             if (target instanceof Ast.FieldAccess) {
                 Ast.FieldAccess f = (Ast.FieldAccess) target;
+                String owner = resolveClassName(f.object);
+                if (owner != null && isStaticField(owner, f.name)) {
+                    String key = owner + "." + f.name;
+                    if (prefix) {
+                        emit(Bytecode.Instr.of(Bytecode.Op.GET_STATIC, key),
+                                Bytecode.Instr.of(Bytecode.Op.PUSH_CONST, 1),
+                                Bytecode.Instr.of(op),
+                                Bytecode.Instr.of(Bytecode.Op.PUT_STATIC, key));
+                    } else {
+                        emit(Bytecode.Instr.of(Bytecode.Op.GET_STATIC, key),
+                                Bytecode.Instr.of(Bytecode.Op.DUP),
+                                Bytecode.Instr.of(Bytecode.Op.PUSH_CONST, 1),
+                                Bytecode.Instr.of(op),
+                                Bytecode.Instr.of(Bytecode.Op.PUT_STATIC, key),
+                                Bytecode.Instr.of(Bytecode.Op.SWAP));
+                    }
+                    return;
+                }
                 expr(f.object);
                 emit(Bytecode.Instr.of(Bytecode.Op.DUP));
                 emit(Bytecode.Instr.of(Bytecode.Op.LOAD_FIELD, f.name));
@@ -475,11 +588,18 @@ public final class Compiler {
 
         private void emitLoadTarget(Ast.Expr target) {
             if (target instanceof Ast.Var) {
-                emit(Bytecode.Instr.of(Bytecode.Op.LOAD, ((Ast.Var) target).name));
+                String name = ((Ast.Var) target).name;
+                if (isOwnerStatic(name)) emit(Bytecode.Instr.of(Bytecode.Op.GET_STATIC, ownerClass + "." + name));
+                else emit(Bytecode.Instr.of(Bytecode.Op.LOAD, name));
                 return;
             }
             if (target instanceof Ast.FieldAccess) {
                 Ast.FieldAccess f = (Ast.FieldAccess) target;
+                String owner = resolveClassName(f.object);
+                if (owner != null && isStaticField(owner, f.name)) {
+                    emit(Bytecode.Instr.of(Bytecode.Op.GET_STATIC, owner + "." + f.name));
+                    return;
+                }
                 expr(f.object);
                 emit(Bytecode.Instr.of(Bytecode.Op.DUP));
                 emit(Bytecode.Instr.of(Bytecode.Op.LOAD_FIELD, f.name));
@@ -498,11 +618,22 @@ public final class Compiler {
 
         private void emitStoreTarget(Ast.Expr target) {
             if (target instanceof Ast.Var) {
-                emit(Bytecode.Instr.of(Bytecode.Op.DUP), Bytecode.Instr.of(Bytecode.Op.STORE, ((Ast.Var) target).name));
+                String name = ((Ast.Var) target).name;
+                if (isOwnerStatic(name)) {
+                    emit(Bytecode.Instr.of(Bytecode.Op.PUT_STATIC, ownerClass + "." + name));
+                } else {
+                    emit(Bytecode.Instr.of(Bytecode.Op.DUP), Bytecode.Instr.of(Bytecode.Op.STORE, name));
+                }
                 return;
             }
             if (target instanceof Ast.FieldAccess) {
-                emit(Bytecode.Instr.of(Bytecode.Op.STORE_FIELD, ((Ast.FieldAccess) target).name));
+                Ast.FieldAccess f = (Ast.FieldAccess) target;
+                String owner = resolveClassName(f.object);
+                if (owner != null && isStaticField(owner, f.name)) {
+                    emit(Bytecode.Instr.of(Bytecode.Op.PUT_STATIC, owner + "." + f.name));
+                    return;
+                }
+                emit(Bytecode.Instr.of(Bytecode.Op.STORE_FIELD, f.name));
                 return;
             }
             if (target instanceof Ast.Index) {
@@ -510,6 +641,17 @@ public final class Compiler {
                 return;
             }
             throw new IllegalStateException("非法赋值目标");
+        }
+
+        void execSkipSuper(Ast.Stmt stmt, Ast.SuperCall skip) {
+            if (stmt instanceof Ast.Block) {
+                locals.add("$block:" + System.identityHashCode(stmt));
+                for (Ast.Stmt s : ((Ast.Block) stmt).statements) {
+                    if (s != skip) exec(s);
+                }
+                return;
+            }
+            exec(stmt);
         }
 
         void exec(Ast.Stmt stmt) {

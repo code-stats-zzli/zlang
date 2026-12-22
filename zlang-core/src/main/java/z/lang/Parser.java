@@ -95,10 +95,11 @@ public final class Parser {
         if (!isInterface) expect(TokenType.CLASS);
         Token name = expect(TokenType.IDENT);
         List<String> typeParams = parseTypeParams();
+        String superClass = null;
         List<String> interfaces = new ArrayList<>();
         if (match(TokenType.EXTENDS)) {
-            interfaces.add(parseQualifiedName());
-            while (match(TokenType.COMMA)) interfaces.add(parseQualifiedName());
+            superClass = parseQualifiedName();
+            if (match(TokenType.COMMA)) throw error(peek(), "只能继承一个父类");
         }
         if (match(TokenType.IMPLEMENTS)) {
             interfaces.add(parseQualifiedName());
@@ -109,9 +110,15 @@ public final class Parser {
         List<Ast.FieldDecl> fields = new ArrayList<>();
         List<Ast.MethodDecl> methods = new ArrayList<>();
         Ast.ConstructorDecl constructor = null;
+        List<Ast.Stmt> staticInitStmts = new ArrayList<>();
         while (!is(TokenType.RBRACE)) {
             if (is(TokenType.EOF)) throw error(peek(), "类缺少 }");
             int memberMods = parseModifiers();
+            if ((memberMods & MOD_STATIC) != 0 && is(TokenType.LBRACE)) {
+                Ast.Block block = parseBlock();
+                staticInitStmts.addAll(block.statements);
+                continue;
+            }
             if (match(TokenType.EXTERN)) {
                 Token kw = previous();
                 ZType returnType = parseType();
@@ -136,8 +143,7 @@ public final class Parser {
             }
             // v1 兼容语法：var name: type = init; 为字段
             if (is(TokenType.VAR)) {
-                Ast.FieldDecl f = parseV1Field(memberMods);
-                fields.add(f);
+                fields.add(moveStaticInit(parseV1Field(memberMods), qualified, staticInitStmts));
                 continue;
             }
             ZType type = parseType();
@@ -148,10 +154,14 @@ public final class Parser {
                 if (method.name.equals("main")) throw error(memberName, "main 必须是顶层函数");
             } else {
                 boolean isPrivate = (memberMods & MOD_PRIVATE) != 0;
+                boolean isStatic = (memberMods & MOD_STATIC) != 0;
+                boolean isFinal = (memberMods & MOD_FINAL) != 0;
                 do {
                     Ast.Expr init = null;
                     if (match(TokenType.ASSIGN)) init = parseExpression();
-                    fields.add(new Ast.FieldDecl(memberName.text, type, init, isPrivate));
+                    fields.add(moveStaticInit(
+                            new Ast.FieldDecl(memberName.text, type, init, isPrivate, isStatic, isFinal),
+                            qualified, staticInitStmts));
                     if (match(TokenType.COMMA)) {
                         memberName = expect(TokenType.IDENT);
                     } else {
@@ -162,8 +172,26 @@ public final class Parser {
             }
         }
         expect(TokenType.RBRACE);
+        if (!staticInitStmts.isEmpty()) {
+            Token brace = previous();
+            methods.add(new Ast.MethodDecl("<clinit>", ZType.VOID, new ArrayList<Ast.Param>(),
+                    new Ast.Block(brace, staticInitStmts), true, false, brace, false, null,
+                    new ArrayList<String>(), true));
+        }
         return new Ast.ClassDecl(name.text, qualified, fields, methods, constructor,
-                isInterface, interfaces, typeParams);
+                isInterface, superClass, interfaces, typeParams);
+    }
+
+    /** 把静态字段初始值转为 <clinit> 中的赋值语句，确保与 static {} 块严格按源码顺序执行。 */
+    private Ast.FieldDecl moveStaticInit(Ast.FieldDecl field, String qualified,
+                                         List<Ast.Stmt> staticInitStmts) {
+        if (!field.isStatic || field.initializer == null) return field;
+        Token at = field.initializer.token;
+        Token assign = new Token(TokenType.ASSIGN, "=", null, at.line, at.column);
+        Ast.Expr target = new Ast.FieldAccess(new Ast.Var(at, qualified), field.name, at);
+        staticInitStmts.add(new Ast.ExprStmt(at, new Ast.Assign(target, assign, field.initializer)));
+        return new Ast.FieldDecl(field.name, field.type, null, field.isPrivate,
+                field.isStatic, field.isFinal);
     }
 
     private List<String> parseTypeParams() {
@@ -251,7 +279,7 @@ public final class Parser {
         if (body == null) advance();
         return new Ast.MethodDecl(name.text, returnType, params, body,
                 (modifiers & MOD_STATIC) != 0, (modifiers & MOD_PRIVATE) != 0, name,
-                false, null, throwsTypes);
+                false, null, throwsTypes, (modifiers & MOD_FINAL) != 0);
     }
 
     private Ast.ConstructorDecl parseConstructor() {
@@ -322,6 +350,17 @@ public final class Parser {
             Ast.Expr value = parseExpression();
             expect(TokenType.SEMI);
             return new Ast.Throw(t, value);
+        }
+        if (is(TokenType.SUPER) && peek(1).type == TokenType.LPAREN) {
+            advance();
+            expect(TokenType.LPAREN);
+            List<Ast.Expr> args = new ArrayList<>();
+            if (!is(TokenType.RPAREN)) {
+                do { args.add(parseExpression()); } while (match(TokenType.COMMA));
+            }
+            expect(TokenType.RPAREN);
+            expect(TokenType.SEMI);
+            return new Ast.SuperCall(t, args);
         }
         if (match(TokenType.IF)) {
             expect(TokenType.LPAREN);
@@ -513,6 +552,7 @@ public final class Parser {
         if (t.type == TokenType.NULL) return new Ast.Literal(t, null, ZType.NULL);
         if (t.type == TokenType.IDENT || t.type == TokenType.PRINT) return new Ast.Var(t, t.text);
         if (t.type == TokenType.THIS) return new Ast.This(t);
+        if (t.type == TokenType.SUPER) return new Ast.Super(t);
         if (t.type == TokenType.NEW) {
             Token first = peek();
             if (isPrimitiveType(first.type) || first.type == TokenType.IDENT) {

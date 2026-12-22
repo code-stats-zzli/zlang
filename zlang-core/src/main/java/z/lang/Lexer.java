@@ -77,6 +77,7 @@ public final class Lexer {
         KEYWORDS.put("throws", TokenType.THROWS);
         KEYWORDS.put("new", TokenType.NEW);
         KEYWORDS.put("this", TokenType.THIS);
+        KEYWORDS.put("super", TokenType.SUPER);
         KEYWORDS.put("null", TokenType.NULL);
         KEYWORDS.put("true", TokenType.TRUE);
         KEYWORDS.put("false", TokenType.FALSE);

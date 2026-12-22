@@ -20,6 +20,9 @@ public final class Sema {
     private final Map<String, List<String>> shortNames = new HashMap<>();
     private final Map<String, Ast.MethodDecl> functions = new HashMap<>();
     private final NativeRegistry natives;
+    private Ast.ClassDecl currentOwner;
+    private boolean currentStatic;
+    private boolean inInitializer;
 
     private Sema(Ast.Program program, List<Ast.ClassDecl> externalClasses, NativeRegistry natives) {
         this.program = program;
@@ -46,7 +49,7 @@ public final class Sema {
     private void registerClass(Ast.ClassDecl c) {
         String full = c.qualifiedName();
         if (classes.put(full, c) != null) throw typeError(null, "类重复定义: " + full);
-        parentMap.put(full, c.interfaces);
+        parentMap.put(full, c.directParents());
         String shortName = full.contains(".") ? full.substring(full.lastIndexOf('.') + 1) : full;
         shortNames.computeIfAbsent(shortName, k -> new ArrayList<>()).add(full);
     }
@@ -54,9 +57,9 @@ public final class Sema {
     private void checkAll(boolean requireMain) {
         // 内置 String 标准库类：以 ZObject 承载，占 oid、进关系图、可被 count(String) 统计。
         registerClass(builtinStringClass());
-        registerClass(builtinExceptionClass());
+        for (Ast.ClassDecl builtin : builtinClasses()) registerClass(builtin);
         for (Ast.ClassDecl c : program.classes) {
-            if ("String".equals(c.qualifiedName()) || "Exception".equals(c.qualifiedName())) {
+            if ("String".equals(c.qualifiedName()) || classes.containsKey(c.qualifiedName())) {
                 throw typeError(null, "内置类 " + c.qualifiedName() + " 不可重定义");
             }
             registerClass(c);
@@ -76,7 +79,7 @@ public final class Sema {
         }
 
         for (Ast.ClassDecl c : program.classes) checkClass(c);
-        for (Ast.MethodDecl f : program.functions) checkMethod(f, null, false);
+        for (Ast.MethodDecl f : program.functions) checkMethod(f, null, true);
     }
 
     private void checkExtern(Ast.ExternDecl e) {
@@ -150,9 +153,48 @@ public final class Sema {
                 false, new ArrayList<>(), new ArrayList<>());
     }
 
-    private static Ast.ClassDecl builtinExceptionClass() {
-        return new Ast.ClassDecl("Exception", "Exception", new ArrayList<>(),
-                new ArrayList<>(), null, false, new ArrayList<>(), new ArrayList<>());
+    /** 内置异常类继承链：Throwable → Exception → RuntimeException → 具体异常。 */
+    private static final String[][] BUILTIN_EXCEPTIONS = {
+            {"Throwable", null},
+            {"Exception", "Throwable"},
+            {"RuntimeException", "Exception"},
+            {"IllegalArgumentException", "RuntimeException"},
+            {"IndexOutOfBoundsException", "RuntimeException"},
+            {"NullPointerException", "RuntimeException"},
+            {"IllegalStateException", "RuntimeException"},
+            {"ArithmeticException", "RuntimeException"},
+            {"UnsupportedOperationException", "RuntimeException"}
+    };
+
+    /** 供 Sema、解释器与编译器共享的内置异常类声明。 */
+    public static List<Ast.ClassDecl> builtinClasses() {
+        List<Ast.ClassDecl> out = new ArrayList<>();
+        for (String[] spec : BUILTIN_EXCEPTIONS) {
+            String name = spec[0];
+            Token at = new Token(TokenType.IDENT, name, null, 0, 0);
+            List<Ast.FieldDecl> fields = new ArrayList<>();
+            fields.add(new Ast.FieldDecl("message", ZType.STRING, null, false, false, false));
+            List<Ast.MethodDecl> methods = new ArrayList<>();
+            if ("Throwable".equals(name)) {
+                Token nameTok = new Token(TokenType.IDENT, "getMessage", null, 0, 0);
+                List<Ast.Stmt> body = new ArrayList<>();
+                body.add(new Ast.Return(new Token(TokenType.RETURN, "return", null, 0, 0),
+                        new Ast.FieldAccess(new Ast.This(at), "message", at)));
+                methods.add(new Ast.MethodDecl("getMessage", ZType.STRING,
+                        new ArrayList<Ast.Param>(), new Ast.Block(at, body), false, false, nameTok));
+            }
+            List<Ast.Param> params = new ArrayList<>();
+            params.add(new Ast.Param("message", ZType.STRING));
+            List<Ast.Stmt> ctorBody = new ArrayList<>();
+            ctorBody.add(new Ast.ExprStmt(at, new Ast.Assign(
+                    new Ast.FieldAccess(new Ast.This(at), "message", at),
+                    new Token(TokenType.ASSIGN, "=", null, 0, 0),
+                    new Ast.Var(new Token(TokenType.IDENT, "message", null, 0, 0), "message"))));
+            Ast.ConstructorDecl ctor = new Ast.ConstructorDecl(params, new Ast.Block(at, ctorBody));
+            out.add(new Ast.ClassDecl(name, name, fields, methods, ctor,
+                    false, spec[1], new ArrayList<String>(), new ArrayList<String>()));
+        }
+        return out;
     }
 
     private static Ast.MethodDecl builtinMethod(String name, ZType returnType, Ast.Param... params) {
@@ -168,27 +210,65 @@ public final class Sema {
             }
             return;
         }
+        Ast.ClassDecl prevOwner = currentOwner;
+        boolean prevStatic = currentStatic;
+        boolean prevInit = inInitializer;
+        currentOwner = c;
+        currentStatic = false;
+        inInitializer = false;
+        try {
+        Ast.ClassDecl superCls = null;
+        if (c.superClass != null) {
+            String full = resolve(c.superClass);
+            superCls = full == null ? null : classes.get(full);
+            if (superCls == null) throw typeError(null, c.name + " 的父类未定义: " + c.superClass);
+            if (superCls.isInterface) throw typeError(null, c.name + " 不能继承接口: " + c.superClass);
+            if (TypeHierarchy.collect(parentMap, c.qualifiedName()).contains(c.qualifiedName())) {
+                throw typeError(null, c.name + " 存在循环继承");
+            }
+        }
         Set<String> fields = new HashSet<>();
         for (Ast.FieldDecl f : c.fields) {
             if (!fields.add(f.name)) throw typeError(null, c.name + " 字段重复: " + f.name);
             if (f.initializer != null) {
-                ZType actual = typeOf(f.initializer, new TypeEnv(null), c, false);
+                ZType actual = typeOf(f.initializer, new TypeEnv(null), c, f.isStatic);
                 requireAssignable(Generics.erase(f.type, c.typeParams), actual, null, "字段 " + f.name);
             }
         }
+        boolean hasStaticInit = false;
         Set<String> methods = new HashSet<>();
         for (Ast.MethodDecl m : c.methods) {
+            if ("<clinit>".equals(m.name)) {
+                if (hasStaticInit) throw typeError(m.token, c.name + " static 初始化块重复");
+                if (!m.isStatic) throw typeError(m.token, "static 初始化块必须是 static");
+                hasStaticInit = true;
+                continue;
+            }
             if (!methods.add(signature(m))) throw typeError(m.token, c.name + " 方法重复: " + signature(m));
+            checkOverride(m, superCls, c);
             if (!m.isExtern) checkMethod(m, c, m.isStatic);
         }
-        // 接口契约校验：实现类必须提供接口声明的全部方法签名。
+        for (Ast.MethodDecl m : c.methods) {
+            if ("<clinit>".equals(m.name)) {
+                inInitializer = true;
+                checkMethod(m, c, true);
+                inInitializer = false;
+            }
+        }
+        // 接口契约校验：实现类或其父类必须提供接口声明的全部方法签名。
+        Set<String> inheritedMethods = new HashSet<>(methods);
+        for (Ast.ClassDecl p = superCls; p != null; ) {
+            for (Ast.MethodDecl pm : p.methods) inheritedMethods.add(signature(pm));
+            String next = p.superClass == null ? null : resolve(p.superClass);
+            p = next == null ? null : classes.get(next);
+        }
         for (String iface : c.interfaces) {
             String full = resolve(iface);
             Ast.ClassDecl target = full == null ? null : classes.get(full);
             if (target == null) throw typeError(null, c.name + " 的接口未定义: " + iface);
             if (!target.isInterface) throw typeError(null, iface + " 不是接口");
             for (Ast.MethodDecl im : target.methods) {
-                if (!methods.contains(signature(im))) {
+                if (!inheritedMethods.contains(signature(im))) {
                     throw typeError(null, c.name + " 未实现接口 " + iface + " 的方法 " + signature(im));
                 }
             }
@@ -197,11 +277,23 @@ public final class Sema {
             TypeEnv env = new TypeEnv(null);
             env.define("this", ZType.ref(c.qualifiedName()));
             for (Ast.Param p : c.constructor.params) env.define(p.name, Generics.erase(p.type, c.typeParams));
+            inInitializer = true;
             exec(c.constructor.body, env, c, false, ZType.VOID);
+            inInitializer = false;
+        }
+        } finally {
+            currentOwner = prevOwner;
+            currentStatic = prevStatic;
+            inInitializer = prevInit;
         }
     }
 
     private void checkMethod(Ast.MethodDecl m, Ast.ClassDecl owner, boolean isStatic) {
+        Ast.ClassDecl prevOwner = currentOwner;
+        boolean prevStatic = currentStatic;
+        currentOwner = owner;
+        currentStatic = isStatic;
+        try {
         TypeEnv env = new TypeEnv(null);
         List<String> typeParams = owner == null ? Collections.emptyList() : owner.typeParams;
         if (!isStatic && owner != null) env.define("this", ZType.ref(owner.qualifiedName()));
@@ -210,6 +302,46 @@ public final class Sema {
             if (resolve(thrown) == null) throw typeError(m.token, "throws 类型未定义: " + thrown);
         }
         if (m.body != null) exec(m.body, env, owner, isStatic, Generics.erase(m.returnType, typeParams));
+        } finally {
+            currentOwner = prevOwner;
+            currentStatic = prevStatic;
+        }
+    }
+
+    /** 校验子类方法对父类方法的重写是否合法。 */
+    private void checkOverride(Ast.MethodDecl m, Ast.ClassDecl superCls, Ast.ClassDecl owner) {
+        if (superCls == null || m.isStatic || m.isExtern || "<clinit>".equals(m.name)) return;
+        List<ZType> params = new ArrayList<>();
+        for (Ast.Param p : m.params) params.add(p.type.erase());
+        Ast.MethodDecl parent = findInheritedMethod(superCls, m.name, params, false);
+        if (parent == null || parent.isPrivate) return;
+        if (parent.isFinal) throw typeError(m.token, "不能重写 final 方法: " + parent.name);
+        ZType expected = Generics.erase(parent.returnType, superCls.typeParams);
+        ZType actual = Generics.erase(m.returnType, owner.typeParams);
+        if (!expected.equals(actual)) {
+            throw typeError(m.token, "重写方法 " + m.name + " 返回类型不匹配: 期望 " + expected + "，实际 " + actual);
+        }
+    }
+
+    /** 沿父类链查找同签名方法；要求静态性与调用方式一致。 */
+    private Ast.MethodDecl findInheritedMethod(Ast.ClassDecl cls, String name,
+                                               List<ZType> paramTypes, boolean isStatic) {
+        for (Ast.ClassDecl p = cls; p != null; ) {
+            for (Ast.MethodDecl m : p.methods) {
+                if (!m.name.equals(name) || m.isStatic != isStatic || m.params.size() != paramTypes.size()) continue;
+                boolean match = true;
+                for (int i = 0; i < paramTypes.size(); i++) {
+                    if (!Generics.erase(m.params.get(i).type, p.typeParams).erase().equals(paramTypes.get(i).erase())) {
+                        match = false;
+                        break;
+                    }
+                }
+                if (match) return m;
+            }
+            String next = p.superClass == null ? null : resolve(p.superClass);
+            p = next == null ? null : classes.get(next);
+        }
+        return null;
     }
 
     private void exec(Ast.Stmt stmt, TypeEnv env, Ast.ClassDecl owner, boolean isStatic, ZType returnType) {
@@ -279,6 +411,23 @@ public final class Sema {
             if (!value.isReference()) throw typeError(s.token, "throw 需要引用类型或异常对象");
             return;
         }
+        if (stmt instanceof Ast.SuperCall) {
+            Ast.SuperCall s = (Ast.SuperCall) stmt;
+            if (owner == null || owner.superClass == null || isStatic) {
+                throw typeError(s.token, "super(...) 只能在有父类的构造器中使用");
+            }
+            String full = resolve(owner.superClass);
+            Ast.ClassDecl parent = full == null ? null : classes.get(full);
+            if (parent == null) throw typeError(s.token, "父类未定义: " + owner.superClass);
+            List<ZType> argTypes = new ArrayList<>();
+            for (Ast.Expr a : s.args) argTypes.add(typeOf(a, env, owner, false));
+            if (parent.constructor == null) {
+                if (!argTypes.isEmpty()) throw typeError(s.token, parent.name + " 没有构造器");
+            } else {
+                checkArgTypes(s.token, parent.constructor.params, argTypes);
+            }
+            return;
+        }
         if (stmt instanceof Ast.Return) {
             Ast.Return r = (Ast.Return) stmt;
             if (returnType.isVoid()) {
@@ -303,6 +452,10 @@ public final class Sema {
             if (type != null) return type;
             if (functions.containsKey(name)) return ZType.VOID;
             if (owner != null) {
+                Ast.FieldDecl sf = findField(owner, name);
+                if (sf != null && sf.isStatic) {
+                    return substitute(sf.type, owner, ZType.ref(owner.qualifiedName()));
+                }
                 for (Ast.MethodDecl m : owner.methods) {
                     if (m.name.equals(name)) return m.returnType;
                 }
@@ -341,15 +494,21 @@ public final class Sema {
                 requireBoolean(t, u.op);
                 return ZType.BOOLEAN;
             }
-            if (u.op.type == TokenType.INCREMENT || u.op.type == TokenType.DECREMENT) return requireNumeric(t, u.op);
+            if (u.op.type == TokenType.INCREMENT || u.op.type == TokenType.DECREMENT) {
+                checkNotFinal(u.operand, env, owner, isStatic);
+                return requireNumeric(t, u.op);
+            }
             if (u.op.type == TokenType.BIT_NOT) return ZType.INT;
             return promote(t, ZType.INT);
         }
         if (expr instanceof Ast.Postfix) {
-            return requireNumeric(typeOf(((Ast.Postfix) expr).target, env, owner, isStatic), ((Ast.Postfix) expr).op);
+            Ast.Postfix p = (Ast.Postfix) expr;
+            checkNotFinal(p.target, env, owner, isStatic);
+            return requireNumeric(typeOf(p.target, env, owner, isStatic), p.op);
         }
         if (expr instanceof Ast.Assign) {
             Ast.Assign a = (Ast.Assign) expr;
+            checkNotFinal(a.target, env, owner, isStatic);
             ZType targetType = typeOf(a.target, env, owner, isStatic);
             ZType valueType = typeOf(a.value, env, owner, isStatic);
             requireAssignable(targetType, valueType, a.op, "赋值");
@@ -386,6 +545,7 @@ public final class Sema {
                 if (field.isPrivate && owner != null && !owner.qualifiedName().equals(ref.qualifiedName())) {
                     throw typeError(f.token, "不能访问私有字段 " + ref.name + "." + f.name);
                 }
+                if (!field.isStatic) throw typeError(f.token, "非静态字段不能通过类名访问: " + ref.name + "." + f.name);
                 return substitute(field.type, ref, ZType.ref(ref.qualifiedName()));
             }
             ZType objectType = typeOf(f.object, env, owner, isStatic);
@@ -397,6 +557,7 @@ public final class Sema {
             if (cls == null) throw typeError(f.token, "未知类型: " + objectType);
             Ast.FieldDecl field = findField(cls, f.name);
             if (field == null) throw typeError(f.token, cls.name + " 没有字段 " + f.name);
+            if (field.isStatic) throw typeError(f.token, "静态字段应通过类名访问: " + cls.name + "." + f.name);
             // 顶层脚本/宿主函数不受 private 限制，仅类方法之间拦截跨类私有访问。
             if (field.isPrivate && owner != null && !owner.qualifiedName().equals(cls.qualifiedName())) {
                 throw typeError(f.token, "不能访问私有字段 " + cls.name + "." + f.name);
@@ -464,6 +625,14 @@ public final class Sema {
 
     private Ast.FieldDecl findField(Ast.ClassDecl cls, String name) {
         for (Ast.FieldDecl field : cls.fields) if (field.name.equals(name)) return field;
+        if (cls.superClass != null) {
+            String full = resolve(cls.superClass);
+            Ast.ClassDecl parent = full == null ? null : classes.get(full);
+            if (parent != null) {
+                Ast.FieldDecl hit = findField(parent, name);
+                if (hit != null) return hit;
+            }
+        }
         for (String iface : cls.interfaces) {
             String full = resolve(iface);
             Ast.ClassDecl parent = full == null ? null : classes.get(full);
@@ -473,6 +642,27 @@ public final class Sema {
             }
         }
         return null;
+    }
+
+    /** final 字段只能在所属类的构造器或 static 初始化块中赋值。 */
+    private void checkNotFinal(Ast.Expr target, TypeEnv env, Ast.ClassDecl owner, boolean isStatic) {
+        if (inInitializer) return;
+        if (target instanceof Ast.Var && owner != null) {
+            Ast.FieldDecl local = findField(owner, ((Ast.Var) target).name);
+            if (local != null && local.isStatic && local.isFinal) {
+                throw typeError(target.token, "final 字段不能重新赋值: " + owner.name + "." + local.name);
+            }
+            return;
+        }
+        if (!(target instanceof Ast.FieldAccess)) return;
+        Ast.FieldAccess f = (Ast.FieldAccess) target;
+        Ast.ClassDecl cls = classRef(f.object, env);
+        if (cls == null) cls = classOf(typeOf(f.object, env, owner, isStatic));
+        if (cls == null) return;
+        Ast.FieldDecl field = findField(cls, f.name);
+        if (field != null && field.isFinal) {
+            throw typeError(f.token, "final 字段不能重新赋值: " + cls.name + "." + f.name);
+        }
     }
 
     private ZType typeCall(Ast.Call call, TypeEnv env, Ast.ClassDecl owner, boolean isStatic) {
@@ -521,16 +711,32 @@ public final class Sema {
                 return fn.returnType;
             }
             if (owner != null) {
-                Ast.MethodDecl m = findMethod(owner.methods, name, argTypes, isStatic, call.token, owner.typeParams);
+                Ast.MethodDecl m = findMethodInClass(owner, name, argTypes, isStatic, call.token, owner.typeParams);
                 return m.returnType;
             }
             throw typeError(call.token, "未定义函数或方法: " + name);
         }
         if (call.callee instanceof Ast.FieldAccess) {
             Ast.FieldAccess f = (Ast.FieldAccess) call.callee;
+            if (f.object instanceof Ast.Super) {
+                if (owner == null || owner.superClass == null || isStatic) {
+                    throw typeError(f.token, "super 只能在有父类的实例方法中使用");
+                }
+                String full = resolve(owner.superClass);
+                Ast.ClassDecl parent = full == null ? null : classes.get(full);
+                if (parent == null) throw typeError(f.token, "父类未定义: " + owner.superClass);
+                List<ZType> erased = new ArrayList<>();
+                for (ZType t : argTypes) erased.add(t.erase());
+                Ast.MethodDecl m = findInheritedMethod(parent, f.name, erased, false);
+                if (m == null) {
+                    throw typeError(f.token, "父类 " + parent.name + " 没有匹配的方法 " + f.name);
+                }
+                if (m.isPrivate) throw typeError(f.token, "不能访问父类私有方法 " + parent.name + "." + f.name);
+                return m.returnType;
+            }
             Ast.ClassDecl ref = classRef(f.object, env);
             if (ref != null) {
-                Ast.MethodDecl m = findMethod(ref.methods, f.name, argTypes, true, f.token, ref.typeParams);
+                Ast.MethodDecl m = findMethodInClass(ref, f.name, argTypes, true, f.token, ref.typeParams);
                 if (m.isPrivate && owner != null && !owner.qualifiedName().equals(ref.qualifiedName())) {
                     throw typeError(f.token, "不能访问私有方法 " + ref.name + "." + f.name);
                 }
@@ -539,7 +745,7 @@ public final class Sema {
             ZType objectType = typeOf(f.object, env, owner, isStatic);
             Ast.ClassDecl cls = classOf(objectType);
             if (cls == null) throw typeError(f.token, "未知类型: " + objectType);
-            Ast.MethodDecl m = findMethod(cls.methods, f.name, argTypes, false, f.token, cls.typeParams);
+            Ast.MethodDecl m = findMethodInClass(cls, f.name, argTypes, false, f.token, cls.typeParams);
             if (m.isPrivate && owner != null && !owner.qualifiedName().equals(cls.qualifiedName())) {
                 throw typeError(f.token, "不能访问私有方法 " + cls.name + "." + f.name);
             }
@@ -557,6 +763,19 @@ public final class Sema {
             return prefix == null ? null : prefix + "." + f.name;
         }
         return null;
+    }
+
+    /** 沿类继承链收集方法并按重载规则选出最佳匹配（子类优先）。 */
+    private Ast.MethodDecl findMethodInClass(Ast.ClassDecl cls, String name,
+                                             List<ZType> argTypes, boolean requireStatic,
+                                             Token token, List<String> typeParams) {
+        List<Ast.MethodDecl> all = new ArrayList<>();
+        for (Ast.ClassDecl p = cls; p != null; ) {
+            all.addAll(p.methods);
+            String next = p.superClass == null ? null : resolve(p.superClass);
+            p = next == null ? null : classes.get(next);
+        }
+        return findMethod(all, name, argTypes, requireStatic, token, typeParams);
     }
 
     /** 按方法名与实参类型选择重载；参数不匹配时给出明确诊断。 */

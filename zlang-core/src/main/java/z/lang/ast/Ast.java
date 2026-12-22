@@ -52,24 +52,48 @@ public final class Ast {
         public final List<MethodDecl> methods;
         public final ConstructorDecl constructor;
         public final boolean isInterface;
+        public final boolean isFinal;
+        public final String superClass;
         public final List<String> interfaces;
         public final List<String> typeParams;
         public ClassDecl(String name, List<FieldDecl> fields, List<MethodDecl> methods, ConstructorDecl constructor) {
-            this(name, name, fields, methods, constructor, false, new ArrayList<String>(), new ArrayList<String>());
+            this(name, name, fields, methods, constructor, false, null, new ArrayList<String>(), new ArrayList<String>());
         }
         public ClassDecl(String name, String qualifiedName, List<FieldDecl> fields, List<MethodDecl> methods,
                          ConstructorDecl constructor, boolean isInterface,
                          List<String> interfaces, List<String> typeParams) {
+            this(name, qualifiedName, fields, methods, constructor, isInterface,
+                    false, null, interfaces, typeParams);
+        }
+        public ClassDecl(String name, String qualifiedName, List<FieldDecl> fields, List<MethodDecl> methods,
+                         ConstructorDecl constructor, boolean isInterface,
+                         String superClass, List<String> interfaces, List<String> typeParams) {
+            this(name, qualifiedName, fields, methods, constructor, isInterface,
+                    false, superClass, interfaces, typeParams);
+        }
+        public ClassDecl(String name, String qualifiedName, List<FieldDecl> fields, List<MethodDecl> methods,
+                         ConstructorDecl constructor, boolean isInterface, boolean isFinal,
+                         String superClass, List<String> interfaces, List<String> typeParams) {
             this.name = name;
             this.qualifiedName = qualifiedName == null || qualifiedName.isEmpty() ? name : qualifiedName;
             this.fields = fields;
             this.methods = methods;
             this.constructor = constructor;
             this.isInterface = isInterface;
+            this.isFinal = isFinal;
+            this.superClass = superClass;
             this.interfaces = interfaces;
             this.typeParams = typeParams;
         }
         public String qualifiedName() { return qualifiedName; }
+
+        /** 直接父类与直接接口的合并列表，按 Java 语义父类在前。 */
+        public List<String> directParents() {
+            List<String> all = new ArrayList<>();
+            if (superClass != null && !superClass.isEmpty()) all.add(superClass);
+            all.addAll(interfaces);
+            return all;
+        }
 
         public boolean isInstanceOfInterface(String interfaceName) {
             if (interfaceName == null) return false;
@@ -86,20 +110,33 @@ public final class Ast {
         public final ZType type;
         public final Expr initializer;
         public final boolean isPrivate;
+        public final boolean isStatic;
+        public final boolean isFinal;
         public FieldDecl(String name, ZType type, Expr initializer, boolean isPrivate) {
+            this(name, type, initializer, isPrivate, false, false);
+        }
+        public FieldDecl(String name, ZType type, Expr initializer, boolean isPrivate,
+                         boolean isStatic, boolean isFinal) {
             this.name = name;
             this.type = type;
             this.initializer = initializer;
             this.isPrivate = isPrivate;
+            this.isStatic = isStatic;
+            this.isFinal = isFinal;
         }
     }
 
     public static final class Param {
         public final String name;
         public final ZType type;
+        public final boolean isFinal;
         public Param(String name, ZType type) {
+            this(name, type, false);
+        }
+        public Param(String name, ZType type, boolean isFinal) {
             this.name = name;
             this.type = type;
+            this.isFinal = isFinal;
         }
     }
 
@@ -114,15 +151,23 @@ public final class Ast {
         public final boolean isExtern;
         public final String nativeName;
         public final List<String> throwsTypes;
+        public final boolean isFinal;
 
         public MethodDecl(String name, ZType returnType, List<Param> params, Block body,
                           boolean isStatic, boolean isPrivate, Token token) {
             this(name, returnType, params, body, isStatic, isPrivate, token,
-                    false, null, new ArrayList<String>());
+                    false, null, new ArrayList<String>(), false);
         }
         public MethodDecl(String name, ZType returnType, List<Param> params, Block body,
                           boolean isStatic, boolean isPrivate, Token token,
                           boolean isExtern, String nativeName, List<String> throwsTypes) {
+            this(name, returnType, params, body, isStatic, isPrivate, token,
+                    isExtern, nativeName, throwsTypes, false);
+        }
+        public MethodDecl(String name, ZType returnType, List<Param> params, Block body,
+                          boolean isStatic, boolean isPrivate, Token token,
+                          boolean isExtern, String nativeName, List<String> throwsTypes,
+                          boolean isFinal) {
             this.name = name;
             this.returnType = returnType;
             this.params = params;
@@ -133,6 +178,7 @@ public final class Ast {
             this.isExtern = isExtern;
             this.nativeName = nativeName;
             this.throwsTypes = throwsTypes;
+            this.isFinal = isFinal;
         }
     }
 
@@ -236,6 +282,12 @@ public final class Ast {
         public Throw(Token token, Expr value) { super(token); this.value = value; }
     }
 
+    /** 构造器内的 super(args) 调用。 */
+    public static final class SuperCall extends Stmt {
+        public final List<Expr> args;
+        public SuperCall(Token token, List<Expr> args) { super(token); this.args = args; }
+    }
+
     public abstract static class Expr {
         public final Token token;
         protected Expr(Token token) { this.token = token; }
@@ -254,6 +306,11 @@ public final class Ast {
 
     public static final class This extends Expr {
         public This(Token token) { super(token); }
+    }
+
+    /** super.method(...) 调用目标。 */
+    public static final class Super extends Expr {
+        public Super(Token token) { super(token); }
     }
 
     public static final class Binary extends Expr {

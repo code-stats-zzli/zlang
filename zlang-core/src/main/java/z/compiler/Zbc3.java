@@ -26,7 +26,7 @@ public final class Zbc3 {
     private Zbc3() {}
 
     public static final String MAGIC = "ZBC3";
-    public static final int VERSION = 1;
+    public static final int VERSION = 3;
 
     private static final int TAG_NULL = 0;
     private static final int TAG_INT = 1;
@@ -54,11 +54,18 @@ public final class Zbc3 {
         out.writeBoolean(cls.isInterface);
         out.writeInt(cls.interfaces.size());
         for (String iface : cls.interfaces) writeUTF(out, iface);
+        out.writeBoolean(cls.superClass != null);
+        if (cls.superClass != null) writeUTF(out, cls.superClass);
         out.writeInt(cls.typeParams.size());
         for (String param : cls.typeParams) writeUTF(out, param);
 
         out.writeInt(cls.fields.size());
         for (Bytecode.FieldCode field : cls.fields) {
+            writeUTF(out, field.name);
+            writeUTF(out, field.type.persist());
+        }
+        out.writeInt(cls.staticFields.size());
+        for (Bytecode.FieldCode field : cls.staticFields) {
             writeUTF(out, field.name);
             writeUTF(out, field.type.persist());
         }
@@ -70,6 +77,8 @@ public final class Zbc3 {
         }
         out.writeBoolean(cls.constructor != null);
         if (cls.constructor != null) writeMethod(out, cls.constructor, poolIndex);
+        out.writeBoolean(cls.staticInitializer != null);
+        if (cls.staticInitializer != null) writeMethod(out, cls.staticInitializer, poolIndex);
         out.flush();
         return bytes.toByteArray();
     }
@@ -82,7 +91,7 @@ public final class Zbc3 {
             throw new IOException("不是 ZBC3 字节码");
         }
         int version = in.readInt();
-        if (version != VERSION) throw new IOException("不支持的 ZBC3 版本: " + version);
+        if (version < 1 || version > VERSION) throw new IOException("不支持的 ZBC3 版本: " + version);
 
         int poolSize = in.readInt();
         List<String> pool = new ArrayList<>();
@@ -92,6 +101,7 @@ public final class Zbc3 {
         cls.isInterface = in.readBoolean();
         int ifaceCount = in.readInt();
         for (int i = 0; i < ifaceCount; i++) cls.interfaces.add(readUTF(in));
+        if (version >= 3 && in.readBoolean()) cls.superClass = readUTF(in);
         int typeParamCount = in.readInt();
         for (int i = 0; i < typeParamCount; i++) cls.typeParams.add(readUTF(in));
 
@@ -101,13 +111,22 @@ public final class Zbc3 {
             ZType type = ZType.parse(readUTF(in));
             cls.fields.add(new Bytecode.FieldCode(name, type));
         }
+        if (version >= 2) {
+            int staticFieldCount = in.readInt();
+            for (int i = 0; i < staticFieldCount; i++) {
+                String name = readUTF(in);
+                ZType type = ZType.parse(readUTF(in));
+                cls.staticFields.add(new Bytecode.FieldCode(name, type));
+            }
+        }
 
         int methodCount = in.readInt();
         for (int i = 0; i < methodCount; i++) {
             String key = readUTF(in);
-            cls.methods.put(key, readMethod(in, pool));
+            cls.methods.put(key, readMethod(in, pool, version));
         }
-        if (in.readBoolean()) cls.constructor = readMethod(in, pool);
+        if (in.readBoolean()) cls.constructor = readMethod(in, pool, version);
+        if (version >= 2 && in.readBoolean()) cls.staticInitializer = readMethod(in, pool, version);
         return cls;
     }
 
@@ -134,7 +153,7 @@ public final class Zbc3 {
             throw new IOException("不是 ZBC3 类库");
         }
         int version = in.readInt();
-        if (version != VERSION) throw new IOException("不支持的 ZBC3 版本: " + version);
+        if (version < 1 || version > VERSION) throw new IOException("不支持的 ZBC3 版本: " + version);
         int count = in.readInt();
         Map<String, Bytecode.ClassCode> out = new LinkedHashMap<>();
         for (int i = 0; i < count; i++) {
@@ -151,16 +170,20 @@ public final class Zbc3 {
     public static Ast.ClassDecl signature(Bytecode.ClassCode cls) {
         List<Ast.FieldDecl> fields = new ArrayList<>();
         for (Bytecode.FieldCode f : cls.fields) {
-            fields.add(new Ast.FieldDecl(f.name, f.type, null, false));
+            fields.add(new Ast.FieldDecl(f.name, f.type, null, false, false, false));
+        }
+        for (Bytecode.FieldCode f : cls.staticFields) {
+            fields.add(new Ast.FieldDecl(f.name, f.type, null, false, true, false));
         }
         List<Ast.MethodDecl> methods = new ArrayList<>();
         for (Bytecode.MethodCode m : cls.methods.values()) {
+            if ("<clinit>".equals(m.name)) continue;
             List<Ast.Param> params = new ArrayList<>();
             for (int i = 0; i < m.paramTypes.size(); i++) {
                 params.add(new Ast.Param(m.params.get(i), m.paramTypes.get(i)));
             }
             methods.add(new Ast.MethodDecl(m.name, m.returnType, params, null,
-                    m.isStatic, false, null, false, null, new ArrayList<String>()));
+                    m.isStatic, false, null, false, null, new ArrayList<String>(), m.isFinal));
         }
         Ast.ConstructorDecl constructor = null;
         if (cls.constructor != null) {
@@ -171,7 +194,7 @@ public final class Zbc3 {
             constructor = new Ast.ConstructorDecl(params, null);
         }
         return new Ast.ClassDecl(simpleName(cls.name), cls.name, fields, methods, constructor,
-                cls.isInterface, cls.interfaces, cls.typeParams);
+                cls.isInterface, cls.superClass, cls.interfaces, cls.typeParams);
     }
 
     private static String simpleName(String full) {
@@ -183,8 +206,12 @@ public final class Zbc3 {
         for (Bytecode.FieldCode f : cls.fields) {
             addPool(f.type.persist(), pool, index);
         }
+        for (Bytecode.FieldCode f : cls.staticFields) {
+            addPool(f.type.persist(), pool, index);
+        }
         for (Bytecode.MethodCode m : cls.methods.values()) collectMethodStrings(m, pool, index);
         if (cls.constructor != null) collectMethodStrings(cls.constructor, pool, index);
+        if (cls.staticInitializer != null) collectMethodStrings(cls.staticInitializer, pool, index);
     }
 
     private static void collectMethodStrings(Bytecode.MethodCode m, List<String> pool, Map<String, Integer> index) {
@@ -213,6 +240,7 @@ public final class Zbc3 {
         writeUTF(out, m.owner);
         writeUTF(out, m.returnType.persist());
         out.writeBoolean(m.isStatic);
+        out.writeBoolean(m.isFinal);
         out.writeInt(m.paramTypes.size());
         for (int i = 0; i < m.paramTypes.size(); i++) {
             writeUTF(out, m.params.get(i));
@@ -234,11 +262,13 @@ public final class Zbc3 {
         }
     }
 
-    private static Bytecode.MethodCode readMethod(DataInputStream in, List<String> pool) throws IOException {
+    private static Bytecode.MethodCode readMethod(DataInputStream in, List<String> pool,
+                                                  int version) throws IOException {
         Bytecode.MethodCode m = new Bytecode.MethodCode(readUTF(in));
         m.owner = readUTF(in);
         m.returnType = ZType.parse(readUTF(in));
         m.isStatic = in.readBoolean();
+        m.isFinal = version >= 2 && in.readBoolean();
         int paramCount = in.readInt();
         for (int i = 0; i < paramCount; i++) {
             m.params.add(readUTF(in));

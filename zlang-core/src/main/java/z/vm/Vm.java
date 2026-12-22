@@ -6,6 +6,7 @@ import z.lang.ZType;
 import z.runtime.NativeRegistry;
 import z.runtime.Generics;
 import z.runtime.ObjectTable;
+import z.runtime.StaticStore;
 import z.runtime.StringMethods;
 import z.runtime.TypeHierarchy;
 import z.runtime.Values;
@@ -34,6 +35,8 @@ public final class Vm {
     private final NativeRegistry natives;
     /** 外部 .zbc 类库（无源码，仅字节码与签名）。 */
     private final Map<String, Bytecode.ClassCode> library;
+    /** 类静态字段存储；与解释器共享同一实例。 */
+    private final StaticStore staticStore;
 
     public Vm(Bytecode.ProgramCode program, Consumer<String> out) {
         this(program, out, null, null, NativeRegistry.standard(), Collections.emptyMap());
@@ -58,17 +61,40 @@ public final class Vm {
     public Vm(Bytecode.ProgramCode program, Consumer<String> out,
               ToIntFunction<String> instanceCount, Supplier<ObjectTable> storeSupplier,
               NativeRegistry natives, Map<String, Bytecode.ClassCode> library) {
+        this(program, out, instanceCount, storeSupplier, natives, library, new StaticStore());
+    }
+
+    public Vm(Bytecode.ProgramCode program, Consumer<String> out,
+              ToIntFunction<String> instanceCount, Supplier<ObjectTable> storeSupplier,
+              NativeRegistry natives, Map<String, Bytecode.ClassCode> library,
+              StaticStore staticStore) {
         this.program = program;
         this.out = out;
         this.instanceCount = instanceCount;
         this.storeSupplier = storeSupplier;
         this.natives = natives;
         this.library = library == null ? Collections.emptyMap() : library;
+        this.staticStore = staticStore == null ? new StaticStore() : staticStore;
+    }
+
+    public StaticStore staticStore() { return staticStore; }
+
+    /** 首次访问类时初始化静态字段与 static {} 块；重入时直接返回。 */
+    private void ensureInitialized(String name) {
+        Bytecode.ClassCode cls = classCode(name);
+        if (cls == null || !staticStore.markIfNeeded(cls.name)) return;
+        if (cls.superClass != null) ensureInitialized(cls.superClass);
+        for (Bytecode.FieldCode f : cls.staticFields) {
+            staticStore.define(cls.name, f.name, f.type.zeroValue());
+        }
+        if (cls.staticInitializer != null) {
+            invoke(cls.staticInitializer, Collections.emptyList(), null);
+        }
     }
 
     private Map<String, Bytecode.ClassCode> allClasses() {
-        if (library.isEmpty()) return program.classes;
-        Map<String, Bytecode.ClassCode> all = new HashMap<>(program.classes);
+        Map<String, Bytecode.ClassCode> all = new HashMap<>(z.compiler.Compiler.builtinClassCodes());
+        all.putAll(program.classes);
         all.putAll(library);
         return all;
     }
@@ -80,11 +106,10 @@ public final class Vm {
         if (exact != null) return exact;
         exact = library.get(name);
         if (exact != null) return exact;
+        exact = z.compiler.Compiler.builtinClassCodes().get(name);
+        if (exact != null) return exact;
         if (name.contains(".")) return null;
-        for (Bytecode.ClassCode cls : program.classes.values()) {
-            if (cls.name.equals(name) || cls.name.endsWith("." + name)) return cls;
-        }
-        for (Bytecode.ClassCode cls : library.values()) {
+        for (Bytecode.ClassCode cls : allClasses().values()) {
             if (cls.name.equals(name) || cls.name.endsWith("." + name)) return cls;
         }
         return null;
@@ -93,7 +118,10 @@ public final class Vm {
     private Map<String, List<String>> directParents() {
         Map<String, List<String>> out = new HashMap<>();
         for (Bytecode.ClassCode cls : allClasses().values()) {
-            out.put(cls.name, cls.interfaces);
+            List<String> parents = new ArrayList<>();
+            if (cls.superClass != null) parents.add(cls.superClass);
+            parents.addAll(cls.interfaces);
+            out.put(cls.name, parents);
         }
         return out;
     }
@@ -118,6 +146,7 @@ public final class Vm {
         if (object instanceof ZString) return StringMethods.invoke(table(), (ZString) object, name, args);
         Bytecode.ClassCode cls = classCode(object.className);
         if (cls == null) throw new IllegalStateException("未定义类: " + object.className);
+        ensureInitialized(cls.name);
         Bytecode.MethodCode method = findMethod(cls, name, args, false);
         if (method == null) throw new IllegalStateException(object.className + " 没有匹配的方法 " + name);
         return invoke(method, args, object);
@@ -127,6 +156,7 @@ public final class Vm {
     public Object callStatic(String className, String name, List<Object> args) {
         Bytecode.ClassCode cls = classCode(className);
         if (cls == null) throw new IllegalStateException("未定义类: " + className);
+        ensureInitialized(cls.name);
         Bytecode.MethodCode method = findMethod(cls, name, args, true);
         if (method == null) throw new IllegalStateException(cls.name + " 没有匹配的静态方法 " + name);
         return invoke(method, args, null);
@@ -136,12 +166,25 @@ public final class Vm {
         if ("String".equals(className)) throw new IllegalStateException("String 是内置类，请使用字符串字面量创建");
         Bytecode.ClassCode cls = classCode(className);
         if (cls == null) throw new IllegalStateException("未定义类: " + className);
+        ensureInitialized(cls.name);
         ObjectTable t = table();
         List<String> parents = TypeHierarchy.collect(directParents(), cls.name);
         ZObject object = t == null ? new ZObject(0, cls.name, parents)
                 : new ZObject(t.allocateOid(), cls.name, parents);
         if (t != null) t.put(object);
-        for (Bytecode.FieldCode field : cls.fields) object.fields.put(field.name, field.type.zeroValue());
+        List<String> lineage = new ArrayList<>();
+        for (Bytecode.ClassCode p = cls; p != null; ) {
+            lineage.add(0, p.name);
+            p = p.superClass == null ? null : classCode(p.superClass);
+        }
+        for (String name : lineage) {
+            Bytecode.ClassCode ancestor = classCode(name);
+            if (ancestor != null) {
+                for (Bytecode.FieldCode field : ancestor.fields) {
+                    object.fields.put(field.name, field.type.zeroValue());
+                }
+            }
+        }
         if (cls.constructor != null) invoke(cls.constructor, args, object);
         else if (!args.isEmpty()) throw new IllegalStateException(cls.name + " 没有构造器");
         return object;
@@ -293,6 +336,56 @@ public final class Vm {
                     frame.stack.add(callStatic(target.substring(0, dot), target.substring(dot + 1), args));
                     break;
                 }
+                case CALL_SUPER: {
+                    String parent = (String) ins.a;
+                    List<Object> args = popArgs(frame, (Integer) ins.b);
+                    Bytecode.ClassCode parentCls = classCode(parent);
+                    if (parentCls != null && parentCls.constructor != null) {
+                        invoke(parentCls.constructor, args, frame.self);
+                    } else if (!args.isEmpty()) {
+                        throw new IllegalStateException(parent + " 没有构造器");
+                    }
+                    break;
+                }
+                case INVOKE_SUPER: {
+                    List<Object> args = popArgs(frame, (Integer) ins.b);
+                    String target = (String) ins.a;
+                    int dot = target.lastIndexOf('.');
+                    if (dot < 0) throw new IllegalStateException("非法 super 调用: " + target);
+                    Bytecode.ClassCode lexical = classCode(target.substring(0, dot));
+                    String methodName = target.substring(dot + 1);
+                    Bytecode.ClassCode parent = lexical == null || lexical.superClass == null
+                            ? null : classCode(lexical.superClass);
+                    Bytecode.MethodCode found = null;
+                    for (Bytecode.ClassCode p = parent; p != null; ) {
+                        found = findMethod(p, methodName, args, false);
+                        if (found != null) break;
+                        p = p.superClass == null ? null : classCode(p.superClass);
+                    }
+                    if (found == null) throw new IllegalStateException("父类没有匹配的方法 " + methodName);
+                    frame.stack.add(invoke(found, args, frame.self));
+                    break;
+                }
+                case GET_STATIC: {
+                    String key = (String) ins.a;
+                    int dot = key.lastIndexOf('.');
+                    if (dot < 0) throw new IllegalStateException("非法静态字段: " + key);
+                    String owner = key.substring(0, dot);
+                    ensureInitialized(owner);
+                    frame.stack.add(staticStore.get(owner, key.substring(dot + 1)));
+                    break;
+                }
+                case PUT_STATIC: {
+                    String key = (String) ins.a;
+                    int dot = key.lastIndexOf('.');
+                    if (dot < 0) throw new IllegalStateException("非法静态字段: " + key);
+                    String owner = key.substring(0, dot);
+                    ensureInitialized(owner);
+                    Object value = pop(frame);
+                    staticStore.put(owner, key.substring(dot + 1), value);
+                    frame.stack.add(value);
+                    break;
+                }
                 case NEW: {
                     int count = (Integer) ins.b;
                     List<Object> args = popArgs(frame, count);
@@ -407,7 +500,11 @@ public final class Vm {
     /** 按方法名 + 实参运行时类型选择重载；接口接收者按实现类分派。 */
     private Bytecode.MethodCode findMethod(Bytecode.ClassCode cls, String name,
                                            List<Object> args, boolean requireStatic) {
-        List<Bytecode.MethodCode> candidates = new ArrayList<>(cls.methods.values());
+        List<Bytecode.MethodCode> candidates = new ArrayList<>();
+        for (Bytecode.ClassCode p = cls; p != null; ) {
+            candidates.addAll(p.methods.values());
+            p = p.superClass == null ? null : classCode(p.superClass);
+        }
         if (cls.isInterface) {
             for (Bytecode.ClassCode other : allClasses().values()) {
                 if (other.isInterface || !other.interfaces.contains(cls.name)) continue;

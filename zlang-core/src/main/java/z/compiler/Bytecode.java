@@ -24,7 +24,9 @@ public final class Bytecode {
         CALL, CALL_VIRTUAL, NEW, CONVERT,
         PRINT, POP, DUP, DUP2, SWAP, NOP, RETURN, HALT,
         INSTANCES, LDC_STRING, NEW_ARRAY, ARRAY_LOAD, ARRAY_STORE, ARRAY_LENGTH, ARRAY_INC,
-        EXTERN, THROW, RETHROW, CALL_STATIC
+        EXTERN, THROW, RETHROW, CALL_STATIC,
+        GET_STATIC, PUT_STATIC,
+        CALL_SUPER, INVOKE_SUPER
     }
 
     /** 方法表键：方法名 + 参数类型列表（重载按签名区分，不含返回类型）。 */
@@ -84,6 +86,7 @@ public final class Bytecode {
         public final List<ZType> paramTypes = new ArrayList<>();
         public ZType returnType = ZType.VOID;
         public boolean isStatic;
+        public boolean isFinal;
         public final List<Instr> code = new ArrayList<>();
         public final List<ExceptionEntry> handlers = new ArrayList<>();
 
@@ -93,9 +96,12 @@ public final class Bytecode {
     public static final class ClassCode implements Serializable {
         public final String name;
         public final List<FieldCode> fields = new ArrayList<>();
+        public final List<FieldCode> staticFields = new ArrayList<>();
         public final Map<String, MethodCode> methods = new LinkedHashMap<>();
         public MethodCode constructor;
+        public MethodCode staticInitializer;
         public boolean isInterface;
+        public String superClass;
         public final List<String> interfaces = new ArrayList<>();
         public final List<String> typeParams = new ArrayList<>();
 

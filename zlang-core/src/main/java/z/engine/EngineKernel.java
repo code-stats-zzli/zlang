@@ -10,6 +10,7 @@ import z.runtime.LibraryBridge;
 import z.runtime.NativeRegistry;
 import z.runtime.ObjectHeap;
 import z.runtime.ObjectTable;
+import z.runtime.StaticStore;
 import z.runtime.ZObject;
 import z.vm.Vm;
 
@@ -108,8 +109,9 @@ final class EngineKernel {
             };
         }
         ObjectHeap nextHeap = new ObjectHeap(storeSupplier);
+        StaticStore staticStore = new StaticStore();
         Vm libraryVm = new Vm(new Bytecode.ProgramCode(), output, effectiveCount,
-                nextHeap::table, natives, libs.classes());
+                nextHeap::table, natives, libs.classes(), staticStore);
         final Ast.Program loaded = merged;
         LibraryBridge bridge = new LibraryBridge() {
             @Override public boolean hasClass(String fullName) {
@@ -126,7 +128,7 @@ final class EngineKernel {
             }
         };
         Interpreter next = new Interpreter(merged, output, nextHeap, effectiveCount,
-                storeSupplier, natives, bridge);
+                storeSupplier, natives, bridge, staticStore);
         // 全部成功后才原子替换
         program = merged;
         heap = nextHeap;

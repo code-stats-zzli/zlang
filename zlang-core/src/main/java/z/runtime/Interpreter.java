@@ -31,6 +31,8 @@ public final class Interpreter {
     private final NativeRegistry natives;
     /** 已编译 .zbc 类库调用桥；为空时仅执行源码类。 */
     private final LibraryBridge bridge;
+    /** 类静态字段存储；与虚拟机共享同一实例。 */
+    private final StaticStore staticStore;
     /** 活动调用帧的局部环境，作为 GC 根集。 */
     private final Deque<Env> activeEnvs = new ArrayDeque<>();
     /** GC 根集视图：遍历所有活动帧链中的对象引用。 */
@@ -42,7 +44,11 @@ public final class Interpreter {
         @Override public boolean hasNext() {
             while (!current.hasNext()) {
                 if (walked == null) {
-                    if (!envs.hasNext()) return false;
+                    if (!envs.hasNext()) {
+                        current = staticStore.allValues().iterator();
+                        if (current.hasNext()) return true;
+                        return false;
+                    }
                     walked = envs.next();
                 }
                 current = walked.allValues().iterator();
@@ -85,6 +91,13 @@ public final class Interpreter {
     public Interpreter(Ast.Program program, Consumer<String> out, ObjectHeap heap,
                        ToIntFunction<String> instanceCount, Supplier<ObjectTable> storeSupplier,
                        NativeRegistry natives, LibraryBridge bridge) {
+        this(program, out, heap, instanceCount, storeSupplier, natives, bridge, null);
+    }
+
+    /** 完整注入并共享类静态字段存储。 */
+    public Interpreter(Ast.Program program, Consumer<String> out, ObjectHeap heap,
+                       ToIntFunction<String> instanceCount, Supplier<ObjectTable> storeSupplier,
+                       NativeRegistry natives, LibraryBridge bridge, StaticStore staticStore) {
         this.program = program;
         this.out = out;
         this.heap = heap;
@@ -92,10 +105,21 @@ public final class Interpreter {
         this.storeSupplier = storeSupplier;
         this.natives = natives;
         this.bridge = bridge;
+        this.staticStore = staticStore == null ? new StaticStore() : staticStore;
         if (heap != null) heap.setRootSource(rootSource);
+        for (Ast.ClassDecl c : z.lang.Sema.builtinClasses()) {
+            classes.putIfAbsent(c.qualifiedName(), c);
+        }
         for (Ast.ClassDecl c : program.classes) {
             classes.put(c.qualifiedName(), c);
-            directParents.put(c.qualifiedName(), c.interfaces);
+        }
+        for (Ast.ClassDecl c : classes.values()) {
+            List<String> parents = new ArrayList<>();
+            for (String raw : c.directParents()) {
+                String full = resolveClassName(raw);
+                parents.add(full == null ? raw : full);
+            }
+            directParents.put(c.qualifiedName(), parents);
         }
         for (Ast.MethodDecl f : program.functions) functions.put(f.name, f);
     }
@@ -149,7 +173,70 @@ public final class Interpreter {
         return unique;
     }
 
+    /** 按当前包、import 与唯一短名解析类全名。 */
+    private String resolveClassName(String raw) {
+        if (raw == null || raw.isEmpty()) return null;
+        if (classes.containsKey(raw)) return raw;
+        if (raw.contains(".")) return null;
+        String pkg = program.packageName == null ? "" : program.packageName;
+        if (!pkg.isEmpty() && classes.containsKey(pkg + "." + raw)) return pkg + "." + raw;
+        if (program.imports != null) {
+            for (String imp : program.imports) {
+                if (!imp.endsWith(".*") && imp.endsWith("." + raw) && classes.containsKey(imp)) return imp;
+            }
+        }
+        String hit = null;
+        for (String full : classes.keySet()) {
+            if (full.endsWith("." + raw)) {
+                if (hit != null) return null;
+                hit = full;
+            }
+        }
+        return hit;
+    }
+
     public ObjectHeap heap() { return heap; }
+
+    public StaticStore staticStore() { return staticStore; }
+
+    /** 首次访问类时初始化静态字段与 static {} 块；重入直接返回。 */
+    private void ensureInitialized(String name) {
+        Ast.ClassDecl cls = classDecl(name);
+        if (cls == null || !staticStore.markIfNeeded(cls.qualifiedName())) return;
+        if (cls.superClass != null) {
+            String parent = resolveClassName(cls.superClass);
+            if (parent != null) ensureInitialized(parent);
+        }
+        for (Ast.FieldDecl f : cls.fields) {
+            if (f.isStatic) {
+                staticStore.define(cls.qualifiedName(), f.name,
+                        Generics.erase(f.type, cls.typeParams).zeroValue());
+            }
+        }
+        for (Ast.MethodDecl m : cls.methods) {
+            if ("<clinit>".equals(m.name)) {
+                call(m, null, cls.qualifiedName(), Collections.emptyList());
+                return;
+            }
+        }
+    }
+
+    /** 判断字段访问的目标是否为类名引用，并返回已解析的完整类名。 */
+    private String staticFieldOwner(Ast.Expr object, String fieldName, Env env) {
+        String raw = z.lang.Sema.qualifiedNameOf(object);
+        if (raw == null || env.get(raw) != null) return null;
+        int dot = raw.lastIndexOf('.');
+        if (dot >= 0 && env.get(raw.substring(0, dot)) != null) return null;
+        Ast.ClassDecl cls = classDecl(raw);
+        if (cls == null) return null;
+        for (Ast.FieldDecl f : cls.fields) {
+            if (f.name.equals(fieldName)) {
+                if (!f.isStatic) throw new IllegalStateException("非静态字段不能通过类名访问: " + cls.name + "." + fieldName);
+                return cls.qualifiedName();
+            }
+        }
+        return null;
+    }
 
     private ObjectTable table() {
         return storeSupplier != null ? storeSupplier.get() : (heap == null ? null : heap.table());
@@ -162,9 +249,13 @@ public final class Interpreter {
     }
 
     public Object call(Ast.MethodDecl method, ZObject self, List<Object> args) {
+        return call(method, self, self == null ? null : self.className, args);
+    }
+
+    private Object call(Ast.MethodDecl method, ZObject self, String classContext, List<Object> args) {
         Env env = new Env(null);
         env.define("$this", self);
-        env.define("$class", self == null ? null : self.className);
+        env.define("$class", classContext);
         Ast.ClassDecl ownerCls = classDecl((String) env.get("$class"));
         List<String> typeParams = ownerCls == null ? Collections.emptyList() : ownerCls.typeParams;
         for (int i = 0; i < method.params.size(); i++) {
@@ -197,6 +288,7 @@ public final class Interpreter {
         }
         Ast.ClassDecl cls = classDecl(object.className);
         if (cls == null) throw new IllegalStateException("未定义类: " + object.className);
+        ensureInitialized(cls.name);
         Ast.MethodDecl m = selectMethod(cls, name, args, false);
         if (m == null) throw new IllegalStateException(cls.name + " 没有匹配的方法 " + name);
         return call(m, object, args);
@@ -211,6 +303,7 @@ public final class Interpreter {
             throw new IllegalStateException("未定义类: " + className);
         }
         String full = cls.qualifiedName();
+        ensureInitialized(full);
         List<String> parents = TypeHierarchy.collect(directParents, full);
         ZObject object;
         if (heap != null) {
@@ -221,38 +314,100 @@ public final class Interpreter {
                     : new ZObject(t.allocateOid(), full, parents);
             if (t != null) t.put(object);
         }
-        Env env = new Env(null);
-        env.define("$this", object);
-        env.define("$class", full);
-        activeEnvs.push(env);
-        try {
-        for (Ast.FieldDecl field : cls.fields) {
-            ZType fieldType = Generics.erase(field.type, cls.typeParams);
-            Object value = field.initializer == null
-                    ? fieldType.zeroValue()
-                    : Values.convert(eval(field.initializer, env), fieldType);
-            object.fields.put(field.name, value);
-        }
-        if (cls.constructor != null) {
-            Ast.ConstructorDecl ctor = cls.constructor;
-            try {
-                for (int i = 0; i < ctor.params.size(); i++) {
-                    Ast.Param p = ctor.params.get(i);
-                    ZType target = Generics.erase(p.type, cls.typeParams);
-                    env.define(p.name,
-                            Values.convert(i < args.size() ? args.get(i) : target.zeroValue(), target));
-                }
-                exec(ctor.body, env);
-            } catch (ReturnSignal ignored) {
-                // 构造器中的 return 不返回值，直接结束初始化
-            }
-        } else if (!args.isEmpty()) {
+        runConstructor(cls, object, args);
+        return object;
+    }
+
+    private Ast.ClassDecl parentOf(Ast.ClassDecl cls) {
+        if (cls == null || cls.superClass == null) return null;
+        String full = resolveClassName(cls.superClass);
+        return full == null ? null : classes.get(full);
+    }
+
+    private static Ast.SuperCall firstSuperCall(Ast.ConstructorDecl ctor) {
+        if (ctor == null || ctor.body == null || ctor.body.statements.isEmpty()) return null;
+        Ast.Stmt first = ctor.body.statements.get(0);
+        return first instanceof Ast.SuperCall ? (Ast.SuperCall) first : null;
+    }
+
+    /** 按 Java 顺序执行父构造器 → 本类字段初始化 → 本类构造器体。 */
+    private void runConstructor(Ast.ClassDecl cls, ZObject object, List<Object> args) {
+        Ast.ClassDecl parent = parentOf(cls);
+        Ast.ConstructorDecl ctor = cls.constructor;
+        if (ctor == null && !args.isEmpty()) {
             throw new IllegalStateException(cls.name + " 没有构造器，不能传参");
         }
+        Ast.SuperCall explicit = firstSuperCall(ctor);
+        if (parent != null && explicit == null) {
+            runConstructor(parent, object, Collections.emptyList());
+            initFields(cls, object, null);
+            if (ctor != null) execCtorBody(cls, ctor, object, args, null);
+            return;
+        }
+        if (parent != null) {
+            Env env = ctorEnv(cls, ctor, object, args);
+            activeEnvs.push(env);
+            try {
+                List<Object> superArgs = new ArrayList<>();
+                for (Ast.Expr a : explicit.args) superArgs.add(eval(a, env));
+                runConstructor(parent, object, superArgs);
+                initFields(cls, object, env);
+                for (Ast.Stmt s : ctor.body.statements) {
+                    if (s != explicit) exec(s, env);
+                }
+            } catch (ReturnSignal ignored) {
+                // 构造器中的 return 不返回值，直接结束初始化
+            } finally {
+                activeEnvs.pop();
+            }
+            return;
+        }
+        initFields(cls, object, null);
+        if (ctor != null) execCtorBody(cls, ctor, object, args, null);
+    }
+
+    private Env ctorEnv(Ast.ClassDecl cls, Ast.ConstructorDecl ctor, ZObject object, List<Object> args) {
+        Env env = new Env(null);
+        env.define("$this", object);
+        env.define("$class", cls.qualifiedName());
+        for (int i = 0; i < ctor.params.size(); i++) {
+            Ast.Param p = ctor.params.get(i);
+            ZType target = Generics.erase(p.type, cls.typeParams);
+            env.define(p.name,
+                    Values.convert(i < args.size() ? args.get(i) : target.zeroValue(), target));
+        }
+        return env;
+    }
+
+    private void execCtorBody(Ast.ClassDecl cls, Ast.ConstructorDecl ctor, ZObject object,
+                              List<Object> args, Ast.SuperCall skip) {
+        Env env = ctorEnv(cls, ctor, object, args);
+        activeEnvs.push(env);
+        try {
+            for (Ast.Stmt s : ctor.body.statements) {
+                if (s != skip) exec(s, env);
+            }
+        } catch (ReturnSignal ignored) {
+            // 构造器中的 return 不返回值
         } finally {
             activeEnvs.pop();
         }
-        return object;
+    }
+
+    private void initFields(Ast.ClassDecl cls, ZObject object, Env env) {
+        Env fieldEnv = env == null ? new Env(null) : env;
+        if (env == null) {
+            fieldEnv.define("$this", object);
+            fieldEnv.define("$class", cls.qualifiedName());
+        }
+        for (Ast.FieldDecl field : cls.fields) {
+            if (field.isStatic) continue;
+            ZType fieldType = Generics.erase(field.type, cls.typeParams);
+            Object value = field.initializer == null
+                    ? fieldType.zeroValue()
+                    : Values.convert(eval(field.initializer, fieldEnv), fieldType);
+            object.fields.put(field.name, value);
+        }
     }
 
     private void exec(Ast.Stmt stmt, Env env) {
@@ -352,6 +507,7 @@ public final class Interpreter {
         if (stmt instanceof Ast.Throw) {
             throw new ZThrowSignal(eval(((Ast.Throw) stmt).value, env));
         }
+        if (stmt instanceof Ast.SuperCall) return;
         if (stmt instanceof Ast.Break) throw new BreakSignal();
         if (stmt instanceof Ast.Continue) throw new ContinueSignal();
         if (stmt instanceof Ast.Return) {
@@ -419,10 +575,10 @@ public final class Interpreter {
         }
         if (expr instanceof Ast.FieldAccess) {
             Ast.FieldAccess f = (Ast.FieldAccess) expr;
-            String ownerName = z.lang.Sema.qualifiedNameOf(f.object);
-            if (ownerName != null && env.get(ownerName) == null
-                    && (classDecl(ownerName) != null || resolveLibraryClass(ownerName) != null)) {
-                throw new IllegalStateException("暂不支持静态字段访问: " + ownerName + "." + f.name);
+            String owner = staticFieldOwner(f.object, f.name, env);
+            if (owner != null) {
+                ensureInitialized(owner);
+                return staticStore.get(owner, f.name);
             }
             Object target = eval(f.object, env);
             if (target instanceof ZArray) {
@@ -512,7 +668,7 @@ public final class Interpreter {
             Ast.ClassDecl current = className == null ? null : classDecl(className);
             if (current != null) {
                 Ast.MethodDecl m = selectMethod(current, name, args, true);
-                if (m != null) return call(m, null, args);
+                if (m != null) return call(m, null, current.qualifiedName(), args);
             }
             throw new IllegalStateException("未定义函数或方法: " + name);
         }
@@ -527,11 +683,21 @@ public final class Interpreter {
                     if (lib != null) return bridge.callStatic(lib, f.name, args);
                     Ast.ClassDecl ref = classDecl(ownerName);
                     if (ref != null) {
+                        ensureInitialized(ref.name);
                         Ast.MethodDecl m = selectMethod(ref, f.name, args, true);
                         if (m == null) throw new IllegalStateException(ref.name + " 没有匹配的静态方法 " + f.name);
-                        return call(m, null, args);
+                        return call(m, null, ref.qualifiedName(), args);
                     }
                 }
+            }
+            if (f.object instanceof Ast.Super) {
+                ZObject self = asObject(env.get("$this"));
+                // super 按词法所属类解析，而不是按运行时对象类，避免重写链中的递归。
+                String lexicalClass = (String) env.get("$class");
+                Ast.ClassDecl parent = parentOf(classDecl(lexicalClass));
+                Ast.MethodDecl m = parent == null ? null : selectMethod(parent, f.name, args, false);
+                if (m == null) throw new IllegalStateException("父类没有匹配的方法 " + f.name);
+                return call(m, self, parent.qualifiedName(), args);
             }
             ZObject object = asObject(eval(f.object, env));
             if (object instanceof ZString) {
@@ -553,7 +719,10 @@ public final class Interpreter {
     /** 按方法名 + 实参运行时类型选择重载；接口接收者按实际对象分派到实现类。 */
     private Ast.MethodDecl selectMethod(Ast.ClassDecl cls, String name,
                                         List<Object> args, boolean requireStatic) {
-        List<Ast.MethodDecl> candidates = new ArrayList<>(cls.methods);
+        List<Ast.MethodDecl> candidates = new ArrayList<>();
+        for (Ast.ClassDecl p = cls; p != null; p = parentOf(p)) {
+            candidates.addAll(p.methods);
+        }
         if (cls.isInterface) {
             for (Ast.ClassDecl other : classes.values()) {
                 if (!other.isInterface && other.isInstanceOfInterface(cls.qualifiedName())) {
@@ -601,11 +770,24 @@ public final class Interpreter {
 
     private void writeTarget(Ast.Expr target, Object value, Env env) {
         if (target instanceof Ast.Var) {
-            env.set(((Ast.Var) target).name, value);
+            String name = ((Ast.Var) target).name;
+            String owner = ownerStaticField(name, env);
+            if (owner != null) {
+                ensureInitialized(owner);
+                staticStore.put(owner, name, value);
+                return;
+            }
+            env.set(name, value);
             return;
         }
         if (target instanceof Ast.FieldAccess) {
             Ast.FieldAccess f = (Ast.FieldAccess) target;
+            String owner = staticFieldOwner(f.object, f.name, env);
+            if (owner != null) {
+                ensureInitialized(owner);
+                staticStore.put(owner, f.name, value);
+                return;
+            }
             ZObject object = asObject(eval(f.object, env));
             if (!object.fields.containsKey(f.name)) throw new IllegalStateException("没有字段 " + f.name);
             object.fields.put(f.name, value);
@@ -622,8 +804,24 @@ public final class Interpreter {
     }
 
     private Object readVar(Ast.Var var, Env env) {
-        if (!env.contains(var.name)) throw new IllegalStateException("未定义变量: " + var.name);
-        return env.get(var.name);
+        if (env.contains(var.name)) return env.get(var.name);
+        String owner = ownerStaticField(var.name, env);
+        if (owner != null) {
+            ensureInitialized(owner);
+            return staticStore.get(owner, var.name);
+        }
+        throw new IllegalStateException("未定义变量: " + var.name);
+    }
+
+    /** 当前类方法体内无类名引用的静态字段。 */
+    private String ownerStaticField(String name, Env env) {
+        String className = (String) env.get("$class");
+        Ast.ClassDecl cls = className == null ? null : classDecl(className);
+        if (cls == null) return null;
+        for (Ast.FieldDecl f : cls.fields) {
+            if (f.name.equals(name) && f.isStatic) return cls.qualifiedName();
+        }
+        return null;
     }
 
     /** 未注入数据平面计数源时，退回统计当前堆内的存活对象。 */
