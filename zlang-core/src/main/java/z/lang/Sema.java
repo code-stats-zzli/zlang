@@ -1079,6 +1079,12 @@ public final class Sema {
         if (target.kind == ZType.Kind.REF && source.kind == ZType.Kind.REF
                 && isSubtype(target.className, source.className)) return;
         if (target.isNumeric() && source.kind == ZType.Kind.REF && target.className == null && source.className == null) return;
+        if (expr instanceof Ast.Literal && source.equals(ZType.INT)) {
+            int v = (Integer) ((Ast.Literal) expr).value;
+            if (target.equals(ZType.BYTE)) return v >= Byte.MIN_VALUE && v <= Byte.MAX_VALUE;
+            if (target.equals(ZType.SHORT)) return v >= Short.MIN_VALUE && v <= Short.MAX_VALUE;
+            if (target.equals(ZType.CHAR)) return v >= Character.MIN_VALUE && v <= Character.MAX_VALUE;
+        }
         if (isBoxingCompatible(target, source)) return;
         throw typeError(token, context + " 类型不匹配: 期望 " + target + "，实际 " + source);
     }
