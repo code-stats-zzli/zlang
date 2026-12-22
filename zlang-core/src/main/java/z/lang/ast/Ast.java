@@ -205,8 +205,13 @@ public final class Ast {
         public final String name;
         public final ZType type;
         public final Expr initializer;
+        public final boolean isFinal;
         public VarDecl(Token token, String name, ZType type, Expr initializer) {
+            this(token, name, type, initializer, false);
+        }
+        public VarDecl(Token token, String name, ZType type, Expr initializer, boolean isFinal) {
             super(token); this.name = name; this.type = type; this.initializer = initializer;
+            this.isFinal = isFinal;
         }
     }
 

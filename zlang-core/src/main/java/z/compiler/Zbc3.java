@@ -37,6 +37,7 @@ public final class Zbc3 {
     private static final int TAG_BOOL = 6;
     private static final int TAG_TYPE = 7;
     private static final int TAG_LABEL = 8;
+    private static final int TAG_CHAR = 9;
 
     public static byte[] writeClass(Bytecode.ClassCode cls) throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
@@ -304,6 +305,7 @@ public final class Zbc3 {
         if (value instanceof Float) { out.writeByte(TAG_FLOAT); out.writeFloat((Float) value); return; }
         if (value instanceof Double) { out.writeByte(TAG_DOUBLE); out.writeDouble((Double) value); return; }
         if (value instanceof Boolean) { out.writeByte(TAG_BOOL); out.writeBoolean((Boolean) value); return; }
+        if (value instanceof Character) { out.writeByte(TAG_CHAR); out.writeChar((Character) value); return; }
         if (value instanceof String) {
             out.writeByte(TAG_STRING);
             out.writeInt(poolIndex.get(value));
@@ -331,6 +333,7 @@ public final class Zbc3 {
             case TAG_FLOAT: return in.readFloat();
             case TAG_DOUBLE: return in.readDouble();
             case TAG_BOOL: return in.readBoolean();
+            case TAG_CHAR: return in.readChar();
             case TAG_STRING: return poolText(pool, in.readInt());
             case TAG_TYPE: return ZType.parse(poolText(pool, in.readInt()));
             case TAG_LABEL: {

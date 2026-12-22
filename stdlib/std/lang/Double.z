@@ -1,0 +1,14 @@
+package std.lang;
+
+extern String str.fromDouble(double v);
+
+/** double 包装工具：格式化输出。 */
+public class Double {
+    public static String toString(double value) {
+        return str.fromDouble(value);
+    }
+
+    public static double valueOf(double value) {
+        return value;
+    }
+}

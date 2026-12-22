@@ -1,0 +1,40 @@
+package std.lang;
+
+extern String str.valueOf(int v);
+
+/** 可变字符串构造器，基于内置 String 的 concat。 */
+public class StringBuilder {
+    private String buffer;
+
+    public StringBuilder() {
+        this.buffer = "";
+    }
+
+    public static StringBuilder of(String initial) {
+        StringBuilder sb = new StringBuilder();
+        sb.buffer = initial;
+        return sb;
+    }
+
+    public StringBuilder append(String part) {
+        this.buffer = this.buffer.concat(part);
+        return this;
+    }
+
+    public StringBuilder appendInt(int value) {
+        this.buffer = this.buffer.concat(str.valueOf(value));
+        return this;
+    }
+
+    public int length() {
+        return this.buffer.length();
+    }
+
+    public void clear() {
+        this.buffer = "";
+    }
+
+    public String toString() {
+        return this.buffer;
+    }
+}

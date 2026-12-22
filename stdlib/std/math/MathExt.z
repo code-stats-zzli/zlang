@@ -1,0 +1,29 @@
+package std.math;
+
+extern double math.floor(double x);
+extern double math.ceil(double x);
+extern long math.round(double x);
+extern double math.log(double x);
+extern double math.exp(double x);
+extern double math.tan(double x);
+extern double math.absd(double x);
+extern int math.sign(double x);
+extern void math.seed(long seed);
+
+/** 扩展数学工具：浮点取整、对数、指数、符号与可播种随机。 */
+public class MathExt {
+    public static double floor(double x) { return math.floor(x); }
+    public static double ceil(double x) { return math.ceil(x); }
+    public static long round(double x) { return math.round(x); }
+    public static double log(double x) { return math.log(x); }
+    public static double exp(double x) { return math.exp(x); }
+    public static double tan(double x) { return math.tan(x); }
+    public static double abs(double x) { return math.absd(x); }
+    public static int sign(double x) { return math.sign(x); }
+    public static void seed(long s) { math.seed(s); }
+    public static double clamp(double v, double lo, double hi) {
+        if (v < lo) return lo;
+        if (v > hi) return hi;
+        return v;
+    }
+}

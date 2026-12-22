@@ -2,12 +2,17 @@ package z.runtime;
 
 import z.lang.ZType;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.function.Consumer;
 
 /**
@@ -45,6 +50,7 @@ public final class NativeRegistry {
     }
 
     private final Map<String, Entry> entries = new HashMap<>();
+    private final Random random = new Random();
 
     public NativeRegistry() {}
 
@@ -58,16 +64,94 @@ public final class NativeRegistry {
         r.register("math", "pow", Arrays.asList(ZType.DOUBLE, ZType.DOUBLE), ZType.DOUBLE, (a, c) -> Math.pow(doubleArg(a, 0), doubleArg(a, 1)));
         r.register("math", "sin", ZType.DOUBLE, ZType.DOUBLE, (a, c) -> Math.sin(doubleArg(a, 0)));
         r.register("math", "cos", ZType.DOUBLE, ZType.DOUBLE, (a, c) -> Math.cos(doubleArg(a, 0)));
-        r.register("math", "random", ZType.VOID, ZType.DOUBLE, (a, c) -> Math.random());
+        r.register("math", "random", ZType.VOID, ZType.DOUBLE, (a, c) -> r.random.nextDouble());
+        r.register("math", "seed", ZType.LONG, ZType.VOID, (a, c) -> {
+            r.random.setSeed(((Number) a.get(0)).longValue());
+            return null;
+        });
+        r.register("math", "floor", ZType.DOUBLE, ZType.DOUBLE, (a, c) -> Math.floor(doubleArg(a, 0)));
+        r.register("math", "ceil", ZType.DOUBLE, ZType.DOUBLE, (a, c) -> Math.ceil(doubleArg(a, 0)));
+        r.register("math", "round", ZType.DOUBLE, ZType.LONG, (a, c) -> Math.round(doubleArg(a, 0)));
+        r.register("math", "log", ZType.DOUBLE, ZType.DOUBLE, (a, c) -> Math.log(doubleArg(a, 0)));
+        r.register("math", "exp", ZType.DOUBLE, ZType.DOUBLE, (a, c) -> Math.exp(doubleArg(a, 0)));
+        r.register("math", "tan", ZType.DOUBLE, ZType.DOUBLE, (a, c) -> Math.tan(doubleArg(a, 0)));
+        r.register("math", "absd", ZType.DOUBLE, ZType.DOUBLE, (a, c) -> Math.abs(doubleArg(a, 0)));
+        r.register("math", "sign", ZType.DOUBLE, ZType.INT, (a, c) -> (int) Math.signum(doubleArg(a, 0)));
         r.register("time", "now", ZType.VOID, ZType.LONG, (a, c) -> System.currentTimeMillis());
         r.register("time", "millis", ZType.VOID, ZType.LONG, (a, c) -> System.currentTimeMillis());
+        r.register("time", "nanos", ZType.VOID, ZType.LONG, (a, c) -> System.nanoTime());
         r.register("io", "print", ZType.STRING, ZType.VOID, (a, c) -> {
             if (c.out != null) c.out.accept(Values.print(a.get(0)));
             return null;
         });
         r.register("str", "valueOf", ZType.INT, ZType.STRING, (a, c) -> newString(c, Values.print(a.get(0))));
         r.register("str", "fromDouble", ZType.DOUBLE, ZType.STRING, (a, c) -> newString(c, Values.print(a.get(0))));
+        r.register("str", "length", ZType.STRING, ZType.INT, (a, c) -> stringArg(a, 0).length());
+        r.register("str", "charAt", Arrays.asList(ZType.STRING, ZType.INT), ZType.CHAR,
+                (a, c) -> stringArg(a, 0).charAt(intArg(a, 1)));
+        r.register("str", "substring", Arrays.asList(ZType.STRING, ZType.INT, ZType.INT), ZType.STRING,
+                (a, c) -> newString(c, stringArg(a, 0).substring(intArg(a, 1), intArg(a, 2))));
+        r.register("str", "indexOf", Arrays.asList(ZType.STRING, ZType.STRING), ZType.INT,
+                (a, c) -> stringArg(a, 0).indexOf(stringArg(a, 1)));
+        r.register("str", "contains", Arrays.asList(ZType.STRING, ZType.STRING), ZType.BOOLEAN,
+                (a, c) -> stringArg(a, 0).contains(stringArg(a, 1)));
+        r.register("str", "trim", ZType.STRING, ZType.STRING,
+                (a, c) -> newString(c, stringArg(a, 0).trim()));
+        r.register("str", "toUpper", ZType.STRING, ZType.STRING,
+                (a, c) -> newString(c, stringArg(a, 0).toUpperCase(java.util.Locale.ROOT)));
+        r.register("str", "toLower", ZType.STRING, ZType.STRING,
+                (a, c) -> newString(c, stringArg(a, 0).toLowerCase(java.util.Locale.ROOT)));
+        r.register("str", "replace", Arrays.asList(ZType.STRING, ZType.STRING, ZType.STRING), ZType.STRING,
+                (a, c) -> newString(c, stringArg(a, 0).replace(stringArg(a, 1), stringArg(a, 2))));
         return r;
+    }
+
+    /**
+     * 在标准白名单之上显式授权受根目录约束的文件读写；默认 standard() 不含文件能力。
+     * 所有路径必须解析到 root 之内，禁止 ../ 路径穿越。
+     */
+    public static NativeRegistry withFileSystem(Path root) {
+        NativeRegistry r = standard();
+        Path base = root.toAbsolutePath().normalize();
+        r.register("io", "fileRead", ZType.STRING, ZType.STRING, (a, c) -> {
+            try {
+                return newString(c, Files.readString(within(base, stringArg(a, 0)), StandardCharsets.UTF_8));
+            } catch (IOException e) {
+                throw new IllegalStateException("读取文件失败: " + stringArg(a, 0), e);
+            }
+        });
+        r.register("io", "fileWrite", Arrays.asList(ZType.STRING, ZType.STRING), ZType.VOID, (a, c) -> {
+            try {
+                Path target = within(base, stringArg(a, 0));
+                if (target.getParent() != null) Files.createDirectories(target.getParent());
+                Files.writeString(target, stringArg(a, 1), StandardCharsets.UTF_8);
+                return null;
+            } catch (IOException e) {
+                throw new IllegalStateException("写入文件失败: " + stringArg(a, 0), e);
+            }
+        });
+        r.register("io", "fileExists", ZType.STRING, ZType.BOOLEAN,
+                (a, c) -> Files.exists(within(base, stringArg(a, 0))));
+        r.register("io", "fileDelete", ZType.STRING, ZType.BOOLEAN, (a, c) -> {
+            try {
+                return Files.deleteIfExists(within(base, stringArg(a, 0)));
+            } catch (IOException e) {
+                throw new IllegalStateException("删除文件失败: " + stringArg(a, 0), e);
+            }
+        });
+        return r;
+    }
+
+    private static Path within(Path base, String raw) {
+        Path target = base.resolve(raw).normalize();
+        if (!target.startsWith(base)) throw new SecurityException("禁止越出授权目录: " + raw);
+        return target;
+    }
+
+    private static String stringArg(List<Object> args, int index) {
+        Object value = args.get(index);
+        if (value instanceof ZString) return ((ZString) value).value();
+        return value == null ? "" : value.toString();
     }
 
     private static ZString newString(Context c, String text) {

@@ -1,0 +1,18 @@
+package std.lang;
+
+extern String str.valueOf(int v);
+
+/** int 包装工具：字符串解析与格式化。 */
+public class Integer {
+    public static String toString(int value) {
+        return str.valueOf(value);
+    }
+
+    public static int parse(String text) {
+        return text.parseInt();
+    }
+
+    public static int valueOf(int value) {
+        return value;
+    }
+}

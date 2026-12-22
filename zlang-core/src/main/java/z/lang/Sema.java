@@ -186,6 +186,11 @@ public final class Sema {
             List<Ast.Param> params = new ArrayList<>();
             params.add(new Ast.Param("message", ZType.STRING));
             List<Ast.Stmt> ctorBody = new ArrayList<>();
+            if (spec[1] != null) {
+                List<Ast.Expr> superArgs = new ArrayList<>();
+                superArgs.add(new Ast.Var(new Token(TokenType.IDENT, "message", null, 0, 0), "message"));
+                ctorBody.add(new Ast.SuperCall(at, superArgs));
+            }
             ctorBody.add(new Ast.ExprStmt(at, new Ast.Assign(
                     new Ast.FieldAccess(new Ast.This(at), "message", at),
                     new Token(TokenType.ASSIGN, "=", null, 0, 0),
@@ -223,6 +228,7 @@ public final class Sema {
             superCls = full == null ? null : classes.get(full);
             if (superCls == null) throw typeError(null, c.name + " 的父类未定义: " + c.superClass);
             if (superCls.isInterface) throw typeError(null, c.name + " 不能继承接口: " + c.superClass);
+            if (superCls.isFinal) throw typeError(null, c.name + " 不能继承 final 类: " + c.superClass);
             if (TypeHierarchy.collect(parentMap, c.qualifiedName()).contains(c.qualifiedName())) {
                 throw typeError(null, c.name + " 存在循环继承");
             }
@@ -276,7 +282,9 @@ public final class Sema {
         if (c.constructor != null) {
             TypeEnv env = new TypeEnv(null);
             env.define("this", ZType.ref(c.qualifiedName()));
-            for (Ast.Param p : c.constructor.params) env.define(p.name, Generics.erase(p.type, c.typeParams));
+            for (Ast.Param p : c.constructor.params) {
+                env.define(p.name, Generics.erase(p.type, c.typeParams), p.isFinal);
+            }
             inInitializer = true;
             exec(c.constructor.body, env, c, false, ZType.VOID);
             inInitializer = false;
@@ -297,7 +305,7 @@ public final class Sema {
         TypeEnv env = new TypeEnv(null);
         List<String> typeParams = owner == null ? Collections.emptyList() : owner.typeParams;
         if (!isStatic && owner != null) env.define("this", ZType.ref(owner.qualifiedName()));
-        for (Ast.Param p : m.params) env.define(p.name, Generics.erase(p.type, typeParams));
+        for (Ast.Param p : m.params) env.define(p.name, Generics.erase(p.type, typeParams), p.isFinal);
         for (String thrown : m.throwsTypes) {
             if (resolve(thrown) == null) throw typeError(m.token, "throws 类型未定义: " + thrown);
         }
@@ -358,7 +366,7 @@ public final class Sema {
                     throw typeError(v.token, "变量 " + v.name + " 类型不匹配: 期望 " + v.type + "，实际 " + actual);
                 }
             }
-            env.define(v.name, v.type);
+            env.define(v.name, v.type, v.isFinal);
             return;
         }
         if (stmt instanceof Ast.ExprStmt) {
@@ -646,14 +654,17 @@ public final class Sema {
 
     /** final 字段只能在所属类的构造器或 static 初始化块中赋值。 */
     private void checkNotFinal(Ast.Expr target, TypeEnv env, Ast.ClassDecl owner, boolean isStatic) {
-        if (inInitializer) return;
-        if (target instanceof Ast.Var && owner != null) {
-            Ast.FieldDecl local = findField(owner, ((Ast.Var) target).name);
+        if (target instanceof Ast.Var) {
+            String name = ((Ast.Var) target).name;
+            if (env.isFinal(name)) throw typeError(target.token, "final 变量不能重新赋值: " + name);
+            if (inInitializer || owner == null) return;
+            Ast.FieldDecl local = findField(owner, name);
             if (local != null && local.isStatic && local.isFinal) {
                 throw typeError(target.token, "final 字段不能重新赋值: " + owner.name + "." + local.name);
             }
             return;
         }
+        if (inInitializer) return;
         if (!(target instanceof Ast.FieldAccess)) return;
         Ast.FieldAccess f = (Ast.FieldAccess) target;
         Ast.ClassDecl cls = classRef(f.object, env);
@@ -911,15 +922,26 @@ public final class Sema {
 
     private static final class TypeEnv {
         private final Map<String, ZType> types = new HashMap<>();
+        private final Set<String> finals = new HashSet<>();
         private final TypeEnv parent;
 
         TypeEnv(TypeEnv parent) { this.parent = parent; }
 
-        void define(String name, ZType type) { types.put(name, type); }
+        void define(String name, ZType type) { define(name, type, false); }
+
+        void define(String name, ZType type, boolean isFinal) {
+            types.put(name, type);
+            if (isFinal) finals.add(name);
+        }
 
         ZType get(String name) {
             if (types.containsKey(name)) return types.get(name);
             return parent == null ? null : parent.get(name);
+        }
+
+        boolean isFinal(String name) {
+            if (finals.contains(name)) return true;
+            return parent != null && parent.isFinal(name);
         }
     }
 }

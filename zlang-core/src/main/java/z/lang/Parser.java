@@ -179,7 +179,7 @@ public final class Parser {
                     new ArrayList<String>(), true));
         }
         return new Ast.ClassDecl(name.text, qualified, fields, methods, constructor,
-                isInterface, superClass, interfaces, typeParams);
+                isInterface, (modifiers & MOD_FINAL) != 0, superClass, interfaces, typeParams);
     }
 
     /** 把静态字段初始值转为 <clinit> 中的赋值语句，确保与 static {} 块严格按源码顺序执行。 */
@@ -230,13 +230,14 @@ public final class Parser {
 
     /** var name: type [= init];（语句级） */
     private Ast.VarDecl parseV1VarDecl() {
+        int mods = parseModifiers();
         Token kw = expect(TokenType.VAR);
         Token name = expect(TokenType.IDENT);
         expect(TokenType.COLON);
         ZType type = parseType();
         Ast.Expr init = match(TokenType.ASSIGN) ? parseExpression() : null;
         expect(TokenType.SEMI);
-        return new Ast.VarDecl(kw, name.text, type, init);
+        return new Ast.VarDecl(kw, name.text, type, init, (mods & MOD_FINAL) != 0);
     }
 
     /** v1 参数：name: type，同时兼容 Z2 的 type name。 */
@@ -295,10 +296,10 @@ public final class Parser {
         List<Ast.Param> params = new ArrayList<>();
         if (!is(TokenType.RPAREN)) {
             do {
-                parseModifiers();
+                int paramMods = parseModifiers();
                 ZType type = parseType();
                 Token name = expect(TokenType.IDENT);
-                params.add(new Ast.Param(name.text, type));
+                params.add(new Ast.Param(name.text, type, (paramMods & MOD_FINAL) != 0));
             } while (match(TokenType.COMMA));
         }
         expect(TokenType.RPAREN);
@@ -427,6 +428,7 @@ public final class Parser {
     }
 
     private Ast.VarDecl parseVarDecl() {
+        int mods = parseModifiers();
         Token typeToken = peek();
         ZType type = parseType();
         Token name = expect(TokenType.IDENT);
@@ -437,7 +439,7 @@ public final class Parser {
             throw error(previous(), "暂不支持逗号分隔的多变量声明");
         }
         expect(TokenType.SEMI);
-        return new Ast.VarDecl(typeToken, name.text, type, init);
+        return new Ast.VarDecl(typeToken, name.text, type, init, (mods & MOD_FINAL) != 0);
     }
 
     private Ast.Expr parseExpression() {
@@ -667,6 +669,10 @@ public final class Parser {
     /** 从当前位置向前试探是否为 type name = ... 形式的变量声明（含全限定名、泛型、数组）。 */
     private boolean isVarDeclAhead() {
         int i = pos;
+        if (i >= tokens.size()) return false;
+        while (i < tokens.size() && (tokens.get(i).type == TokenType.FINAL
+                || tokens.get(i).type == TokenType.PUBLIC || tokens.get(i).type == TokenType.PRIVATE
+                || tokens.get(i).type == TokenType.PROTECTED)) i++;
         if (i >= tokens.size()) return false;
         if (isPrimitiveType(tokens.get(i).type)) {
             i++;

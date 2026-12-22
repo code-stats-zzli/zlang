@@ -1,0 +1,48 @@
+package std.json;
+
+extern String str.valueOf(int v);
+extern String str.fromDouble(double v);
+extern String str.replace(String s, String from, String to);
+extern String str.substring(String s, int from, int to);
+
+/** 轻量 JSON 片段构造器：转义字符串并拼接键值，不依赖外部解析库。 */
+public class Json {
+    public static String quote(String text) {
+        String escaped = str.replace(text, "\\", "\\\\");
+        escaped = str.replace(escaped, "\"", "\\\"");
+        escaped = str.replace(escaped, "\n", "\\n");
+        return "\"".concat(escaped).concat("\"");
+    }
+
+    public static String number(int value) {
+        return str.valueOf(value);
+    }
+
+    public static String decimal(double value) {
+        return str.fromDouble(value);
+    }
+
+    public static String bool(boolean value) {
+        if (value) return "true";
+        return "false";
+    }
+
+    public static String field(String key, String value) {
+        return quote(key).concat(":").concat(value);
+    }
+
+    public static String object(String fields) {
+        return "{".concat(fields).concat("}");
+    }
+
+    public static String array(String items) {
+        return "[".concat(items).concat("]");
+    }
+
+    /** 从简单 "key:value" 片段中提取冒号后的原始文本。 */
+    public static String rawValue(String pair) {
+        int colon = pair.indexOf(":");
+        if (colon < 0) return "";
+        return str.substring(pair, colon + 1, pair.length());
+    }
+}

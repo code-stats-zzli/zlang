@@ -1,0 +1,24 @@
+package std.text;
+
+extern int str.length(String s);
+extern char str.charAt(String s, int index);
+extern String str.substring(String s, int from, int to);
+extern int str.indexOf(String s, String needle);
+extern boolean str.contains(String s, String needle);
+extern String str.trim(String s);
+extern String str.toUpper(String s);
+extern String str.toLower(String s);
+extern String str.replace(String s, String from, String to);
+
+/** 字符串工具：仅依赖原生白名单。 */
+public class Strings {
+    public static int length(String s) { return str.length(s); }
+    public static char charAt(String s, int index) { return str.charAt(s, index); }
+    public static String substring(String s, int from, int to) { return str.substring(s, from, to); }
+    public static int indexOf(String s, String needle) { return str.indexOf(s, needle); }
+    public static boolean contains(String s, String needle) { return str.contains(s, needle); }
+    public static String trim(String s) { return str.trim(s); }
+    public static String upper(String s) { return str.toUpper(s); }
+    public static String lower(String s) { return str.toLower(s); }
+    public static String replace(String s, String from, String to) { return str.replace(s, from, to); }
+}

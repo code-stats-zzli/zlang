@@ -1,0 +1,18 @@
+package std.time;
+
+extern long time.nanos();
+
+/** 时钟工具：毫秒时间戳与纳秒计数。 */
+public class Clock {
+    public static long now() {
+        return time.now();
+    }
+
+    public static long millis() {
+        return time.millis();
+    }
+
+    public static long nanos() {
+        return time.nanos();
+    }
+}
