@@ -8,5 +8,5 @@ public interface Set<T> extends Iterable<T> {
     boolean remove(T value);
     boolean contains(T value);
     void clear();
-    T[] toArray();
+    Object[] toArray();
 }

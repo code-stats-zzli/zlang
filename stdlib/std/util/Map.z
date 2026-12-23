@@ -10,6 +10,6 @@ public interface Map<K, V> {
     boolean containsKey(K key);
     boolean containsValue(V value);
     void clear();
-    K[] keys();
-    V[] values();
+    Object[] keys();
+    Object[] values();
 }
