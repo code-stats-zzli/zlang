@@ -847,14 +847,24 @@ public final class Sema {
             if (cls == null) throw typeError(n.token, "未知类: " + n.className);
             if (cls.isInterface) throw typeError(n.token, "不能实例化接口: " + cls.name);
             if (cls.isAbstract) throw typeError(n.token, "不能实例化 abstract 类: " + cls.name);
-            if (!n.typeArgs.isEmpty()) {
-                if (cls.typeParams.isEmpty() || n.typeArgs.size() != cls.typeParams.size()) {
-                    throw typeError(n.token, cls.name + " 泛型实参数量不匹配: 期望 "
-                            + cls.typeParams.size() + "，实际 " + n.typeArgs.size());
-                }
-            }
             List<ZType> argTypes = new ArrayList<>();
             for (Ast.Expr a : n.args) argTypes.add(typeOf(a, env, owner, isStatic));
+            // diamond <>：优先从构造器实参推断类型实参，无法推断则回退 Object。
+            List<ZType> effectiveTypeArgs = n.typeArgs;
+            if (n.diamond) {
+                effectiveTypeArgs = new ArrayList<>();
+                for (int i = 0; i < cls.typeParams.size(); i++) effectiveTypeArgs.add(ZType.OBJECT);
+                if (!argTypes.isEmpty()) {
+                    List<ZType> inferred = inferFromConstructorArgs(cls, argTypes);
+                    if (inferred != null) effectiveTypeArgs = inferred;
+                }
+            }
+            if (!effectiveTypeArgs.isEmpty()) {
+                if (cls.typeParams.isEmpty() || effectiveTypeArgs.size() != cls.typeParams.size()) {
+                    throw typeError(n.token, cls.name + " 泛型实参数量不匹配: 期望 "
+                            + cls.typeParams.size() + "，实际 " + effectiveTypeArgs.size());
+                }
+            }
             if (cls.constructors.isEmpty()) {
                 if (!argTypes.isEmpty()) throw typeError(n.token, cls.name + " 没有构造器");
             } else {
@@ -862,8 +872,8 @@ public final class Sema {
                 if (target == null) throw typeError(n.token, cls.name + " 没有匹配的构造器");
                 checkArgs(n.token, target.params, n.args, env, owner, isStatic, cls.typeParams);
             }
-            return n.typeArgs.isEmpty() ? ZType.ref(cls.qualifiedName())
-                    : ZType.generic(cls.qualifiedName(), n.typeArgs);
+            return effectiveTypeArgs.isEmpty() ? ZType.ref(cls.qualifiedName())
+                    : ZType.generic(cls.qualifiedName(), effectiveTypeArgs);
         }
         if (expr instanceof Ast.Cast) {
             Ast.Cast c = (Ast.Cast) expr;
@@ -1317,6 +1327,11 @@ public final class Sema {
         if (target.kind == ZType.Kind.REF && target.className == null && source.kind != ZType.Kind.REF) return true;
         if (target.kind == ZType.Kind.REF && source.kind == ZType.Kind.REF
                 && isSubtype(target.className, source.className)) return true;
+        // 泛型/通配符兼容：raw 与具体参数、协变/逆变通配符。
+        if (target.kind == ZType.Kind.REF && source.kind == ZType.Kind.REF
+                && target.className != null && target.className.equals(source.className)) {
+            return typeArgsAssignable(target.typeArgs, source.typeArgs);
+        }
         if (expr instanceof Ast.Literal && source.equals(ZType.INT)) {
             int v = (Integer) ((Ast.Literal) expr).value;
             if (target.equals(ZType.BYTE)) return v >= Byte.MIN_VALUE && v <= Byte.MAX_VALUE;
@@ -1324,6 +1339,39 @@ public final class Sema {
             if (target.equals(ZType.CHAR)) return v >= Character.MIN_VALUE && v <= Character.MAX_VALUE;
         }
         return isBoxingCompatible(target, source);
+    }
+
+    /**
+     * 判定两组类型实参的赋值兼容（同名的引用类型之间）：
+     * 位置逐对比较；目标位置为通配符时按其上/下界约束 source；否则要求两者可互转。
+     */
+    private boolean typeArgsAssignable(List<ZType> targetArgs, List<ZType> sourceArgs) {
+        if (targetArgs.isEmpty()) return true; // raw 目标接受一切
+        if (sourceArgs.isEmpty()) return true; // raw 源可赋给任意参数化目标（未检查警告）
+        if (targetArgs.size() != sourceArgs.size()) return false;
+        for (int i = 0; i < targetArgs.size(); i++) {
+            ZType t = targetArgs.get(i);
+            ZType s = sourceArgs.get(i);
+            if (t.kind == ZType.Kind.WILDCARD) {
+                if (t.wildLower != null) {
+                    // ? super X：要求 X 是 s 的父类（即 s 可赋给 X）
+                    if (!isAssignable(t.wildLower, s, null)) return false;
+                } else if (t.wildUpper != null) {
+                    if (!isAssignable(t.wildUpper, s, null)) return false;
+                }
+                // 无界 ? 接受一切
+                continue;
+            }
+            if (s.kind == ZType.Kind.WILDCARD) {
+                // 源是通配符：用其上界（或 Object）判断可赋性
+                ZType sUpper = s.wildUpper != null ? s.wildUpper
+                        : (s.wildLower != null ? s.wildLower : ZType.OBJECT);
+                if (!isAssignable(t, sUpper, null)) return false;
+                continue;
+            }
+            if (!t.equals(s)) return false;
+        }
+        return true;
     }
 
     private ZType unboxType(ZType type) {
@@ -1490,6 +1538,31 @@ public final class Sema {
             if (match) return ctor;
         }
         return null;
+    }
+
+    /**
+     * diamond 推断：从构造器形参中的类型变量，结合实参类型，反推出类的类型实参。
+     * 返回与 typeParams 等长的列表；无法唯一确定时返回 null（回退 Object）。
+     */
+    private List<ZType> inferFromConstructorArgs(Ast.ClassDecl cls, List<ZType> argTypes) {
+        if (cls.typeParams.isEmpty()) return null;
+        List<ZType> result = new ArrayList<>();
+        for (int i = 0; i < cls.typeParams.size(); i++) result.add(null);
+        for (Ast.ConstructorDecl ctor : cls.constructors) {
+            if (ctor.params.size() != argTypes.size()) continue;
+            boolean matched = true;
+            for (int i = 0; i < argTypes.size(); i++) {
+                ZType p = ctor.params.get(i).type;
+                if (p.kind == ZType.Kind.REF && p.className != null && cls.typeParams.contains(p.className)) {
+                    int idx = cls.typeParams.indexOf(p.className);
+                    ZType arg = argTypes.get(i).erase();
+                    if (result.get(idx) == null) result.set(idx, arg);
+                    else if (!result.get(idx).equals(arg)) { matched = false; break; }
+                }
+            }
+            if (matched && !result.contains(null)) return result;
+        }
+        return result.contains(null) ? null : result;
     }
 
     private void collectInterfaceAbstracts(String full, Set<String> out) {

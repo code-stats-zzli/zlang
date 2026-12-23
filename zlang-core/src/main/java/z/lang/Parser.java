@@ -1077,7 +1077,7 @@ public final class Parser {
                     expect(TokenType.RBRACKET);
                     return new Ast.ArrayNew(t, elementType, size);
                 }
-                // 普通对象创建：new a.b.C(...)
+                // 普通对象创建：new a.b.C(...) 或 new a.b.C<T>(...) 或 new a.b.C<>(...) (diamond)
                 String className = elementType.descriptor();
                 expect(TokenType.LPAREN);
                 List<Ast.Expr> args = new ArrayList<>();
@@ -1088,7 +1088,9 @@ public final class Parser {
                 String rawName = className;
                 int gen = rawName.indexOf('<');
                 if (gen >= 0) rawName = rawName.substring(0, gen);
-                return new Ast.New(t, rawName, args, elementType.typeArgs);
+                boolean diamond = elementType.typeArgs.size() == 1
+                        && elementType.typeArgs.get(0).kind == ZType.Kind.WILDCARD;
+                return new Ast.New(t, rawName, args, diamond ? new ArrayList<ZType>() : elementType.typeArgs, diamond);
             }
             String className = parseQualifiedName();
             expect(TokenType.LPAREN);
@@ -1144,12 +1146,21 @@ public final class Parser {
             String rawName = name.toString();
             if (match(TokenType.LT)) {
                 List<ZType> args = new ArrayList<>();
-                do { args.add(parseType()); } while (match(TokenType.COMMA));
+                if (!is(TokenType.GT)) {
+                    do { args.add(parseTypeArg()); } while (match(TokenType.COMMA));
+                }
                 expect(TokenType.GT);
-                base = ZType.generic(rawName, args);
+                // 空 <> 表示 diamond：标记为待推断（用空实参 + 特判），由 Sema 用目标类型推断。
+                if (args.isEmpty()) {
+                    base = ZType.generic(rawName, java.util.Collections.singletonList(ZType.UNBOUNDED_WILDCARD));
+                } else {
+                    base = ZType.generic(rawName, args);
+                }
             } else {
                 base = "Object".equals(rawName) ? ZType.OBJECT : ZType.ref(rawName);
             }
+        } else if (t.type == TokenType.QUESTION) {
+            base = parseWildcard();
         } else {
             throw error(t, "期望类型，实际为 " + t.type);
         }
@@ -1159,6 +1170,30 @@ public final class Parser {
             base = ZType.array(base);
         }
         return base;
+    }
+
+    /** 类型实参：具体类型或通配符（? / ? extends T / ? super T）。 */
+    private ZType parseTypeArg() {
+        if (is(TokenType.QUESTION)) {
+            advance();
+            return parseWildcardTail();
+        }
+        return parseType();
+    }
+
+    /** 已消费 ?，解析通配符的 extends / super 约束。 */
+    private ZType parseWildcard() {
+        return parseWildcardTail();
+    }
+
+    private ZType parseWildcardTail() {
+        if (match(TokenType.EXTENDS)) {
+            return ZType.wildcard(parseType(), null);
+        }
+        if (match(TokenType.SUPER)) {
+            return ZType.wildcard(null, parseType());
+        }
+        return ZType.UNBOUNDED_WILDCARD;
     }
 
     private int parseModifiers() {

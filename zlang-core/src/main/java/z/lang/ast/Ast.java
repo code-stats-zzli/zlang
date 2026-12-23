@@ -511,12 +511,18 @@ public final class Ast {
         public final Token token;
         public final List<Expr> args;
         public final List<ZType> typeArgs;
+        /** 是否使用了 diamond <>（类型实参省略，待目标类型推断）。 */
+        public final boolean diamond;
         public New(Token token, String className, List<Expr> args) {
-            this(token, className, args, new ArrayList<ZType>());
+            this(token, className, args, new ArrayList<ZType>(), false);
         }
         public New(Token token, String className, List<Expr> args, List<ZType> typeArgs) {
+            this(token, className, args, typeArgs, false);
+        }
+        public New(Token token, String className, List<Expr> args, List<ZType> typeArgs, boolean diamond) {
             super(token); this.className = className; this.token = token; this.args = args;
             this.typeArgs = typeArgs == null ? new ArrayList<ZType>() : typeArgs;
+            this.diamond = diamond;
         }
     }
 
