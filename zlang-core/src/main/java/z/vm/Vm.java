@@ -107,8 +107,8 @@ public final class Vm {
             for (Bytecode.FieldCode f : cc.fields) fields.add(f.name);
             members.put(cc.name, new java.util.ArrayList<>(fields));
         }
-        natives.setReflectMetadata(methods, members);
-        natives.setReflector(new NativeRegistry.Reflector() {
+        natives.mergeReflectMetadata(methods, members);
+        natives.setReflectorIfAbsent(new NativeRegistry.Reflector() {
             @Override public ZObject newInstance(String className, List<Object> args) {
                 return Vm.this.newObject(className, args);
             }

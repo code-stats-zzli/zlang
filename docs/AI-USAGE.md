@@ -426,7 +426,7 @@ Diagnostic(code, severity, position, message)
 |---|---|---|
 | `package` / `import` / 全限定名 | `TokenType`/`Lexer`/`Ast.Program`/`Ast.ClassDecl`/`Parser`/`Sema` | 类表按 `qualifiedName` 建键；`resolve` 顺序为当前包 > 显式 import > 唯一短名；无包源码完全兼容 |
 | `T[]` 数组与下标 | `ZType.ARRAY`/`ZArray`/`Ast.ArrayNew|ArrayInit|Index`/`Bytecode.Op.NEW_ARRAY|ARRAY_*` | `new T[n]`、`new T[] {...}`、`a[i]`、`a.length`；GC 根遍历数组元素 |
-| `extern` 原生函数 | `NativeRegistry` 白名单、`Ast.ExternDecl`、`Bytecode.Op.EXTERN` | 仅允许已注册签名（math/time/io/str/object/annotation/concurrent/fs/codec/regex/net），`Sema` 校验返回与参数类型，禁止反射与任意静态方法调用 |
+| `extern` 原生函数 | `NativeRegistry` 白名单、`Ast.ExternDecl`、`Bytecode.Op.EXTERN` | 仅允许已注册签名（math/time/io/str/object/array/system/annotation/concurrent/fs/codec/regex/net/reflect），`Sema` 校验返回与参数类型，禁止任意宿主 Java 反射与静态方法调用 |
 | 接口 / 异常 / 泛型 | `Ast.ClassDecl.isInterface|interfaces|typeParams`、`ZThrowSignal`、`TypeHierarchy`、`Generics` | 接口方法契约由 `Sema` 校验；`try/catch/finally/throw` 双模式一致；泛型按类型擦除实现，运行时无类型实参 |
 | 按类编译 + ZBC3 符号表 | `Zbc3`/`ZbcLibrary`/`ZbcMain`/`LibraryBridge` | 详见 `spec/zbc-format.md` 第 5 节；`Sema.check(program, signatures, natives)` 可从 `.zbc` 读签名，无需源码 |
 
@@ -443,19 +443,20 @@ Diagnostic(code, severity, position, message)
 **标准目录**：标准类库源码与构建工具统一放在仓库根 `stdlib/`，按 package 分目录（`stdlib/std/<pkg>/<Class>.z`），
 每个源文件恰好一个顶层类，可带顶层 `extern` 声明；禁止把标准库源码放进 `examples/`。
 `bash stdlib/build.sh [输出目录]` 逐文件编译为 ZBC3 `.zbc`（默认 `build/stdlib/lib/<pkg>/<Class>.zbc`）。
-当前 `z.stdlib` 版本 `3.4.0`（`minZbcVersion = 6`），共 152 个 Z 源码类，按包分目录：
+当前 `z.stdlib` 版本 `3.5.0`（`minZbcVersion = 6`），共 157 个 Z 源码类，按包分目录：
 `std.concurrent.{Mutex,AtomicInt,AtomicLong,Thread,ReentrantLock,Semaphore,CountDownLatch,ConcurrentHashMap,ThreadLocal,Callable,Future,ExecutorService}`、
 `std.codec.{Base64,Charsets,Hex,UrlCodec,Zip}`、
-`std.io.{AutoCloseable,InputStream,OutputStream,Reader,Writer,ByteArrayInputStream,ByteArrayOutputStream,FileInputStream,FileOutputStream,FileReader,FileWriter,BufferedReader,BufferedWriter,PrintStream,StdoutStream,StderrStream,File,Path,Files,Stdio,Console,ObjectSerializer,RandomAccessFile}`、
+`std.io.{AutoCloseable,InputStream,OutputStream,Reader,Writer,ByteArrayInputStream,ByteArrayOutputStream,FileInputStream,FileOutputStream,FileReader,FileWriter,BufferedReader,BufferedWriter,PrintStream,StdoutStream,StderrStream,File,Path,Files,Stdio,Console,ObjectSerializer,RandomAccessFile,Resources}`、
 `std.json.{Json,JsonValue,JsonParser,ObjectJson}`、`std.log.Logger`、
 `std.net.{HttpClient,Socket,Uri}`、`std.regex.{Pattern,Matcher,Regex}`、
 `std.lang`（8 个包装类、`StringBuilder`、`System`、41 个标准异常/错误类）、
-`std.math.{Math,MathExt}`、`std.reflect.Annotations`、`std.text.Strings`、
+`std.math.{Math,MathExt}`、`std.reflect.{Annotations,Class,Method,Field}`、`std.test.Assert`、`std.text.Strings`、
 `std.time.{Clock,Time,Duration,Instant,LocalDate,LocalDateTime,DateTimeFormatter,ZoneId,ZonedDateTime}`、
-`std.util.{List,ArrayList,Map,HashMap,Set,HashSet,Objects,Optional,Arrays,ArrayUtil,Counter,IntList,Pair,StringList,Iterator,Iterable,Comparator,Queue,Deque,ArrayListIterator,HashSetIterator,ArrayIterator,Collections,LinkedList,ArrayDeque,LinkedHashMap,TreeMap,TreeSet}`；
+`std.util.{List,ArrayList,Map,HashMap,Set,HashSet,Objects,Optional,Arrays,ArrayUtil,Counter,IntList,Pair,StringList,Iterator,Iterable,Comparator,Queue,Deque,ArrayListIterator,HashSetIterator,ArrayIterator,Collections,LinkedList,ArrayDeque,LinkedHashMap,TreeMap,TreeSet,Stream,function.*}`；
 `String` 仍由 `Sema.builtinStringClass()` 内置。
 `stdlib/zlib.json` 是类库清单（名称、版本、最低 ZBC 版本、原生白名单与依赖），
-`z.compiler.ZbcDocMain` 可导出 `API.md`，`z.engine.ZTestMain` 运行 `stdlib/tests/*.z` 里的 `test*` 函数，
+`z.compiler.ZbcDocMain` 可导出 `API.md`，`z.engine.ZTestMain` 运行 `stdlib/tests/*.z` 里的 `test*` 函数（当前 45 个用例），
+`z.compiler.ZbcPackMain pack/unpack/inspect` 打成 `.zpak` 分发包，`z.compiler.ZbcRepo install/resolve` 管理本地版本仓库，
 Web 演示台通过 `/api/library` 与 `/api/library/load` 挂载白名单类库。
 示例见 `examples/zbc/build.sh`（调用 `stdlib/build.sh`），双模式与符号表测试见
 `z.test.StdlibFeatureTest`、`z.test.ZbcLibraryTest`、`z.test.StdlibLibraryTest`。
@@ -569,3 +570,18 @@ Web 演示台通过 `/api/library` 与 `/api/library/load` 挂载白名单类库
 | 随机访问文件 | `stdlib/std/io/RandomAccessFile.z` | 打开时按 fs-root 授权读取字节到内存缓冲，`seek/read/write` 按指针操作，`close` 回写；只读模式禁止写入 |
 | 时区与 HTTPS | `stdlib/std/time/{ZoneId,ZonedDateTime}.z`、`NetService` | 固定小时偏移时区与同一 instant 的时区换算；`HttpClient` 底层 `HttpURLConnection` 支持 HTTPS/TLS（需 `--net` 授权） |
 | 测试 | `ConcurrentAndExtrasTest`、`stdlib/tests/concurrent_extras.z` | 双模式逐行一致 |
+
+### 14I. 受限反射、资源加载与工程化契约（O 阶段，已实现）
+
+| 能力 | 实现落点 | 约定 |
+|---|---|---|
+| 受限反射元数据 | `NativeRegistry.reflect.classNames/methodNames/fieldNames`、`NativeRegistry.setReflectMetadata/mergeReflectMetadata`、`EngineKernel.installLocked`、`Vm.initReflection` | 仅暴露已加载源码类与 `.zbc` 类库的类名/方法名/字段名；源码解释器与字节码 VM 共享同一 `NativeRegistry`，`Vm` 使用 `mergeReflectMetadata` 补齐而非覆盖源码类元数据，`setReflectorIfAbsent` 不覆盖宿主已装配的反射回调 |
+| 受限反射调用 | `NativeRegistry.Reflector`、`reflect.newInstance/invoke/invokeStatic`、`Interpreter.newObject/callMethod/callStatic` | `Object[]` 实参经 `Values.unbox` 自动拆箱；只能分配/调用已加载 Z 类与 `ZObject`，禁止反射任意宿主 Java 类；短名按源码 import/包解析；`Object` 返回值按 Z 装箱规则参与赋值 |
+| 标准反射门面 | `stdlib/std/reflect/{Class,Method,Field}.z` | `Class.forName/getDeclaredMethods/getDeclaredFields/newInstance/invoke/invokeStatic`；找不到类抛 `std.lang.ClassNotFoundException` |
+| 资源加载 | `stdlib/std/io/Resources.z`、`NativeRegistry.io.*`、`FsService` | 只读查询/读取授权 `fs-root` 内资源（`find/exists/size/readText/readBytes`），路径禁止 `../` 穿越 |
+| 断言库 | `stdlib/std/test/Assert.z` | `assertTrue/assertFalse/assertEquals/assertNull/assertNotNull/assertThrows`，失败抛 `std.lang.AssertionError`，供 Z 源码级测试使用 |
+| 分发包 | `z.compiler.ZbcPackMain` | `pack <libDir> <out.zpak>` / `unpack <archive.zpak> <outDir>` / `inspect <archive.zpak>`；ZIP 内容包含 `.zbc` 与 `zlib.json`，解包校验 `..` 与绝对路径 |
+| 本地版本仓库 | `z.compiler.ZbcRepo` | `install <libDir> <repoDir>` 按 `<name>/<version>` 安装，`resolve <repoDir> <name> [versionPrefix]` 按 `zlib.json` 依赖做拓扑排序并检测循环依赖 |
+| 测试 | `ReflectionAndToolingTest`、`stdlib/tests/reflection_tools.z` | 覆盖源码类与库类反射、拆箱构造/调用、宿主类拒绝、资源根目录约束、`.zpak` 与仓库端到端往返 |
+
+**未实现边界**：动态代理、FFI（原生共享库直调）、运行期模块化热插拔与 Java 完整反射 API。

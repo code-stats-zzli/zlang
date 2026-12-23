@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -621,7 +622,7 @@ public final class NativeRegistry {
         if (!(raw instanceof ZArray)) return Collections.emptyList();
         ZArray arr = (ZArray) raw;
         List<Object> out = new ArrayList<>();
-        for (int i = 0; i < arr.length(); i++) out.add(arr.get(i));
+        for (int i = 0; i < arr.length(); i++) out.add(Values.unbox(arr.get(i)));
         return out;
     }
 
@@ -941,7 +942,26 @@ public final class NativeRegistry {
                 : Collections.unmodifiableMap(memberNames);
     }
 
+    /**
+     * 合并反射元数据：调用方已注入的条目优先保留，新条目补齐其在册信息。
+     * 用于共享同一 NativeRegistry 的源码解释器与字节码 VM 协同暴露完整类清单。
+     */
+    public void mergeReflectMetadata(Map<String, List<String>> methods,
+                                     Map<String, List<String>> memberNames) {
+        Map<String, List<String>> mergedMethods = new LinkedHashMap<>(typeMethods);
+        if (methods != null) mergedMethods.putAll(methods);
+        Map<String, List<String>> mergedMembers = new LinkedHashMap<>(typeMemberNames);
+        if (memberNames != null) mergedMembers.putAll(memberNames);
+        this.typeMethods = Collections.unmodifiableMap(mergedMethods);
+        this.typeMemberNames = Collections.unmodifiableMap(mergedMembers);
+    }
+
     public void setReflector(Reflector reflector) { this.reflector = reflector; }
+
+    /** 仅在当前未装配反射回调时补默认实现，避免覆盖宿主已注入的源码反射通道。 */
+    public void setReflectorIfAbsent(Reflector reflector) {
+        if (this.reflector == null) this.reflector = reflector;
+    }
 
     /** 从源码 AST 与无源码类库签名汇总实例字段声明（static 字段不参与对象序列化）。 */
     public static Map<String, Map<String, ZType>> typeFieldsOf(List<z.lang.ast.Ast.ClassDecl> classes) {
