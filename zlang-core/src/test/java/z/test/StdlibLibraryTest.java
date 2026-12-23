@@ -117,7 +117,7 @@ class StdlibLibraryTest {
     @Test
     void stdlibContainsAllClassesWithSignatures() throws IOException {
         ZbcLibrary library = buildStdlib();
-        assertEquals(165, library.size());
+        assertEquals(212, library.size());
         List<String> expected = Arrays.asList(
                 "std.codec.Base64", "std.codec.Charsets", "std.codec.Hex", "std.codec.UrlCodec", "std.codec.Zip",
                 "std.concurrent.AtomicInt", "std.concurrent.AtomicLong", "std.concurrent.Callable",
@@ -157,9 +157,12 @@ class StdlibLibraryTest {
                 "std.math.Math", "std.math.MathExt", "std.net.HttpClient", "std.net.Socket", "std.net.Uri",
                 "std.reflect.Annotations", "std.reflect.Class",
                 "std.reflect.Field", "std.reflect.Method", "std.regex.Matcher", "std.regex.Pattern", "std.regex.Regex",
-                "std.test.Assert", "std.text.Strings", "std.time.Clock", "std.time.DateTimeFormatter", "std.time.Duration",
-                "std.time.Instant", "std.time.LocalDate", "std.time.LocalDateTime", "std.time.Time",
-                "std.time.ZoneId", "std.time.ZonedDateTime",
+                "std.test.Assert", "std.text.Strings", "std.time.Clock", "std.time.ChronoUnit",
+                "std.time.DateTimeException", "std.time.DateTimeFormatter", "std.time.DayOfWeek", "std.time.Duration",
+                "std.time.Instant", "std.time.LocalDate", "std.time.LocalDateTime", "std.time.LocalTime",
+                "std.time.Month", "std.time.MonthDay", "std.time.OffsetDateTime", "std.time.OffsetTime",
+                "std.time.Period", "std.time.Time", "std.time.Year", "std.time.YearMonth",
+                "std.time.ZoneId", "std.time.ZoneOffset", "std.time.ZonedDateTime",
                 "std.util.ArrayDeque", "std.util.ArrayIterator", "std.util.ArrayList",
                 "std.util.ArrayListIterator", "std.util.Arrays", "std.util.ArrayUtil", "std.util.Collections",
                 "std.util.Comparator", "std.util.Counter", "std.util.Deque", "std.util.HashMap",
@@ -167,9 +170,25 @@ class StdlibLibraryTest {
                 "std.util.Iterator", "std.util.LinkedHashMap", "std.util.LinkedList", "std.util.List",
                 "std.util.Map", "std.util.Objects", "std.util.Optional", "std.util.Pair", "std.util.Queue",
                 "std.util.Set", "std.util.Stream", "std.util.StringList", "std.util.TreeMap", "std.util.TreeSet",
-                "std.util.function.BiFunction", "std.util.function.Consumer", "std.util.function.Function",
-                "std.util.function.IntFunction", "std.util.function.IntPredicate", "std.util.function.IntUnaryOperator",
-                "std.util.function.Predicate", "std.util.function.Supplier");
+                "std.util.function.BiConsumer", "std.util.function.BiFunction", "std.util.function.BiPredicate",
+                "std.util.function.BinaryOperator", "std.util.function.BooleanSupplier", "std.util.function.Consumer",
+                "std.util.function.DoubleBinaryOperator", "std.util.function.DoubleConsumer",
+                "std.util.function.DoubleFunction", "std.util.function.DoublePredicate", "std.util.function.DoubleSupplier",
+                "std.util.function.DoubleToIntFunction", "std.util.function.DoubleToLongFunction",
+                "std.util.function.DoubleUnaryOperator", "std.util.function.Function",
+                "std.util.function.IntBinaryOperator", "std.util.function.IntConsumer", "std.util.function.IntFunction",
+                "std.util.function.IntPredicate", "std.util.function.IntSupplier",
+                "std.util.function.IntToDoubleFunction", "std.util.function.IntToLongFunction",
+                "std.util.function.IntUnaryOperator", "std.util.function.LongBinaryOperator",
+                "std.util.function.LongConsumer", "std.util.function.LongFunction", "std.util.function.LongPredicate",
+                "std.util.function.LongSupplier", "std.util.function.LongToDoubleFunction",
+                "std.util.function.LongToIntFunction", "std.util.function.LongUnaryOperator",
+                "std.util.function.ObjDoubleConsumer", "std.util.function.ObjIntConsumer",
+                "std.util.function.ObjLongConsumer", "std.util.function.Predicate", "std.util.function.Supplier",
+                "std.util.function.ToDoubleBiFunction", "std.util.function.ToDoubleFunction",
+                "std.util.function.ToIntBiFunction", "std.util.function.ToIntFunction",
+                "std.util.function.ToLongBiFunction", "std.util.function.ToLongFunction",
+                "std.util.function.UnaryOperator");
         assertEquals(library.size(), expected.size(), "期望清单与实际标准类数量不一致");
         for (String name : expected) {
             assertTrue(library.contains(name), "缺少标准类: " + name);
