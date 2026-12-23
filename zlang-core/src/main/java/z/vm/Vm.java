@@ -38,6 +38,11 @@ public final class Vm {
     private final Map<String, Bytecode.ClassCode> library;
     /** 类静态字段存储；与解释器共享同一实例。 */
     private final StaticStore staticStore;
+    /** 类库回调源码对象方法时的回派钩子（源码直跑模式由引擎注入）。 */
+    public interface MethodCallback {
+        Object call(ZObject object, String name, List<Object> args);
+    }
+    private final MethodCallback callback;
 
     public Vm(Bytecode.ProgramCode program, Consumer<String> out) {
         this(program, out, null, null, NativeRegistry.standard(), Collections.emptyMap());
@@ -69,6 +74,13 @@ public final class Vm {
               ToIntFunction<String> instanceCount, Supplier<ObjectTable> storeSupplier,
               NativeRegistry natives, Map<String, Bytecode.ClassCode> library,
               StaticStore staticStore) {
+        this(program, out, instanceCount, storeSupplier, natives, library, staticStore, null);
+    }
+
+    public Vm(Bytecode.ProgramCode program, Consumer<String> out,
+              ToIntFunction<String> instanceCount, Supplier<ObjectTable> storeSupplier,
+              NativeRegistry natives, Map<String, Bytecode.ClassCode> library,
+              StaticStore staticStore, MethodCallback callback) {
         this.program = program;
         this.out = out;
         this.instanceCount = instanceCount;
@@ -76,6 +88,7 @@ public final class Vm {
         this.natives = natives;
         this.library = library == null ? Collections.emptyMap() : library;
         this.staticStore = staticStore == null ? new StaticStore() : staticStore;
+        this.callback = callback;
     }
 
     public StaticStore staticStore() { return staticStore; }
@@ -161,7 +174,10 @@ public final class Vm {
     public Object callMethod(ZObject object, String name, List<Object> args) {
         if (object instanceof ZString) return StringMethods.invoke(table(), (ZString) object, name, args);
         Bytecode.ClassCode cls = classCode(object.className);
-        if (cls == null) throw new IllegalStateException("未定义类: " + object.className);
+        if (cls == null) {
+            if (callback != null) return callback.call(object, name, args);
+            throw new IllegalStateException("未定义类: " + object.className);
+        }
         ensureInitialized(cls.name);
         Bytecode.MethodCode method = findMethod(cls, name, args, false);
         if (method == null) throw new IllegalStateException(object.className + " 没有匹配的方法 " + name);
@@ -399,7 +415,13 @@ public final class Vm {
                         break;
                     }
                     Bytecode.ClassCode cls = classCode(object.className);
-                    if (cls == null) throw new IllegalStateException("未定义类: " + object.className);
+                    if (cls == null) {
+                        if (callback != null) {
+                            frame.stack.add(callback.call(object, (String) ins.a, args));
+                            break;
+                        }
+                        throw new IllegalStateException("未定义类: " + object.className);
+                    }
                     Bytecode.MethodCode m = findMethod(cls, (String) ins.a, args, false);
                     if (m == null) throw new IllegalStateException(object.className + " 没有匹配的方法 " + ins.a);
                     frame.stack.add(invoke(m, args, object));

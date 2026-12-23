@@ -239,12 +239,22 @@ public final class Values {
      * 与 convert 的区别：convert 用于赋值/传参等需要溢出检查的场景。
      */
     public static Object cast(Object value, ZType target, ObjectTable table) {
+        if (target.kind == ZType.Kind.REF) {
+            if (primitiveOfWrapper(target.className) != null) {
+                return boxInto(unbox(value), target.className, table);
+            }
+            // 向 Object / 未绑定泛型引用转型时保留装箱对象，避免拆箱后无法赋给引用类型
+            if (value instanceof ZObject) return convert(value, target);
+            String wrapper = wrapperClassName(value);
+            if (wrapper != null && (target.className == null
+                    || "Object".equals(target.className)
+                    || "java.lang.Object".equals(target.className))) {
+                return boxInto(value, wrapper, table);
+            }
+            return convert(value, target);
+        }
         Object unwrapped = unbox(value);
         if (unwrapped != value) value = unwrapped;
-        if (target.kind == ZType.Kind.REF && primitiveOfWrapper(target.className) != null) {
-            return boxInto(value, target.className, table);
-        }
-        if (target.kind == ZType.Kind.REF) return convert(value, target);
         if (target.kind == ZType.Kind.BYTE) return (byte) toInt(value);
         if (target.kind == ZType.Kind.SHORT) return (short) toInt(value);
         if (target.kind == ZType.Kind.CHAR) return (char) toInt(value);

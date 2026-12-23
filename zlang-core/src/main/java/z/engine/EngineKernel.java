@@ -149,8 +149,15 @@ final class EngineKernel {
                 storeSupplier, bridgeRef::get, staticStore, gate, base);
         NativeRegistry threadAware = threads.natives();
         threadAware.setAnnotations(buildAnnotations(merged, libs));
+        java.util.concurrent.atomic.AtomicReference<Interpreter> interpRef =
+                new java.util.concurrent.atomic.AtomicReference<>();
         Vm libraryVm = new Vm(new Bytecode.ProgramCode(), output, effectiveCount,
-                nextHeap::table, threadAware, libs.classes(), staticStore);
+                nextHeap::table, threadAware, libs.classes(), staticStore,
+                (object, name, args) -> {
+                    Interpreter interp = interpRef.get();
+                    if (interp == null) throw new IllegalStateException("未定义类: " + object.className);
+                    return interp.callMethod(object, name, args);
+                });
         LibraryBridge bridge = new LibraryBridge() {
             @Override public boolean hasClass(String fullName) {
                 return libs.resolve(fullName, loaded.packageName, loaded.imports) != null;
@@ -180,6 +187,7 @@ final class EngineKernel {
         bridgeRef.set(bridge);
         Interpreter next = new Interpreter(merged, output, nextHeap, effectiveCount,
                 storeSupplier, threadAware, bridge, staticStore);
+        interpRef.set(next);
         // 全部成功后才原子替换
         program = merged;
         heap = nextHeap;
