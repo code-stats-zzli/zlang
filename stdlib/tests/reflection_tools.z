@@ -18,7 +18,7 @@ public class Reflected {
     public static String label() { return "reflected"; }
 }
 
-public static void testReflectionAndAssert() {
+public static void testReflectionAndAssert() throws ClassNotFoundException {
     Class type = Class.forName("Reflected");
     Assert.assertEquals("Reflected", type.getName());
     Method[] methods = type.getDeclaredMethods();

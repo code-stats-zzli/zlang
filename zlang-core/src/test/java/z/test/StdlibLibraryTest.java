@@ -117,7 +117,7 @@ class StdlibLibraryTest {
     @Test
     void stdlibContainsAllClassesWithSignatures() throws IOException {
         ZbcLibrary library = buildStdlib();
-        assertEquals(164, library.size());
+        assertEquals(165, library.size());
         List<String> expected = Arrays.asList(
                 "std.codec.Base64", "std.codec.Charsets", "std.codec.Hex", "std.codec.UrlCodec", "std.codec.Zip",
                 "std.concurrent.AtomicInt", "std.concurrent.AtomicLong", "std.concurrent.Callable",
@@ -153,7 +153,7 @@ class StdlibLibraryTest {
                 "std.lang.annotation.Documented", "std.lang.annotation.ElementType",
                 "std.lang.annotation.Inherited", "std.lang.annotation.Repeatable",
                 "std.lang.annotation.Retention", "std.lang.annotation.RetentionPolicy",
-                "std.lang.annotation.Target", "std.log.Logger",
+                "std.lang.annotation.Target", "std.lang.Runnable", "std.log.Logger",
                 "std.math.Math", "std.math.MathExt", "std.net.HttpClient", "std.net.Socket", "std.net.Uri",
                 "std.reflect.Annotations", "std.reflect.Class",
                 "std.reflect.Field", "std.reflect.Method", "std.regex.Matcher", "std.regex.Pattern", "std.regex.Regex",

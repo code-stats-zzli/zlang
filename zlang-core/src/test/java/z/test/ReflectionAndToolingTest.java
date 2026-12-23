@@ -29,13 +29,14 @@ class ReflectionAndToolingTest {
             + "import std.reflect.Method;\n"
             + "import std.reflect.Field;\n"
             + "import std.test.Assert;\n"
+            + "import std.lang.ClassNotFoundException;\n"
             + "public class Reflected {\n"
             + "    public int value;\n"
             + "    public Reflected(int v) { this.value = v; }\n"
             + "    public int twice() { return this.value * 2; }\n"
             + "    public static String label() { return \"reflected\"; }\n"
             + "}\n"
-            + "public static void main() {\n"
+            + "public static void main() throws ClassNotFoundException {\n"
             + "    Class type = Class.forName(\"Reflected\");\n"
             + "    Method[] methods = type.getDeclaredMethods();\n"
             + "    boolean found = false;\n"
@@ -83,7 +84,7 @@ class ReflectionAndToolingTest {
     void reflectionIsRestrictedToLoadedZClasses(@TempDir Path temp) throws IOException {
         Path libDir = writeLibrary(StdlibLibraryTest.buildStdlib(), temp.resolve("lib"));
         String source = "import std.reflect.Class;\n"
-                + "public static void main() { Class.forName(\"java.lang.Runtime\"); }\n";
+                + "public static void main() throws ClassNotFoundException { Class.forName(\"java.lang.Runtime\"); }\n";
         ZEngine engine = ZEngine.withOutput(new ArrayList<>()::add);
         engine.loadLibrary(libDir);
         engine.loadSource(source);
@@ -95,8 +96,9 @@ class ReflectionAndToolingTest {
         Path libDir = writeLibrary(StdlibLibraryTest.buildStdlib(), temp.resolve("lib"));
         String source = "import std.io.Resources;\n"
                 + "import std.io.BufferedWriter;\n"
+                + "import std.io.FileNotFoundException;\n"
                 + "import std.test.Assert;\n"
-                + "public static void main() {\n"
+                + "public static void main() throws FileNotFoundException {\n"
                 + "    try (BufferedWriter w = BufferedWriter.of(\"zlang-junit-resource.txt\")) {\n"
                 + "        w.writeLine(\"payload\");\n"
                 + "    }\n"
@@ -119,7 +121,7 @@ class ReflectionAndToolingTest {
         ZbcManifest manifest = ZbcManifest.load(libDir.resolve(ZbcManifest.FILE_NAME));
         assertEquals("z.stdlib", manifest.name);
         assertEquals("3.5.0", manifest.version);
-        assertEquals(8, manifest.minZbcVersion);
+        assertEquals(9, manifest.minZbcVersion);
 
         Path archive = temp.resolve("stdlib.zpak");
         assertEquals(library.size(), ZbcPackMain.pack(libDir, archive));

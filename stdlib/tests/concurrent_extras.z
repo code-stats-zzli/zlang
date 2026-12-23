@@ -61,7 +61,7 @@ public static void testConcurrentExtras() {
     if (!pool.isShutdown()) throw new AssertionError("ExecutorService.shutdown");
 }
 
-public static void testZipAndRandomAccess() {
+public static void testZipAndRandomAccess() throws IOException {
     byte[] raw = new byte[3];
     raw[0] = 65; raw[1] = 66; raw[2] = 67;
     byte[] packed = Zip.compress(raw);
