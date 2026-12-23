@@ -39,6 +39,16 @@ public class Double {
         return str.parseDouble(text);
     }
 
+    public static double parseDouble(String text) {
+        return parse(text);
+    }
+
+    public static int compare(double a, double b) {
+        if (a < b) return -1;
+        if (a > b) return 1;
+        return 0;
+    }
+
     public boolean equals(double other) {
         return this.value == other;
     }

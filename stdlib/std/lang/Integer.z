@@ -38,6 +38,19 @@ public class Integer {
         return text.parseInt();
     }
 
+    public static int parseInt(String text) {
+        return parse(text);
+    }
+
+    public static int compare(int a, int b) {
+        if (a == b) return 0;
+        return a > b ? 1 : -1;
+    }
+
+    public int hashCode() {
+        return this.value;
+    }
+
     public boolean equals(int other) {
         return this.value == other;
     }
