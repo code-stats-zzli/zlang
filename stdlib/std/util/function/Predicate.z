@@ -1,6 +1,6 @@
 package std.util.function;
 
 /** 断言：接收一个值并返回 boolean。 */
-public interface Predicate {
-    boolean test(Object value);
+public interface Predicate<T> {
+    boolean test(T value);
 }

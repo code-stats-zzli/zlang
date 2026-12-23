@@ -1,6 +1,6 @@
 package std.util.function;
 
 /** 一元函数：接收一个值并返回一个结果。 */
-public interface Function {
-    Object apply(Object value);
+public interface Function<T, R> {
+    R apply(T value);
 }

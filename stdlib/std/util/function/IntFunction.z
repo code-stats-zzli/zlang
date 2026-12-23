@@ -1,6 +1,6 @@
 package std.util.function;
 
 /** int 一元函数。 */
-public interface IntFunction {
-    Object apply(int value);
+public interface IntFunction<R> {
+    R apply(int value);
 }
