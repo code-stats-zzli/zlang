@@ -36,9 +36,7 @@ public class OffsetDateTime {
 
     public LocalDateTime toLocalDateTime() { return this.dateTime; }
     public LocalDate toLocalDate() { return this.dateTime.toLocalDate(); }
-    public LocalTime toLocalTime() { return LocalDateTime.of(this.dateTime.toLocalDate(),
-            LocalTime.of(this.dateTime.getHour(), this.dateTime.getMinute(), this.dateTime.getSecond(),
-                    this.dateTime.getMilli() * 1000000)).toLocalDate() == null ? null : this.dateTime.toLocalTime(); }
+    public LocalTime toLocalTime() { return this.dateTime.toLocalTime(); }
     public ZoneOffset getOffset() { return this.offset; }
     public int getYear() { return this.dateTime.getYear(); }
     public int getMonth() { return this.dateTime.getMonth(); }

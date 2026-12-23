@@ -1,0 +1,42 @@
+package std.time;
+
+/** 一年中的月份（Java 8 Month）。 */
+public enum Month {
+    JANUARY, FEBRUARY, MARCH, APRIL, MAY, JUNE,
+    JULY, AUGUST, SEPTEMBER, OCTOBER, NOVEMBER, DECEMBER;
+
+    public int getValue() {
+        return this.ordinal() + 1;
+    }
+
+    public int length(boolean leapYear) {
+        int m = getValue();
+        if (m == 2) return leapYear ? 29 : 28;
+        if (m == 4 || m == 6 || m == 9 || m == 11) return 30;
+        return 31;
+    }
+
+    public int minLength() {
+        return length(false);
+    }
+
+    public int maxLength() {
+        return length(true);
+    }
+
+    public static Month of(int month) {
+        Month[] all = values();
+        if (month < 1 || month > all.length) throw new DateTimeException("非法月份序号: " + month);
+        return all[month - 1];
+    }
+
+    public Month plus(long months) {
+        int idx = (int) (((long) this.ordinal() + months) % 12L);
+        if (idx < 0) idx = idx + 12;
+        return values()[idx];
+    }
+
+    public Month minus(long months) {
+        return plus(-months);
+    }
+}

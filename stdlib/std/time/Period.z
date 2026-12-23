@@ -63,11 +63,11 @@ public class Period {
     public Period negated() { return multipliedBy(-1); }
 
     public LocalDate addTo(LocalDate date) {
-        return date.plusDays(toTotalMonths()).plusDays(this.days);
+        return date.plusMonths(toTotalMonths()).plusDays(this.days);
     }
 
     public LocalDate subtractFrom(LocalDate date) {
-        return date.plusDays(-toTotalMonths()).plusDays(-this.days);
+        return date.plusMonths(-toTotalMonths()).plusDays(-this.days);
     }
 
     public String toString() {

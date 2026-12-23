@@ -52,6 +52,15 @@ public class LocalDateTime {
         return this.date;
     }
 
+    public LocalTime toLocalTime() {
+        return LocalTime.of(this.hour, this.minute, this.second, this.milli * 1000000);
+    }
+
+    public static LocalDateTime of(LocalDate date, LocalTime time) {
+        return new LocalDateTime(date, time.getHour(), time.getMinute(), time.getSecond(),
+                time.getNano() / 1000000);
+    }
+
     public int getYear() {
         return this.date.getYear();
     }

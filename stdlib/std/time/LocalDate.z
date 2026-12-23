@@ -1,5 +1,7 @@
 package std.time;
 
+import std.math.Math;
+
 extern String str.valueOf(int v);
 
 /** 不含时区的公历日期，支持与 epoch day 的双向换算。 */
@@ -60,6 +62,58 @@ public class LocalDate {
 
     public LocalDate minusDays(long days) {
         return ofEpochDay(toEpochDay() - days);
+    }
+
+    public LocalDate plusWeeks(long weeks) {
+        return plusDays(weeks * 7L);
+    }
+
+    public LocalDate minusWeeks(long weeks) {
+        return plusWeeks(-weeks);
+    }
+
+    public LocalDate plusMonths(long months) {
+        long total = (long) this.year * 12L + (long) (this.month - 1) + months;
+        int y = total >= 0L ? (int) (total / 12L) : (int) ((total - 11L) / 12L);
+        int m = (int) (total - (long) y * 12L) + 1;
+        int day = Math.min(this.day, lengthOfMonth(y, m));
+        return LocalDate.of(y, m, day);
+    }
+
+    public LocalDate minusMonths(long months) {
+        return plusMonths(-months);
+    }
+
+    public LocalDate plusYears(long years) {
+        return plusMonths(years * 12L);
+    }
+
+    public LocalDate minusYears(long years) {
+        return plusYears(-years);
+    }
+
+    public int lengthOfMonth() {
+        return lengthOfMonth(this.year, this.month);
+    }
+
+    public static int lengthOfMonth(int year, int month) {
+        if (month == 2) return Year.isLeap(year) ? 29 : 28;
+        if (month == 4 || month == 6 || month == 9 || month == 11) return 30;
+        return 31;
+    }
+
+    public boolean isLeapYear() {
+        return Year.isLeap(this.year);
+    }
+
+    public DayOfWeek getDayOfWeek() {
+        long dow = (toEpochDay() + 3L) % 7L;
+        if (dow < 0L) dow = dow + 7L;
+        return DayOfWeek.values()[(int) dow];
+    }
+
+    public LocalDateTime atStartOfDay() {
+        return LocalDateTime.of(this, LocalTime.MIDNIGHT);
     }
 
     public boolean isAfter(LocalDate other) {

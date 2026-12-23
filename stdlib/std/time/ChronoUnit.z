@@ -1,0 +1,61 @@
+package std.time;
+
+/** 标准时间单位及其近似时长（Java 8 ChronoUnit）。 */
+public enum ChronoUnit {
+    NANOS,
+    MICROS,
+    MILLIS,
+    SECONDS,
+    MINUTES,
+    HOURS,
+    HALF_DAYS,
+    DAYS,
+    WEEKS,
+    MONTHS,
+    YEARS,
+    DECADES,
+    CENTURIES;
+
+    public long getDurationNanos() {
+        int o = this.ordinal();
+        if (o == 0) return 1L;
+        if (o == 1) return 1000L;
+        if (o == 2) return 1000000L;
+        if (o == 3) return 1000000000L;
+        if (o == 4) return 60000000000L;
+        if (o == 5) return 3600000000000L;
+        if (o == 6) return 43200000000000L;
+        if (o == 7) return 86400000000000L;
+        if (o == 8) return 604800000000000L;
+        if (o == 9) return 2629746000000000L;
+        if (o == 10) return 31556952000000000L;
+        if (o == 11) return 315569520000000000L;
+        return 3155695200000000000L;
+    }
+
+    public long getDurationMillis() {
+        long nanos = getDurationNanos();
+        return nanos < 1000000L ? 0L : nanos / 1000000L;
+    }
+
+    public boolean isDateBased() {
+        return this.ordinal() >= 7;
+    }
+
+    public boolean isTimeBased() {
+        return this.ordinal() <= 7;
+    }
+
+    /** 按单位对两个时间点做近似取整差值。 */
+    public long between(long startMillis, long endMillis) {
+        long diff = endMillis - startMillis;
+        if (this.ordinal() >= 9) {
+            long days = diff / 86400000L;
+            if (this == MONTHS) return days / 30L;
+            if (this == YEARS) return days / 365L;
+            if (this == DECADES) return days / 3650L;
+            return days / 36500L;
+        }
+        return diff / getDurationMillis();
+    }
+}

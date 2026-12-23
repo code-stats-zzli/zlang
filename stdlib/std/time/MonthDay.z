@@ -1,0 +1,43 @@
+package std.time;
+
+extern String str.valueOf(int v);
+
+/** 月日值对象（Java 8 MonthDay）。 */
+public class MonthDay {
+    private final int month;
+    private final int day;
+
+    public MonthDay(int month, int day) {
+        if (month < 1 || month > 12 || day < 1 || day > 31) {
+            throw new DateTimeException("非法 MonthDay: " + str.valueOf(month) + "-" + str.valueOf(day));
+        }
+        this.month = month;
+        this.day = day;
+    }
+
+    public static MonthDay of(int month, int day) { return new MonthDay(month, day); }
+
+    public static MonthDay of(Month month, int day) {
+        return new MonthDay(month.getValue(), day);
+    }
+
+    public int getMonthValue() { return this.month; }
+    public int getDayOfMonth() { return this.day; }
+    public Month getMonth() { return Month.of(this.month); }
+
+    public LocalDate atYear(int year) {
+        int max = LocalDate.lengthOfMonth(year, this.month);
+        if (this.day > max) throw new DateTimeException("非法日期: " + str.valueOf(year) + "-" + str.valueOf(this.month) + "-" + str.valueOf(this.day));
+        return LocalDate.of(year, this.month, this.day);
+    }
+
+    public boolean isValidYear(int year) {
+        return this.day <= LocalDate.lengthOfMonth(year, this.month);
+    }
+
+    public String toString() {
+        String m = this.month < 10 ? "0" + str.valueOf(this.month) : str.valueOf(this.month);
+        String d = this.day < 10 ? "0" + str.valueOf(this.day) : str.valueOf(this.day);
+        return "--" + m + "-" + d;
+    }
+}

@@ -1,0 +1,62 @@
+package std.time;
+
+extern String str.valueOf(int v);
+extern long time.now();
+
+/** 年月值对象（Java 8 YearMonth）。 */
+public class YearMonth {
+    private final int year;
+    private final int month;
+
+    public YearMonth(int year, int month) {
+        if (month < 1 || month > 12) throw new DateTimeException("非法月份: " + str.valueOf(month));
+        this.year = year;
+        this.month = month;
+    }
+
+    public static YearMonth of(int year, int month) { return new YearMonth(year, month); }
+
+    public static YearMonth now() {
+        LocalDate d = LocalDate.ofEpochDay(time.now() / 86400000L);
+        return of(d.getYear(), d.getMonth());
+    }
+
+    public int getYear() { return this.year; }
+    public int getMonth() { return this.month; }
+    public int getMonthValue() { return this.month; }
+
+    public boolean isLeapYear() { return Year.isLeap(this.year); }
+
+    public int lengthOfMonth() {
+        return LocalDate.lengthOfMonth(this.year, this.month);
+    }
+
+    public int lengthOfYear() { return isLeapYear() ? 366 : 365; }
+
+    public YearMonth plusMonths(long months) {
+        long total = (long) this.year * 12L + (long) (this.month - 1) + months;
+        int y = total >= 0L ? (int) (total / 12L) : (int) ((total - 11L) / 12L);
+        int m = (int) (total - (long) y * 12L) + 1;
+        return of(y, m);
+    }
+
+    public YearMonth minusMonths(long months) { return plusMonths(-months); }
+    public YearMonth plusYears(long years) { return of(this.year + (int) years, this.month); }
+    public YearMonth minusYears(long years) { return plusYears(-years); }
+
+    public LocalDate atDay(int dayOfMonth) { return LocalDate.of(this.year, this.month, dayOfMonth); }
+    public LocalDate atEndOfMonth() { return LocalDate.of(this.year, this.month, lengthOfMonth()); }
+
+    public boolean isAfter(YearMonth other) {
+        return (long) this.year * 12L + this.month > (long) other.year * 12L + other.month;
+    }
+
+    public boolean isBefore(YearMonth other) {
+        return (long) this.year * 12L + this.month < (long) other.year * 12L + other.month;
+    }
+
+    public String toString() {
+        String m = this.month < 10 ? "0" + str.valueOf(this.month) : str.valueOf(this.month);
+        return str.valueOf(this.year) + "-" + m;
+    }
+}

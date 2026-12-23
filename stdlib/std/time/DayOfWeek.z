@@ -1,0 +1,26 @@
+package std.time;
+
+/** 星期几（Java 8 DayOfWeek，周一为 1，周日为 7）。 */
+public enum DayOfWeek {
+    MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY;
+
+    public int getValue() {
+        return this.ordinal() + 1;
+    }
+
+    public static DayOfWeek of(int dayOfWeek) {
+        DayOfWeek[] all = values();
+        if (dayOfWeek < 1 || dayOfWeek > all.length) throw new DateTimeException("非法星期序号: " + dayOfWeek);
+        return all[dayOfWeek - 1];
+    }
+
+    public DayOfWeek plus(long days) {
+        int idx = (int) (((long) this.ordinal() + days) % 7L);
+        if (idx < 0) idx = idx + 7;
+        return values()[idx];
+    }
+
+    public DayOfWeek minus(long days) {
+        return plus(-days);
+    }
+}
