@@ -1,0 +1,35 @@
+package std.io;
+
+import std.lang.StringBuilder;
+
+extern void io.err(String text);
+
+/** 行缓冲的标准错误流：写完换行或 flush 时经宿主白名单输出一行。 */
+public class StderrStream extends OutputStream {
+    private StringBuilder buffer;
+
+    public StderrStream() {
+        this.buffer = new StringBuilder();
+    }
+
+    public void write(int b) {
+        if (b == 10) {
+            flush();
+            return;
+        }
+        if (b >= 0 && b <= 65535) this.buffer.appendChar((char) b);
+    }
+
+    public void write(byte[] data) {
+        for (int i = 0; i < data.length; i++) write(data[i]);
+    }
+
+    public void flush() {
+        io.err(this.buffer.toString());
+        this.buffer.clear();
+    }
+
+    public void close() {
+        flush();
+    }
+}

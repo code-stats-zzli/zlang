@@ -1,0 +1,8 @@
+package std.lang;
+
+/** 运行期找不到已编译类定义。 */
+public class NoClassDefFoundError extends LinkageError {
+    public NoClassDefFoundError(String message) {
+        super(message);
+    }
+}

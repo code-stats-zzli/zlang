@@ -790,7 +790,7 @@ public final class Interpreter {
                 args.add(value);
             }
             return entry.fn.invoke(args,
-                    new NativeRegistry.Context(out, table(), natives.annotations()));
+                    new NativeRegistry.Context(out, table(), natives.annotations(), natives));
         }
         List<Object> args = new ArrayList<>();
         for (Ast.Expr a : call.args) args.add(eval(a, env));

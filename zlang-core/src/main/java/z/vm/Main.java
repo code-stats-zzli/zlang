@@ -51,6 +51,11 @@ public final class Main {
             if (cc.isAnnotation) annotations.registerDefaults(cc.name, cc.annotationDefaults);
         }
         natives.setAnnotations(annotations);
+        List<z.lang.ast.Ast.ClassDecl> sigs = new ArrayList<>();
+        for (Bytecode.ClassCode cc : library.classes().values()) {
+            sigs.add(z.compiler.Zbc3.signature(cc));
+        }
+        natives.setTypeFields(NativeRegistry.typeFieldsOf(sigs));
         Vm vm = new Vm(code, System.out::println, null, () -> store,
                 natives, library.classes());
         vm.runMain(Collections.emptyList());

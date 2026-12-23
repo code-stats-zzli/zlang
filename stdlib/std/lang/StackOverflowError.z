@@ -1,0 +1,8 @@
+package std.lang;
+
+/** 调用栈深度超过上限。 */
+public class StackOverflowError extends VirtualMachineError {
+    public StackOverflowError(String message) {
+        super(message);
+    }
+}

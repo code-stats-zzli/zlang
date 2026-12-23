@@ -1,0 +1,8 @@
+package std.lang;
+
+/** 找不到匹配的方法签名。 */
+public class NoSuchMethodException extends ReflectiveOperationException {
+    public NoSuchMethodException(String message) {
+        super(message);
+    }
+}

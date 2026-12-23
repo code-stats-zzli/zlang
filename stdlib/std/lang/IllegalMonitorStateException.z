@@ -1,0 +1,8 @@
+package std.lang;
+
+/** 未持有对象监视器却执行 wait/notify 或释放锁。 */
+public class IllegalMonitorStateException extends RuntimeException {
+    public IllegalMonitorStateException(String message) {
+        super(message);
+    }
+}

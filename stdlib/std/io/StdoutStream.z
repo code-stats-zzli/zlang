@@ -1,0 +1,36 @@
+package std.io;
+
+import std.lang.StringBuilder;
+
+extern void io.print(String text);
+extern String str.valueOf(int v);
+
+/** 行缓冲的标准输出流：写完换行或 flush 时经宿主白名单输出一行。 */
+public class StdoutStream extends OutputStream {
+    private StringBuilder buffer;
+
+    public StdoutStream() {
+        this.buffer = new StringBuilder();
+    }
+
+    public void write(int b) {
+        if (b == 10) {
+            flush();
+            return;
+        }
+        if (b >= 0 && b <= 65535) this.buffer.appendChar((char) b);
+    }
+
+    public void write(byte[] data) {
+        for (int i = 0; i < data.length; i++) write(data[i]);
+    }
+
+    public void flush() {
+        io.print(this.buffer.toString());
+        this.buffer.clear();
+    }
+
+    public void close() {
+        flush();
+    }
+}

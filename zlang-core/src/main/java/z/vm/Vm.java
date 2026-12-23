@@ -548,7 +548,7 @@ public final class Vm {
                         args.set(i, coerce(args.get(i), entry.paramTypes.get(i)));
                     }
                     frame.stack.add(entry.fn.invoke(args,
-                            new NativeRegistry.Context(out, table(), natives.annotations())));
+                            new NativeRegistry.Context(out, table(), natives.annotations(), natives)));
                     break;
                 }
                 case PRINT:

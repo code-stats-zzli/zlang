@@ -1,0 +1,8 @@
+package std.lang;
+
+/** 遍历期间集合被并发修改。 */
+public class ConcurrentModificationException extends RuntimeException {
+    public ConcurrentModificationException(String message) {
+        super(message);
+    }
+}

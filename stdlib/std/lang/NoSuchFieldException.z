@@ -1,0 +1,8 @@
+package std.lang;
+
+/** 找不到指定名称的字段。 */
+public class NoSuchFieldException extends ReflectiveOperationException {
+    public NoSuchFieldException(String message) {
+        super(message);
+    }
+}

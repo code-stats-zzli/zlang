@@ -1,0 +1,8 @@
+package std.lang;
+
+/** 类链接失败。 */
+public class LinkageError extends Error {
+    public LinkageError(String message) {
+        super(message);
+    }
+}

@@ -1,0 +1,96 @@
+package std.lang;
+
+import std.io.PrintStream;
+import std.io.StdoutStream;
+import std.io.StderrStream;
+import std.io.Stdio;
+import std.util.HashMap;
+
+extern long time.millis();
+extern long time.nanos();
+extern String[] io.args();
+extern void system.arraycopy(Object src, int srcPos, Object dest, int destPos, int length);
+extern String str.valueOf(int v);
+
+/** 系统门面：标准流、时间、属性、数组复制与宿主参数。 */
+public class System {
+    public static PrintStream out = new PrintStream(new StdoutStream());
+    public static PrintStream err = new PrintStream(new StderrStream());
+    private static HashMap properties = new HashMap();
+
+    static {
+        properties.put("line.separator", "\n");
+        properties.put("file.separator", "/");
+        properties.put("z.version", "3.1.0");
+    }
+
+    public static long currentTimeMillis() {
+        return time.millis();
+    }
+
+    public static long nanoTime() {
+        return time.nanos();
+    }
+
+    public static String lineSeparator() {
+        return "\n";
+    }
+
+    public static String getProperty(String key) {
+        Object value = properties.get(key);
+        if (value == null) return null;
+        return (String) value;
+    }
+
+    public static String setProperty(String key, String value) {
+        Object previous = properties.get(key);
+        properties.put(key, value);
+        if (previous == null) return null;
+        return (String) previous;
+    }
+
+    public static void print(String text) {
+        out.writeString(text);
+    }
+
+    public static void println(String text) {
+        out.println(text);
+    }
+
+    public static void println(int value) {
+        out.println(value);
+    }
+
+    public static void println(long value) {
+        out.println(value);
+    }
+
+    public static void println(double value) {
+        out.println(value);
+    }
+
+    public static void println(boolean value) {
+        out.println(value);
+    }
+
+    public static String readLine() {
+        return Stdio.readLine();
+    }
+
+    public static String[] args() {
+        return io.args();
+    }
+
+    public static void arraycopy(Object src, int srcPos, Object dest, int destPos, int length) {
+        system.arraycopy(src, srcPos, dest, destPos, length);
+    }
+
+    /** 宿主进程不可被 Z 代码终止，故以受控异常表达退出请求。 */
+    public static void exit(int status) {
+        throw new RuntimeException("System.exit(" + str.valueOf(status) + ")");
+    }
+
+    /** 内存由统一对象表与 GC 自动管理，此门面保留为兼容入口。 */
+    public static void gc() {
+    }
+}

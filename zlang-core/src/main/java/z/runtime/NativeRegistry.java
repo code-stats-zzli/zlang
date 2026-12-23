@@ -251,6 +251,21 @@ public final class NativeRegistry {
                 });
         r.register("object", "alloc", ZType.STRING, ZType.OBJECT,
                 (a, c) -> allocZObject(stringArg(a, 0), c));
+        r.register("system", "arraycopy",
+                Arrays.asList(ZType.OBJECT, ZType.INT, ZType.OBJECT, ZType.INT, ZType.INT), ZType.VOID,
+                (a, c) -> {
+                    ZArray src = (ZArray) a.get(0);
+                    ZArray dst = (ZArray) a.get(2);
+                    int srcPos = intArg(a, 1);
+                    int dstPos = intArg(a, 3);
+                    int len = intArg(a, 4);
+                    if (len < 0 || srcPos < 0 || dstPos < 0
+                            || srcPos + len > src.length() || dstPos + len > dst.length()) {
+                        throw new IndexOutOfBoundsException("arraycopy 越界");
+                    }
+                    for (int i = 0; i < len; i++) dst.set(dstPos + i, src.get(srcPos + i));
+                    return null;
+                });
         r.register("annotation", "classNames", ZType.VOID, stringArray,
                 (a, c) -> newStringArray(c, c.annotations.classNames()));
         r.register("annotation", "classAnnotations", ZType.STRING, stringArray,
@@ -574,7 +589,7 @@ public final class NativeRegistry {
     private static String typeTag(Object value) {
         if (value == null) return "null";
         if (value instanceof ZString) return "String";
-        if (value instanceof ZArray) return ((ZArray) value).elementType().descriptor() + "[]";
+        if (value instanceof ZArray) return ((ZArray) value).elementType.descriptor() + "[]";
         if (value instanceof ZObject) return ((ZObject) value).className;
         if (value instanceof Boolean) return "boolean";
         if (value instanceof Byte) return "byte";
@@ -643,7 +658,7 @@ public final class NativeRegistry {
     private static ZType inferType(Object value) {
         if (value == null) return ZType.OBJECT;
         if (value instanceof ZString) return ZType.STRING;
-        if (value instanceof ZArray) return ZType.array(((ZArray) value).elementType());
+        if (value instanceof ZArray) return ZType.array(((ZArray) value).elementType);
         if (value instanceof ZObject) {
             ZObject obj = (ZObject) value;
             ZType primitive = Values.primitiveOfWrapper(obj.className);
@@ -821,5 +836,26 @@ public final class NativeRegistry {
 
     public void setAnnotations(AnnotationStore store) {
         this.annotations = store == null ? new AnnotationStore() : store;
+    }
+
+    public Map<String, Map<String, ZType>> typeFields() { return typeFields; }
+
+    /** 注入已加载源码与类库的实例字段声明；仅白名单内的 Z 类可被反序列化分配。 */
+    public void setTypeFields(Map<String, Map<String, ZType>> fields) {
+        this.typeFields = fields == null ? Collections.emptyMap() : Collections.unmodifiableMap(fields);
+    }
+
+    /** 从源码 AST 与无源码类库签名汇总实例字段声明（static 字段不参与对象序列化）。 */
+    public static Map<String, Map<String, ZType>> typeFieldsOf(List<z.lang.ast.Ast.ClassDecl> classes) {
+        Map<String, Map<String, ZType>> result = new java.util.LinkedHashMap<>();
+        if (classes == null) return result;
+        for (z.lang.ast.Ast.ClassDecl cls : classes) {
+            Map<String, ZType> fields = new java.util.LinkedHashMap<>();
+            for (z.lang.ast.Ast.FieldDecl f : cls.fields) {
+                if (!f.isStatic) fields.put(f.name, f.type.erase());
+            }
+            result.put(cls.qualifiedName(), fields);
+        }
+        return result;
     }
 }

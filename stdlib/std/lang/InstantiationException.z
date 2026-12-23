@@ -1,0 +1,8 @@
+package std.lang;
+
+/** 无法实例化目标类（如抽象类）。 */
+public class InstantiationException extends ReflectiveOperationException {
+    public InstantiationException(String message) {
+        super(message);
+    }
+}

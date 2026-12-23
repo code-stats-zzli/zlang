@@ -149,6 +149,9 @@ final class EngineKernel {
                 storeSupplier, bridgeRef::get, staticStore, gate, base);
         NativeRegistry threadAware = threads.natives();
         threadAware.setAnnotations(buildAnnotations(merged, libs));
+        List<Ast.ClassDecl> allSigs = new ArrayList<>(merged.classes);
+        allSigs.addAll(libs.signatures());
+        threadAware.setTypeFields(NativeRegistry.typeFieldsOf(allSigs));
         java.util.concurrent.atomic.AtomicReference<Interpreter> interpRef =
                 new java.util.concurrent.atomic.AtomicReference<>();
         Vm libraryVm = new Vm(new Bytecode.ProgramCode(), output, effectiveCount,

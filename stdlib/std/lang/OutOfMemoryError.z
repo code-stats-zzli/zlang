@@ -1,0 +1,8 @@
+package std.lang;
+
+/** 对象堆分配失败。 */
+public class OutOfMemoryError extends VirtualMachineError {
+    public OutOfMemoryError(String message) {
+        super(message);
+    }
+}

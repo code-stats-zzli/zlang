@@ -1,0 +1,8 @@
+package std.lang;
+
+/** 数组下标越界。 */
+public class ArrayIndexOutOfBoundsException extends IndexOutOfBoundsException {
+    public ArrayIndexOutOfBoundsException(String message) {
+        super(message);
+    }
+}

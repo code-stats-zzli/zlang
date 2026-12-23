@@ -1,0 +1,8 @@
+package std.lang;
+
+/** 输入流提前到达末尾。 */
+public class EOFException extends IOException {
+    public EOFException(String message) {
+        super(message);
+    }
+}

@@ -1,0 +1,8 @@
+package std.lang;
+
+/** 无权限访问类成员。 */
+public class IllegalAccessException extends ReflectiveOperationException {
+    public IllegalAccessException(String message) {
+        super(message);
+    }
+}

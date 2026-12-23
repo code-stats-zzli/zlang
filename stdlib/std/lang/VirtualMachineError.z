@@ -1,0 +1,8 @@
+package std.lang;
+
+/** 运行时环境严重故障的根错误。 */
+public class VirtualMachineError extends Error {
+    public VirtualMachineError(String message) {
+        super(message);
+    }
+}
