@@ -103,14 +103,15 @@ public final class Sema {
         for (Ast.ClassDecl c : program.classes) checkClass(c);
         for (Ast.MethodDecl f : program.functions) checkMethod(f, null, true);
         for (Ast.ClassDecl c : program.classes) {
-            checkAnnotations(c.annotations, c, false, null);
-            for (Ast.FieldDecl f : c.fields) checkAnnotations(f.annotations, c, false, null);
+            String typeKind = c.isAnnotation ? "ANNOTATION_TYPE" : "TYPE";
+            checkAnnotations(c.annotations, c, false, null, typeKind);
+            for (Ast.FieldDecl f : c.fields) checkAnnotations(f.annotations, c, false, null, "FIELD");
             for (Ast.MethodDecl m : c.methods) {
                 if ("<clinit>".equals(m.name)) continue;
-                checkAnnotations(m.annotations, c, true, m);
+                checkAnnotations(m.annotations, c, true, m, "METHOD");
             }
         }
-        for (Ast.MethodDecl f : program.functions) checkAnnotations(f.annotations, null, true, f);
+        for (Ast.MethodDecl f : program.functions) checkAnnotations(f.annotations, null, true, f, "METHOD");
     }
 
     /** 内置编译期注解：@Override 与 @Deprecated。 */
@@ -126,13 +127,14 @@ public final class Sema {
     }
 
     private void checkAnnotations(List<Ast.Annotation> annotations, Ast.ClassDecl owner,
-                                  boolean onMethod, Ast.MethodDecl method) {
+                                  boolean onMethod, Ast.MethodDecl method, String targetKind) {
         if (annotations == null) return;
         for (Ast.Annotation a : annotations) {
             String full = resolve(a.name);
             Ast.ClassDecl target = full == null ? null : classes.get(full);
             if (target == null) throw typeError(a.token, "注解类型未定义: " + a.name);
             if (!target.isAnnotation) throw typeError(a.token, "不是 @interface 注解类型: " + a.name);
+            checkMetaAnnotations(a, target, targetKind);
             if ("Override".equals(target.name) && "Override".equals(full)) {
                 if (!onMethod || owner == null || method == null) {
                     throw typeError(a.token, "@Override 只能标注类方法");
@@ -147,12 +149,81 @@ public final class Sema {
                 Ast.MethodDecl e = elements.get(kv.getKey());
                 if (e == null) throw typeError(a.token, "@" + target.name + " 没有元素 " + kv.getKey());
                 ZType actual = typeOf(kv.getValue(), new TypeEnv(null), null, true);
-                requireAssignable(e.returnType, actual, a.token, "注解元素 " + kv.getKey());
+                if (!isAnnotationStringValue(e.returnType, kv.getValue())) {
+                    requireAssignable(e.returnType, actual, a.token, "注解元素 " + kv.getKey());
+                }
             }
             for (Ast.MethodDecl e : target.methods) {
                 if (e.annotationDefault == null && !a.values.containsKey(e.name)) {
                     throw typeError(a.token, "@" + target.name + " 缺少必填元素 " + e.name);
                 }
+            }
+        }
+    }
+
+    /** 校验注解声明上的 @Target / @Retention / @Repeatable 元注解。 */
+    private void checkMetaAnnotations(Ast.Annotation use, Ast.ClassDecl annotationType, String targetKind) {
+        for (Ast.Annotation meta : annotationType.annotations) {
+            String metaName = meta.name.contains(".") ? meta.name.substring(meta.name.lastIndexOf('.') + 1) : meta.name;
+            if ("Target".equals(metaName)) {
+                Set<String> allowed = annotationStringValues(meta.values.get("value"));
+                if (!allowed.isEmpty() && !allowed.contains(targetKind)) {
+                    throw typeError(use.token, "@" + annotationType.name + " 不允许标注 " + targetKind
+                            + "（@Target 限定 " + allowed + "）");
+                }
+            } else if ("Retention".equals(metaName)) {
+                Set<String> policies = annotationStringValues(meta.values.get("value"));
+                for (String p : policies) {
+                    if (!"SOURCE".equals(p) && !"CLASS".equals(p) && !"RUNTIME".equals(p)) {
+                        throw typeError(meta.token, "非法 @Retention 策略: " + p);
+                    }
+                }
+            } else if ("Repeatable".equals(metaName)) {
+                Set<String> containers = annotationStringValues(meta.values.get("value"));
+                for (String container : containers) {
+                    Ast.ClassDecl holder = classes.get(resolve(container));
+                    if (holder == null || !holder.isAnnotation) {
+                        throw typeError(meta.token, "@Repeatable 指定的容器注解未定义: " + container);
+                    }
+                }
+            }
+        }
+    }
+
+    /** 字符串/枚举常量可统一作为注解字符串值（含数组形式）。 */
+    private boolean isAnnotationStringValue(ZType expected, Ast.Expr expr) {
+        boolean stringType = expected.isString()
+                || (expected.isArray() && expected.elementType.isString());
+        if (!stringType) return false;
+        if (expr instanceof Ast.Literal) return true;
+        if (expr instanceof Ast.ArrayInit) {
+            for (Ast.Expr item : ((Ast.ArrayInit) expr).elements) {
+                if (!isAnnotationStringValue(expected.elementType, item)) return false;
+            }
+            return true;
+        }
+        return expr instanceof Ast.FieldAccess;
+    }
+
+    /** 从注解元素表达式提取字符串值（字面量、数组或枚举常量名）。 */
+    private static Set<String> annotationStringValues(Ast.Expr expr) {
+        Set<String> out = new java.util.LinkedHashSet<>();
+        collectAnnotationStrings(expr, out);
+        return out;
+    }
+
+    private static void collectAnnotationStrings(Ast.Expr expr, Set<String> out) {
+        if (expr == null) return;
+        if (expr instanceof Ast.Literal) {
+            Object v = ((Ast.Literal) expr).value;
+            if (v instanceof String) out.add((String) v);
+        } else if (expr instanceof Ast.ArrayInit) {
+            for (Ast.Expr item : ((Ast.ArrayInit) expr).elements) collectAnnotationStrings(item, out);
+        } else {
+            String q = qualifiedNameOf(expr);
+            if (q != null) {
+                int dot = q.lastIndexOf('.');
+                out.add(dot < 0 ? q : q.substring(dot + 1));
             }
         }
     }
@@ -214,6 +285,7 @@ public final class Sema {
         if (!pkg.isEmpty() && classes.containsKey(pkg + "." + raw)) return pkg + "." + raw;
         if (program.imports != null) {
             for (String imp : program.imports) {
+                if (imp.startsWith("static ")) continue;
                 if (imp.endsWith(".*")) {
                     String candidate = imp.substring(0, imp.length() - 1) + raw;
                     if (classes.containsKey(candidate)) return candidate;
@@ -229,6 +301,33 @@ public final class Sema {
             if (hits.size() == 1) return hits.get(0);
         }
         return classes.containsKey(raw) ? raw : null;
+    }
+
+    /** 静态导入短名展开：返回所属类全名；非静态导入或未命中返回 null。 */
+    private String staticImportOwner(String name) {
+        if (program.imports == null) return null;
+        for (String imp : program.imports) {
+            if (!imp.startsWith("static ")) continue;
+            String target = imp.substring(7);
+            if (target.endsWith(".*")) {
+                String clsFull = resolve(target.substring(0, target.length() - 1));
+                Ast.ClassDecl cls = clsFull == null ? null : classes.get(clsFull);
+                if (cls == null) continue;
+                for (Ast.MethodDecl m : cls.methods) {
+                    if (m.isStatic && m.name.equals(name)) return clsFull;
+                }
+                for (Ast.FieldDecl f : cls.fields) {
+                    if (f.isStatic && f.name.equals(name)) return clsFull;
+                }
+            } else {
+                int dot = target.lastIndexOf('.');
+                if (dot > 0 && target.substring(dot + 1).equals(name)) {
+                    String clsFull = resolve(target.substring(0, dot));
+                    if (clsFull != null && classes.containsKey(clsFull)) return clsFull;
+                }
+            }
+        }
+        return null;
     }
 
     private Ast.ClassDecl classOf(ZType type) {
@@ -358,8 +457,28 @@ public final class Sema {
         }
         if (c.isInterface) {
             Set<String> methods = new HashSet<>();
-            for (Ast.MethodDecl m : c.methods) {
-                if (!methods.add(signature(m))) throw typeError(m.token, c.name + " 方法重复: " + signature(m));
+            Ast.ClassDecl prevOwner = currentOwner;
+            boolean prevStatic = currentStatic;
+            Map<String, ZType> prevTypeBounds = currentTypeBounds;
+            currentOwner = c;
+            currentStatic = false;
+            currentTypeBounds = c.typeBounds;
+            try {
+                for (Ast.MethodDecl m : c.methods) {
+                    if (!methods.add(signature(m))) throw typeError(m.token, c.name + " 方法重复: " + signature(m));
+                    if (m.isPrivate) throw typeError(m.token, "接口方法不能是 private: " + m.name);
+                    if (m.isDefault || m.isStatic || m.body != null) {
+                        if (m.body == null) throw typeError(m.token, "接口 default/static 方法必须有方法体: " + m.name);
+                        if (m.isDefault && m.isStatic) throw typeError(m.token, "接口方法不能同时是 default 和 static: " + m.name);
+                        checkMethod(m, c, m.isStatic);
+                    } else if (m.isAbstract) {
+                        throw typeError(m.token, "接口抽象方法不能声明 abstract: " + m.name);
+                    }
+                }
+            } finally {
+                currentOwner = prevOwner;
+                currentStatic = prevStatic;
+                currentTypeBounds = prevTypeBounds;
             }
             return;
         }
@@ -764,6 +883,15 @@ public final class Sema {
                     if (m.name.equals(name)) return m.returnType;
                 }
             }
+            String siOwner = staticImportOwner(name);
+            if (siOwner != null) {
+                Ast.ClassDecl cls = classes.get(siOwner);
+                Ast.FieldDecl sf = findField(cls, name);
+                if (sf != null && sf.isStatic) {
+                    ((Ast.Var) expr).staticImportOwner = siOwner;
+                    return substitute(sf.type, cls, ZType.ref(cls.qualifiedName()));
+                }
+            }
             throw typeError(expr.token, "未定义符号: " + name);
         }
         if (expr instanceof Ast.This) {
@@ -1098,6 +1226,16 @@ public final class Sema {
                 annotateVarargs(call, m.params.size() - 1);
                 checkArgExprs(call.token, m.params, call.args, env, owner, isStatic);
                 return resolvedReturn(m.returnType);
+            }
+            String siOwner = staticImportOwner(name);
+            if (siOwner != null) {
+                Ast.ClassDecl cls = classes.get(siOwner);
+                Ast.MethodDecl m = findMethodInClass(cls, name, argTypes, true, call.token,
+                        cls.typeParams, call.args, call.typeArgs);
+                call.staticImportOwner = siOwner;
+                annotateVarargs(call, m.params.size() - 1);
+                checkArgExprs(call.token, m.params, call.args, env, owner, isStatic, cls);
+                return resolvedReturn(substitute(m.returnType, cls, ZType.ref(cls.qualifiedName())));
             }
             throw typeError(call.token, "未定义函数或方法: " + name);
         }
@@ -1763,7 +1901,10 @@ public final class Sema {
         if (full == null) return;
         Ast.ClassDecl iface = classes.get(full);
         if (iface == null) return;
-        for (Ast.MethodDecl m : iface.methods) out.add(erasedSignature(m, iface.typeParams));
+        for (Ast.MethodDecl m : iface.methods) {
+            if (m.isStatic || m.isDefault || m.body != null) continue;
+            out.add(erasedSignature(m, iface.typeParams));
+        }
         for (String parent : iface.interfaces) collectInterfaceAbstracts(resolve(parent), out);
     }
 

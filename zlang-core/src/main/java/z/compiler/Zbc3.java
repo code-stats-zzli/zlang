@@ -28,7 +28,7 @@ public final class Zbc3 {
     private Zbc3() {}
 
     public static final String MAGIC = "ZBC3";
-    public static final int VERSION = 7;
+    public static final int VERSION = 8;
 
     private static final int TAG_NULL = 0;
     private static final int TAG_INT = 1;
@@ -243,10 +243,12 @@ public final class Zbc3 {
             ZType rt = m.genericReturnType != null ? m.genericReturnType : m.returnType;
             Ast.Expr defaultExpr = cls.annotationDefaults.containsKey(m.name)
                     ? signatureValue(cls.annotationDefaults.get(m.name)) : null;
-            methods.add(new Ast.MethodDecl(m.name, rt, params, null,
+            Ast.MethodDecl md = new Ast.MethodDecl(m.name, rt, params, null,
                     m.isStatic, false, null, false, null, new ArrayList<String>(), m.isFinal,
                     m.isAbstract, signatureAnnotations(m.annotations), defaultExpr,
-                    m.typeParams, m.typeBounds));
+                    m.typeParams, m.typeBounds);
+            md.isDefault = m.isDefault;
+            methods.add(md);
         }
         List<Ast.ConstructorDecl> constructors = new ArrayList<>();
         for (Bytecode.MethodCode c : cls.constructors) {
@@ -406,6 +408,8 @@ public final class Zbc3 {
             out.writeInt(m.genericParamTypes.size());
             for (ZType t : m.genericParamTypes) writeUTF(out, t.persist());
         }
+        // v8：接口 default 方法标记
+        out.writeBoolean(m.isDefault);
     }
 
     private static void writeAnnotations(DataOutputStream out,
@@ -494,6 +498,7 @@ public final class Zbc3 {
             int gc = in.readInt();
             for (int i = 0; i < gc; i++) m.genericParamTypes.add(ZType.parse(readUTF(in)));
         }
+        if (version >= 8) m.isDefault = in.readBoolean();
         return m;
     }
 

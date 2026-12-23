@@ -32,6 +32,7 @@ public final class Parser {
             expect(TokenType.SEMI);
         }
         while (match(TokenType.IMPORT)) {
+            boolean staticImport = match(TokenType.STATIC);
             String name = parseQualifiedName();
             if (is(TokenType.DOT) && peek(1).type == TokenType.STAR) {
                 advance();
@@ -39,7 +40,7 @@ public final class Parser {
                 name += ".*";
             }
             expect(TokenType.SEMI);
-            imports.add(name);
+            imports.add(staticImport ? "static " + name : name);
         }
         List<Ast.ClassDecl> classes = new ArrayList<>();
         List<Ast.MethodDecl> functions = new ArrayList<>();
@@ -638,10 +639,12 @@ public final class Parser {
         }
         Ast.Block body = is(TokenType.SEMI) ? null : parseBlock();
         if (body == null) advance();
-        return new Ast.MethodDecl(name.text, returnType, params, body,
+        Ast.MethodDecl md = new Ast.MethodDecl(name.text, returnType, params, body,
                 (modifiers & MOD_STATIC) != 0, (modifiers & MOD_PRIVATE) != 0, name,
                 false, null, throwsTypes, (modifiers & MOD_FINAL) != 0,
                 (modifiers & MOD_ABSTRACT) != 0, annotations, null, typeParams, typeBounds);
+        md.isDefault = (modifiers & MOD_DEFAULT) != 0;
+        return md;
     }
 
     private Ast.ConstructorDecl parseConstructor() {
@@ -1252,6 +1255,7 @@ public final class Parser {
             else if (match(TokenType.ABSTRACT)) mods |= MOD_ABSTRACT;
             else if (match(TokenType.VOLATILE)) mods |= MOD_VOLATILE;
             else if (match(TokenType.TRANSIENT)) mods |= MOD_TRANSIENT;
+            else if (match(TokenType.DEFAULT)) mods |= MOD_DEFAULT;
             else return mods;
         }
     }
@@ -1264,6 +1268,7 @@ public final class Parser {
     private static final int MOD_ABSTRACT = 32;
     private static final int MOD_VOLATILE = 64;
     private static final int MOD_TRANSIENT = 128;
+    private static final int MOD_DEFAULT = 256;
 
     private boolean isTypeStart(Token t) {
         return isPrimitiveType(t.type) || t.type == TokenType.IDENT;

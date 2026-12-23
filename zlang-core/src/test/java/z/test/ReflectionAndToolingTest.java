@@ -119,7 +119,7 @@ class ReflectionAndToolingTest {
         ZbcManifest manifest = ZbcManifest.load(libDir.resolve(ZbcManifest.FILE_NAME));
         assertEquals("z.stdlib", manifest.name);
         assertEquals("3.5.0", manifest.version);
-        assertEquals(7, manifest.minZbcVersion);
+        assertEquals(8, manifest.minZbcVersion);
 
         Path archive = temp.resolve("stdlib.zpak");
         assertEquals(library.size(), ZbcPackMain.pack(libDir, archive));

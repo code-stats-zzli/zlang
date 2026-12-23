@@ -736,6 +736,9 @@ public final class Vm {
         List<Bytecode.MethodCode> candidates = new ArrayList<>();
         for (Bytecode.ClassCode p = cls; p != null; ) {
             candidates.addAll(p.methods.values());
+            for (String iface : p.interfaces) {
+                collectDefaultMethods(classCode(iface), candidates, new java.util.HashSet<String>());
+            }
             p = p.superClass == null ? null : classCode(p.superClass);
         }
         if (cls.isInterface) {
@@ -760,6 +763,16 @@ public final class Vm {
             if (ok && rank < bestRank) { best = m; bestRank = rank; }
         }
         return best;
+    }
+
+    /** 递归收集接口链上的 default 方法，供实现类实例调用。 */
+    private void collectDefaultMethods(Bytecode.ClassCode iface,
+                                       List<Bytecode.MethodCode> out, java.util.Set<String> seen) {
+        if (iface == null || !seen.add(iface.name)) return;
+        for (Bytecode.MethodCode m : iface.methods.values()) {
+            if (m.isDefault || (!m.isStatic && !m.isAbstract && !m.code.isEmpty())) out.add(m);
+        }
+        for (String parent : iface.interfaces) collectDefaultMethods(classCode(parent), out, seen);
     }
 
     private ZType fieldType(String className, String name) {

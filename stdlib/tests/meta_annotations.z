@@ -1,0 +1,37 @@
+import std.lang.annotation.Target;
+import std.lang.annotation.Retention;
+import std.lang.annotation.Documented;
+import std.lang.annotation.Inherited;
+import std.lang.annotation.Repeatable;
+import std.lang.annotation.ElementType;
+import std.lang.annotation.RetentionPolicy;
+
+/** Java 8 元注解：@Target / @Retention / @Documented / @Inherited / @Repeatable。 */
+@Target({ElementType.TYPE})
+@Retention(RetentionPolicy.RUNTIME)
+@Documented
+@Inherited
+public @interface Marker {
+    String value() default "";
+}
+
+@Retention("SOURCE")
+public @interface SourceOnly {
+}
+
+@Marker("class-level")
+@SourceOnly
+public class Annotated {
+}
+
+public static void testMetaAnnotations() {
+    if (annotation.hasClass("Annotated", "Marker") == false) {
+        throw new AssertionError("RUNTIME 注解应可见");
+    }
+    if (annotation.hasClass("Annotated", "SourceOnly")) {
+        throw new AssertionError("SOURCE 注解不应写入字节码");
+    }
+    if (annotation.value("Annotated", "Marker", "value").equals("class-level") == false) {
+        throw new AssertionError("注解元素值");
+    }
+}

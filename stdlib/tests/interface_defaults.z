@@ -1,0 +1,25 @@
+/** 接口 default 方法与 static 方法（Java 8）。 */
+public interface Greeter {
+    String greet(String name);
+
+    default String welcome(String name) {
+        return "Hello, " + this.greet(name);
+    }
+
+    static String tag() {
+        return "GREET";
+    }
+}
+
+public class PoliteGreeter implements Greeter {
+    public String greet(String name) {
+        return name + "!";
+    }
+}
+
+public static void testInterfaceDefaults() {
+    PoliteGreeter g = new PoliteGreeter();
+    if (g.greet("z").equals("z!") == false) throw new AssertionError("abstract method");
+    if (g.welcome("z").equals("Hello, z!") == false) throw new AssertionError("default method");
+    if (Greeter.tag().equals("GREET") == false) throw new AssertionError("static method");
+}

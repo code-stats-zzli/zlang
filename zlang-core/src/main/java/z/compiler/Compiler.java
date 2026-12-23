@@ -30,6 +30,8 @@ public final class Compiler {
     private final Map<String, String> superNames = new HashMap<>();
     private final Map<String, Set<String>> staticFieldNames = new HashMap<>();
     private final NativeRegistry natives;
+    /** @Retention("SOURCE") 注解名集合：仅保留在源码，不写入 .zbc。 */
+    private final Set<String> sourceRetained = new HashSet<>();
     private final List<Ast.Lambda> lambdas = new ArrayList<>();
     private final AtomicInteger LAMBDA_SEQ = new AtomicInteger();
 
@@ -41,6 +43,26 @@ public final class Compiler {
         // 先登记外部类库签名，源码类 extends 外部类时才能解析父类。
         if (externalSignatures != null) registerNames(externalSignatures);
         registerNames(program.classes);
+        sourceRetained.addAll(sourceRetainedAnnotations(program.classes));
+    }
+
+    /** 扫描 @interface 声明上的 @Retention("SOURCE")，返回仅保留在源码中的注解名。 */
+    public static Set<String> sourceRetainedAnnotations(List<Ast.ClassDecl> decls) {
+        Set<String> out = new HashSet<>();
+        for (Ast.ClassDecl c : decls) {
+            if (!c.isAnnotation) continue;
+            for (Ast.Annotation meta : c.annotations) {
+                String name = meta.name.contains(".")
+                        ? meta.name.substring(meta.name.lastIndexOf('.') + 1) : meta.name;
+                if (!"Retention".equals(name)) continue;
+                Ast.Expr v = meta.values.get("value");
+                if (v instanceof Ast.Literal && "SOURCE".equals(((Ast.Literal) v).value)) {
+                    out.add(c.name);
+                    out.add(c.qualifiedName());
+                }
+            }
+        }
+        return out;
     }
 
     private void registerNames(List<Ast.ClassDecl> decls) {
@@ -78,6 +100,7 @@ public final class Compiler {
         }
         if (program.imports != null) {
             for (String imp : program.imports) {
+                if (imp.startsWith("static ")) continue;
                 if (imp.endsWith(".*")) {
                     String candidate = imp.substring(0, imp.length() - 1) + raw;
                     if (classNames.containsKey(candidate)) return classNames.get(candidate);
@@ -166,7 +189,7 @@ public final class Compiler {
         cc.isFinal = cls.isFinal;
         cc.isAnnotation = cls.isAnnotation;
         cc.isAbstract = cls.isAbstract;
-        cc.annotations.putAll(annotationData(cls.annotations));
+        cc.annotations.putAll(annotationData(cls.annotations, sourceRetained));
         if (cls.isAnnotation) {
             for (Ast.MethodDecl m : cls.methods) {
                 if (m.annotationDefault != null) {
@@ -183,7 +206,7 @@ public final class Compiler {
         cc.typeBounds.putAll(cls.typeBounds);
         for (Ast.FieldDecl f : cls.fields) {
             Bytecode.FieldCode fc = new Bytecode.FieldCode(f.name, eraseGeneric(f.type, cls, null));
-            fc.annotations.putAll(annotationData(f.annotations));
+            fc.annotations.putAll(annotationData(f.annotations, sourceRetained));
             if (f.isStatic) cc.staticFields.add(fc);
             else cc.fields.add(fc);
         }
@@ -195,9 +218,10 @@ public final class Compiler {
                     sig.owner = cls.qualifiedName();
                     sig.isStatic = m.isStatic;
                     sig.isAbstract = true;
+                    sig.isDefault = m.isDefault;
                     sig.returnType = eraseGeneric(m.returnType, cls, m);
                     sig.genericReturnType = m.returnType;
-                    sig.annotations.putAll(annotationData(m.annotations));
+                    sig.annotations.putAll(annotationData(m.annotations, sourceRetained));
                     sig.typeParams.addAll(m.typeParams);
                     sig.typeBounds.putAll(m.typeBounds);
                     for (Ast.Param p : m.params) {
@@ -325,7 +349,8 @@ public final class Compiler {
         mc.returnType = m.returnType;
         mc.isStatic = m.isStatic;
         mc.isFinal = m.isFinal;
-        mc.annotations.putAll(annotationData(m.annotations));
+        mc.isDefault = m.isDefault;
+        mc.annotations.putAll(annotationData(m.annotations, sourceRetained));
         Emitter e = new Emitter();
         e.ownerClass = owner;
         e.ownerStaticFields = staticFieldNames.getOrDefault(owner, java.util.Collections.emptySet());
@@ -365,7 +390,7 @@ public final class Compiler {
         mc.typeParams.addAll(f.typeParams);
         mc.typeBounds.putAll(f.typeBounds);
         mc.isStatic = true;
-        mc.annotations.putAll(annotationData(f.annotations));
+        mc.annotations.putAll(annotationData(f.annotations, sourceRetained));
         Emitter e = new Emitter();
         e.typeParams = f.typeParams;
         e.typeBounds = f.typeBounds;
@@ -456,9 +481,15 @@ public final class Compiler {
                 return;
             }
             if (expr instanceof Ast.Var) {
-                String name = ((Ast.Var) expr).name;
-                if (isOwnerStatic(name)) emit(Bytecode.Instr.of(Bytecode.Op.GET_STATIC, ownerClass + "." + name));
-                else emit(Bytecode.Instr.of(Bytecode.Op.LOAD, name));
+                Ast.Var v = (Ast.Var) expr;
+                String name = v.name;
+                if (v.staticImportOwner != null) {
+                    emit(Bytecode.Instr.of(Bytecode.Op.GET_STATIC, v.staticImportOwner + "." + name));
+                } else if (isOwnerStatic(name)) {
+                    emit(Bytecode.Instr.of(Bytecode.Op.GET_STATIC, ownerClass + "." + name));
+                } else {
+                    emit(Bytecode.Instr.of(Bytecode.Op.LOAD, name));
+                }
                 return;
             }
             if (expr instanceof Ast.This) {
@@ -643,6 +674,9 @@ public final class Compiler {
                     for (Ast.Expr a : args) expr(a);
                     if (name.equals("print")) {
                         emit(Bytecode.Instr.of(Bytecode.Op.PRINT));
+                    } else if (call.staticImportOwner != null) {
+                        emit(Bytecode.Instr.of(Bytecode.Op.CALL_STATIC,
+                                call.staticImportOwner + "." + name, args.size()));
                     } else if (natives != null && natives.contains(name)) {
                         // 语法降级可能生成带点号的原生调用（如 instanceof -> object.instanceOf）。
                         emit(Bytecode.Instr.of(Bytecode.Op.EXTERN, name, args.size()));
@@ -1045,8 +1079,15 @@ public final class Compiler {
 
     /** 把源码注解常量化为可写入 ZBC3 的元数据。 */
     public static Map<String, Map<String, Object>> annotationData(List<Ast.Annotation> annotations) {
+        return annotationData(annotations, java.util.Collections.emptySet());
+    }
+
+    /** 过滤 @Retention("SOURCE") 注解后写出注解元数据。 */
+    public static Map<String, Map<String, Object>> annotationData(List<Ast.Annotation> annotations,
+                                                                  Set<String> sourceRetained) {
         Map<String, Map<String, Object>> out = new LinkedHashMap<>();
         for (Ast.Annotation a : annotations) {
+            if (sourceRetained.contains(a.name)) continue;
             Map<String, Object> values = new LinkedHashMap<>();
             for (Map.Entry<String, Ast.Expr> e : a.values.entrySet()) {
                 values.put(e.getKey(), annotationValue(e.getValue()));

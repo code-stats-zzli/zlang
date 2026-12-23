@@ -230,19 +230,21 @@ final class EngineKernel {
     /** 从源码 AST 与已加载 .zbc 类库收集注解元数据，注入运行期只读视图。 */
     private static AnnotationStore buildAnnotations(Ast.Program merged, ZbcLibrary libs) {
         AnnotationStore store = new AnnotationStore();
+        java.util.Set<String> sourceRetained = Compiler.sourceRetainedAnnotations(merged.classes);
         for (Ast.ClassDecl c : merged.classes) {
             Map<String, Map<String, Map<String, Object>>> methods = new LinkedHashMap<>();
             for (Ast.MethodDecl m : c.methods) {
                 if ("<clinit>".equals(m.name)) continue;
-                Map<String, Map<String, Object>> data = Compiler.annotationData(m.annotations);
+                Map<String, Map<String, Object>> data = Compiler.annotationData(m.annotations, sourceRetained);
                 if (!data.isEmpty()) methods.put(m.name, data);
             }
             Map<String, Map<String, Map<String, Object>>> fields = new LinkedHashMap<>();
             for (Ast.FieldDecl f : c.fields) {
-                Map<String, Map<String, Object>> data = Compiler.annotationData(f.annotations);
+                Map<String, Map<String, Object>> data = Compiler.annotationData(f.annotations, sourceRetained);
                 if (!data.isEmpty()) fields.put(f.name, data);
             }
-            store.register(c.qualifiedName(), Compiler.annotationData(c.annotations), methods, fields);
+            store.register(c.qualifiedName(),
+                    Compiler.annotationData(c.annotations, sourceRetained), methods, fields);
             if (c.isAnnotation) {
                 Map<String, Object> defaults = new LinkedHashMap<>();
                 for (Ast.MethodDecl m : c.methods) {

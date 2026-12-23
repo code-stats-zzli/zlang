@@ -1,0 +1,6 @@
+package std.lang.annotation;
+
+/** 注解保留策略（Java 8 对应 java.lang.annotation.RetentionPolicy）。 */
+public enum RetentionPolicy {
+    SOURCE, CLASS, RUNTIME
+}

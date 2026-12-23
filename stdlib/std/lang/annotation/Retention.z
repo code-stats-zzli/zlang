@@ -1,0 +1,6 @@
+package std.lang.annotation;
+
+/** 指定注解的保留策略：SOURCE 仅源码、CLASS 写入 .zbc、RUNTIME 运行期可见。 */
+public @interface Retention {
+    String value() default "CLASS";
+}

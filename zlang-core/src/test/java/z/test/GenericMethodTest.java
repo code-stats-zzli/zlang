@@ -78,7 +78,7 @@ class GenericMethodTest {
         Bytecode.MethodCode doubled = restored.classes.get("Box").methods.get("doubled(Integer)");
         assertTrue(doubled.typeParams.contains("U"));
         assertEquals("Integer", doubled.typeBounds.get("U").className);
-        assertEquals(7, Zbc3.VERSION);
+        assertEquals(8, Zbc3.VERSION);
     }
 
     @Test

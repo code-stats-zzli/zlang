@@ -94,6 +94,7 @@ public final class Bytecode {
         public boolean isStatic;
         public boolean isFinal;
         public boolean isAbstract;
+        public boolean isDefault;
         public final List<Instr> code = new ArrayList<>();
         public final List<ExceptionEntry> handlers = new ArrayList<>();
         public final Map<String, Map<String, Object>> annotations = new LinkedHashMap<>();

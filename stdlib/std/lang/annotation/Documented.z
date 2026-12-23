@@ -1,0 +1,5 @@
+package std.lang.annotation;
+
+/** 标记注解应包含在 javadoc 等生成文档中。 */
+public @interface Documented {
+}

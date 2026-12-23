@@ -1,0 +1,6 @@
+package std.lang.annotation;
+
+/** 限制注解可标注的程序元素类型。 */
+public @interface Target {
+    String[] value();
+}

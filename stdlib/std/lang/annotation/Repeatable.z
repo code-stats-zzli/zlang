@@ -1,0 +1,6 @@
+package std.lang.annotation;
+
+/** 标记注解可重复使用，value 为容纳重复注解的容器注解名。 */
+public @interface Repeatable {
+    String value();
+}

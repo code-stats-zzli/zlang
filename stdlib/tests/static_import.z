@@ -1,0 +1,20 @@
+import static std.lang.Integer.parseInt;
+import static std.lang.Integer.MAX_VALUE;
+import static Statics.PREFIX;
+import static Statics.triple;
+
+/** 静态导入：单成员导入与通配导入、静态方法与静态字段。 */
+public class Statics {
+    public static final String PREFIX = "Z-";
+    public static int triple(int x) {
+        return x * 3;
+    }
+}
+
+public static void testStaticImport() {
+    int n = parseInt("42");
+    if (n != 42) throw new AssertionError("parseInt");
+    if (MAX_VALUE != 2147483647) throw new AssertionError("MAX_VALUE");
+    if (triple(5) != 15) throw new AssertionError("triple");
+    if (PREFIX.equals("Z-") == false) throw new AssertionError("PREFIX");
+}

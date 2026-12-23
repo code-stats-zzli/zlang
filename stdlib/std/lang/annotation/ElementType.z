@@ -1,0 +1,7 @@
+package std.lang.annotation;
+
+/** 注解可标注的程序元素类型（Java 8 对应 java.lang.annotation.ElementType）。 */
+public enum ElementType {
+    TYPE, FIELD, METHOD, PARAMETER, CONSTRUCTOR, LOCAL_VARIABLE,
+    ANNOTATION_TYPE, PACKAGE, TYPE_PARAMETER, TYPE_USE
+}

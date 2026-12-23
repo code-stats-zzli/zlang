@@ -891,6 +891,17 @@ public final class Interpreter {
                 return null;
             }
             if (env.contains(name)) throw new IllegalStateException("变量 " + name + " 不可调用");
+            if (call.staticImportOwner != null) {
+                String lib = resolveLibraryClass(call.staticImportOwner);
+                if (lib != null) return bridge.callStatic(lib, name, args);
+                Ast.ClassDecl cls = classDecl(call.staticImportOwner);
+                if (cls != null) {
+                    ensureInitialized(cls.name);
+                    Ast.MethodDecl m = selectMethod(cls, name, args, true);
+                    if (m == null) throw new IllegalStateException(cls.name + " 没有匹配的静态方法 " + name);
+                    return call(m, null, cls.qualifiedName(), packVarargs(m, cls, args));
+                }
+            }
             if (functions.containsKey(name)) {
                 return callFunction(name, packVarargs(functions.get(name), null, args));
             }
@@ -963,6 +974,10 @@ public final class Interpreter {
         List<Ast.MethodDecl> candidates = new ArrayList<>();
         for (Ast.ClassDecl p = cls; p != null; p = parentOf(p)) {
             candidates.addAll(p.methods);
+            for (String ifaceName : p.interfaces) {
+                Ast.ClassDecl iface = classDecl(ifaceName);
+                if (iface != null) collectDefaultMethods(iface, candidates, new java.util.HashSet<String>());
+            }
         }
         if (cls.isInterface) {
             for (Ast.ClassDecl other : classes.values()) {
@@ -998,6 +1013,16 @@ public final class Interpreter {
             if (ok && rank < bestRank) { best = m; bestRank = rank; }
         }
         return best;
+    }
+
+    /** 递归收集接口链上的 default 方法，供实现类实例调用。 */
+    private void collectDefaultMethods(Ast.ClassDecl iface, List<Ast.MethodDecl> out,
+                                       java.util.Set<String> seen) {
+        if (iface == null || !seen.add(iface.qualifiedName())) return;
+        for (Ast.MethodDecl m : iface.methods) {
+            if (m.isDefault || (m.body != null && !m.isStatic && !m.isAbstract)) out.add(m);
+        }
+        for (String parent : iface.interfaces) collectDefaultMethods(classDecl(parent), out, seen);
     }
 
     /** 把可变参数调用的尾部实参打包为数组；直接传数组或普通参数时原样返回。 */
@@ -1083,6 +1108,15 @@ public final class Interpreter {
 
     private Object readVar(Ast.Var var, Env env) {
         if (env.contains(var.name)) return env.get(var.name);
+        if (var.staticImportOwner != null) {
+            String owner = resolveLibraryClass(var.staticImportOwner);
+            if (owner != null) return bridge.getStaticField(owner, var.name);
+            Ast.ClassDecl cls = classDecl(var.staticImportOwner);
+            if (cls != null) {
+                ensureInitialized(cls.name);
+                return staticStore.get(cls.qualifiedName(), var.name);
+            }
+        }
         String owner = ownerStaticField(var.name, env);
         if (owner != null) {
             ensureInitialized(owner);

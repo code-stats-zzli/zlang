@@ -39,10 +39,10 @@ class EmbeddedStdlibTest {
     @Test
     void embeddedLibraryIsAvailableOnClasspath() throws Exception {
         ZbcLibrary library = ZbcLibrary.standard();
-        assertEquals(157, library.size(), "jar 应内嵌全部 157 个标准类");
+        assertEquals(164, library.size(), "jar 应内嵌全部 164 个标准类");
         assertEquals("z.stdlib", library.manifest().name);
         assertEquals("3.5.0", library.manifest().version);
-        assertEquals(7, library.manifest().minZbcVersion);
+        assertEquals(8, library.manifest().minZbcVersion);
         assertTrue(library.contains("std.util.ArrayList"));
         assertTrue(library.contains("std.test.Assert"));
         assertTrue(library.contains("std.reflect.Class"));
@@ -70,7 +70,7 @@ class EmbeddedStdlibTest {
             System.setOut(original);
         }
         String text = captured.toString("UTF-8");
-        assertTrue(text.contains("内嵌标准类=157"), text);
+        assertTrue(text.contains("内嵌标准类=164"), text);
         assertTrue(text.contains("Z.STDLIB"), text);
         assertTrue(text.contains("\"ok\":true"), text);
     }
@@ -79,9 +79,9 @@ class EmbeddedStdlibTest {
     void bundleToolRoundTrips(@TempDir Path temp) throws Exception {
         Path outDir = temp.resolve("bundle");
         int count = ZbcBundleMain.bundle(Paths.get("stdlib"), outDir);
-        assertEquals(157, count);
+        assertEquals(164, count);
         ZbcLibrary loaded = ZbcLibrary.loadBundle(Files.readAllBytes(outDir.resolve("stdlib.zbc")));
-        assertEquals(157, loaded.size());
+        assertEquals(164, loaded.size());
         assertTrue(loaded.contains("std.io.Resources"));
         assertEquals(ZbcManifest.load(Paths.get("stdlib", ZbcManifest.FILE_NAME)).version,
                 ZbcManifest.load(outDir.resolve(ZbcManifest.FILE_NAME)).version);

@@ -117,7 +117,7 @@ class StdlibLibraryTest {
     @Test
     void stdlibContainsAllClassesWithSignatures() throws IOException {
         ZbcLibrary library = buildStdlib();
-        assertEquals(157, library.size());
+        assertEquals(164, library.size());
         List<String> expected = Arrays.asList(
                 "std.codec.Base64", "std.codec.Charsets", "std.codec.Hex", "std.codec.UrlCodec", "std.codec.Zip",
                 "std.concurrent.AtomicInt", "std.concurrent.AtomicLong", "std.concurrent.Callable",

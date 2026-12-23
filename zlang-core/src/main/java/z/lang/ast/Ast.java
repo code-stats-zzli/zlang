@@ -250,6 +250,8 @@ public final class Ast {
         public final List<String> typeParams;
         /** 方法级类型变量上界。 */
         public final java.util.Map<String, ZType> typeBounds;
+        /** 接口 default 方法标记（有方法体的实例接口方法）。 */
+        public boolean isDefault;
 
         public MethodDecl(String name, ZType returnType, List<Param> params, Block body,
                           boolean isStatic, boolean isPrivate, Token token) {
@@ -486,6 +488,8 @@ public final class Ast {
 
     public static final class Var extends Expr {
         public final String name;
+        /** Sema 标注：静态导入的所属类名（如 import static Math.PI 中的 Math）。 */
+        public String staticImportOwner;
         public Var(Token token, String name) { super(token); this.name = name; }
     }
 
@@ -530,6 +534,8 @@ public final class Ast {
         public ZType varargsElemType;
         /** Sema 标注：varargs 固定参数个数。 */
         public int varargsFixed;
+        /** Sema 标注：静态导入的所属类名（用于静态导入方法调用）。 */
+        public String staticImportOwner;
         public Call(Expr callee, Token token, List<Expr> args) {
             this(callee, token, args, new ArrayList<ZType>());
         }
