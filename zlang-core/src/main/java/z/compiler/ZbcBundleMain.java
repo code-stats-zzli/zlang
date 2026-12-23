@@ -66,7 +66,7 @@ public final class ZbcBundleMain {
                     classes.put(cls.name, cls);
                     signatures.put(cls.name, Zbc3.signature(cls));
                 } catch (IllegalArgumentException e) {
-                    if (pass == 5) throw e;
+                    if (pass == 5) throw new IllegalArgumentException(source + ": " + e.getMessage(), e);
                 }
             }
         }
