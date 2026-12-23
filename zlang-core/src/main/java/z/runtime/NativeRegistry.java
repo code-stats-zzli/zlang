@@ -30,15 +30,22 @@ public final class NativeRegistry {
         public final Consumer<String> out;
         public final ObjectTable table;
         public final AnnotationStore annotations;
+        public final NativeRegistry registry;
 
         public Context(Consumer<String> out, ObjectTable table) {
-            this(out, table, new AnnotationStore());
+            this(out, table, new AnnotationStore(), null);
         }
 
         public Context(Consumer<String> out, ObjectTable table, AnnotationStore annotations) {
+            this(out, table, annotations, null);
+        }
+
+        public Context(Consumer<String> out, ObjectTable table, AnnotationStore annotations,
+                       NativeRegistry registry) {
             this.out = out;
             this.table = table;
             this.annotations = annotations == null ? new AnnotationStore() : annotations;
+            this.registry = registry;
         }
     }
 
@@ -62,6 +69,8 @@ public final class NativeRegistry {
     private FsService fs;
     private CodecService codec = new CodecService();
     private NetService net = new NetService(false, null);
+    /** 已加载类的实例字段声明（供序列化/反序列化安全构造对象，禁止任意宿主类反射）。 */
+    private Map<String, Map<String, ZType>> typeFields = Collections.emptyMap();
 
     public NativeRegistry() {}
 
@@ -226,6 +235,22 @@ public final class NativeRegistry {
                 (a, c) -> newString(c, Values.print(a.get(0))));
         r.register("object", "instanceOf", Arrays.asList(ZType.OBJECT, ZType.STRING), ZType.BOOLEAN,
                 (a, c) -> instanceOf(a.get(0), stringArg(a, 1)));
+        // 序列化/反序列化白名单：仅读写 Z 对象的实例字段，不触碰任何宿主 Java 对象
+        r.register("object", "typeOf", ZType.OBJECT, ZType.STRING,
+                (a, c) -> newString(c, typeTag(a.get(0))));
+        r.register("object", "fieldNames", ZType.OBJECT, stringArray,
+                (a, c) -> newStringArray(c, instanceFieldNames(a.get(0))));
+        r.register("object", "fieldType", Arrays.asList(ZType.OBJECT, ZType.STRING), ZType.STRING,
+                (a, c) -> newString(c, fieldTypeTag(a.get(0), stringArg(a, 1), c)));
+        r.register("object", "getField", Arrays.asList(ZType.OBJECT, ZType.STRING), ZType.OBJECT,
+                (a, c) -> getField(a.get(0), stringArg(a, 1)));
+        r.register("object", "setField", Arrays.asList(ZType.OBJECT, ZType.STRING, ZType.OBJECT), ZType.VOID,
+                (a, c) -> {
+                    setField(a.get(0), stringArg(a, 1), a.get(2), c);
+                    return null;
+                });
+        r.register("object", "alloc", ZType.STRING, ZType.OBJECT,
+                (a, c) -> allocZObject(stringArg(a, 0), c));
         r.register("annotation", "classNames", ZType.VOID, stringArray,
                 (a, c) -> newStringArray(c, c.annotations.classNames()));
         r.register("annotation", "classAnnotations", ZType.STRING, stringArray,
@@ -543,6 +568,110 @@ public final class NativeRegistry {
         if (value instanceof Float) return "Float".equals(simple) || "float".equals(simple);
         if (value instanceof Double) return "Double".equals(simple) || "double".equals(simple);
         return false;
+    }
+
+    /** 运行期精确类型标签：null / 基本类型 / String / T[] / Z 类名。 */
+    private static String typeTag(Object value) {
+        if (value == null) return "null";
+        if (value instanceof ZString) return "String";
+        if (value instanceof ZArray) return ((ZArray) value).elementType().descriptor() + "[]";
+        if (value instanceof ZObject) return ((ZObject) value).className;
+        if (value instanceof Boolean) return "boolean";
+        if (value instanceof Byte) return "byte";
+        if (value instanceof Short) return "short";
+        if (value instanceof Character) return "char";
+        if (value instanceof Integer) return "int";
+        if (value instanceof Long) return "long";
+        if (value instanceof Float) return "float";
+        if (value instanceof Double) return "double";
+        throw new IllegalArgumentException("不支持的 Z 值类型: " + value.getClass().getName());
+    }
+
+    private static String descriptorOf(ZType type) {
+        if (type.kind == ZType.Kind.REF && type.className == null) return "Object";
+        return type.descriptor();
+    }
+
+    private static List<String> instanceFieldNames(Object value) {
+        if (!(value instanceof ZObject)) return Collections.emptyList();
+        List<String> names = new ArrayList<>(((ZObject) value).fields.keySet());
+        Collections.sort(names);
+        return names;
+    }
+
+    private static String fieldTypeTag(Object value, String field, Context c) {
+        if (value instanceof ZObject) {
+            ZObject obj = (ZObject) value;
+            Map<String, ZType> declared = c.registry == null
+                    ? null : c.registry.typeFields().get(obj.className);
+            if (declared != null && declared.containsKey(field)) return descriptorOf(declared.get(field));
+            if (obj.fields.containsKey(field)) return typeTag(obj.fields.get(field));
+        }
+        return "";
+    }
+
+    private static Object getField(Object value, String field) {
+        if (!(value instanceof ZObject)) {
+            throw new IllegalArgumentException("getField 仅支持 Z 对象: " + typeTag(value));
+        }
+        ZObject obj = (ZObject) value;
+        if (!obj.fields.containsKey(field)) {
+            throw new IllegalArgumentException("对象没有字段: " + obj.className + "." + field);
+        }
+        return obj.fields.get(field);
+    }
+
+    private static void setField(Object value, String field, Object raw, Context c) {
+        if (!(value instanceof ZObject)) {
+            throw new IllegalArgumentException("setField 仅支持 Z 对象: " + typeTag(value));
+        }
+        ZObject obj = (ZObject) value;
+        Object target = raw;
+        Map<String, ZType> declared = c.registry == null
+                ? null : c.registry.typeFields().get(obj.className);
+        if (declared != null) {
+            ZType type = declared.get(field);
+            if (type == null) throw new IllegalArgumentException("未知字段: " + obj.className + "." + field);
+            target = Values.convertWithTable(raw, type, c.table);
+        } else if (obj.fields.containsKey(field)) {
+            ZType inferred = inferType(obj.fields.get(field));
+            if (inferred != null) target = Values.convertWithTable(raw, inferred, c.table);
+        }
+        obj.fields.put(field, target);
+    }
+
+    private static ZType inferType(Object value) {
+        if (value == null) return ZType.OBJECT;
+        if (value instanceof ZString) return ZType.STRING;
+        if (value instanceof ZArray) return ZType.array(((ZArray) value).elementType());
+        if (value instanceof ZObject) {
+            ZObject obj = (ZObject) value;
+            ZType primitive = Values.primitiveOfWrapper(obj.className);
+            return primitive == null ? ZType.ref(obj.className) : primitive;
+        }
+        if (value instanceof Boolean) return ZType.BOOLEAN;
+        if (value instanceof Byte) return ZType.BYTE;
+        if (value instanceof Short) return ZType.SHORT;
+        if (value instanceof Character) return ZType.CHAR;
+        if (value instanceof Integer) return ZType.INT;
+        if (value instanceof Long) return ZType.LONG;
+        if (value instanceof Float) return ZType.FLOAT;
+        if (value instanceof Double) return ZType.DOUBLE;
+        return null;
+    }
+
+    /** 按已知 Z 类声明分配空对象并填充字段零值；严禁构造任意宿主类。 */
+    private static ZObject allocZObject(String className, Context c) {
+        Map<String, ZType> declared = c.registry == null
+                ? null : c.registry.typeFields().get(className);
+        if (declared == null) throw new IllegalArgumentException("未知 Z 类，无法反序列化: " + className);
+        ZObject obj = c.table == null ? new ZObject(0, className)
+                : new ZObject(c.table.allocateOid(), className);
+        for (Map.Entry<String, ZType> e : declared.entrySet()) {
+            obj.fields.put(e.getKey(), e.getValue().zeroValue());
+        }
+        if (c.table != null) c.table.put(obj);
+        return obj;
     }
 
     private static boolean objectEquals(Object a, Object b) {
