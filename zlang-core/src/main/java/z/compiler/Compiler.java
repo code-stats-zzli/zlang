@@ -196,14 +196,12 @@ public final class Compiler {
                     sig.isStatic = m.isStatic;
                     sig.isAbstract = true;
                     sig.returnType = eraseGeneric(m.returnType, cls, m);
-                    sig.genericReturnType = m.returnType;
                     sig.annotations.putAll(annotationData(m.annotations));
                     sig.typeParams.addAll(m.typeParams);
                     sig.typeBounds.putAll(m.typeBounds);
                     for (Ast.Param p : m.params) {
                         sig.params.add(p.name);
                         sig.paramTypes.add(eraseGeneric(p.type, cls, m));
-                        sig.genericParamTypes.add(p.type);
                     }
                     cc.methods.put(Bytecode.methodKey(m.name, sig.paramTypes), sig);
                 }
@@ -344,11 +342,9 @@ public final class Compiler {
         for (Ast.Param p : m.params) {
             mc.params.add(p.name);
             mc.paramTypes.add(eraseGeneric(p.type, ownerCls, m));
-            mc.genericParamTypes.add(p.type);
             e.locals.add(p.name);
         }
         mc.returnType = eraseGeneric(m.returnType, ownerCls, m);
-        mc.genericReturnType = m.returnType;
         e.exec(m.body);
         if (m.returnType.isVoid()) e.emit(Bytecode.Instr.of(Bytecode.Op.RETURN));
         else e.emit(Bytecode.Instr.of(Bytecode.Op.PUSH_CONST, m.returnType.zeroValue()), Bytecode.Instr.of(Bytecode.Op.RETURN));
