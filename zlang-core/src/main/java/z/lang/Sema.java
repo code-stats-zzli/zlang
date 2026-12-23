@@ -1132,6 +1132,7 @@ public final class Sema {
 
     private boolean isAssignable(ZType target, ZType source, Ast.Expr expr) {
         if (expr instanceof Ast.Literal && ((Ast.Literal) expr).value == null && target.isReference()) return true;
+        if (source == ZType.NULL && target.isReference()) return true;
         if (target.equals(source)) return true;
         if (target.isNumeric() && source.isNumeric() && target.rank() >= source.rank()) return true;
         if (target.isReference() && source.kind == ZType.Kind.REF && target.className == null) return true;

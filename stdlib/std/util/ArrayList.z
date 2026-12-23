@@ -40,6 +40,15 @@ public class ArrayList implements List {
         this.size = this.size + 1;
     }
 
+    /** 在指定下标插入元素，供有序集合（TreeMap/TreeSet）维护排序键。 */
+    public void add(int index, Object value) {
+        if (index < 0 || index > this.size) throw new IndexOutOfBoundsException("ArrayList.add: " + index);
+        if (this.size == this.data.length) grow();
+        for (int i = this.size; i > index; i--) this.data[i] = this.data[i - 1];
+        this.data[index] = value;
+        this.size = this.size + 1;
+    }
+
     public Object get(int index) {
         if (index < 0 || index >= this.size) throw new IndexOutOfBoundsException("ArrayList.get: " + index);
         return this.data[index];
@@ -78,7 +87,7 @@ public class ArrayList implements List {
     }
 
     public Iterator iterator() {
-        return new ArrayListIterator(this);
+        return new ArrayListIterator(this.toArray());
     }
 
     public String toString() {

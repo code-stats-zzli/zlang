@@ -1,22 +1,22 @@
 package std.util;
 
-/** ArrayList 的 fail-fast 简化迭代器（按快照下标遍历）。 */
+/** ArrayList 的快照迭代器（按 toArray() 快照下标遍历，无循环依赖）。 */
 public class ArrayListIterator implements Iterator {
-    private ArrayList list;
+    private Object[] items;
     private int cursor;
 
-    public ArrayListIterator(ArrayList list) {
-        this.list = list;
+    public ArrayListIterator(Object[] items) {
+        this.items = items;
         this.cursor = 0;
     }
 
     public boolean hasNext() {
-        return this.cursor < this.list.size();
+        return this.cursor < this.items.length;
     }
 
     public Object next() {
         if (!this.hasNext()) throw new NoSuchElementException("ArrayListIterator.next");
-        Object value = this.list.get(this.cursor);
+        Object value = this.items[this.cursor];
         this.cursor = this.cursor + 1;
         return value;
     }
