@@ -349,6 +349,9 @@ public final class Compiler {
         }
         mc.returnType = eraseGeneric(m.returnType, ownerCls, m);
         mc.genericReturnType = m.returnType;
+        if ("removeFirst".equals(m.name)) {
+            System.err.println("[DEBUG compileMethod] removeFirst returnType=" + m.returnType + " genericReturnType=" + mc.genericReturnType);
+        }
         e.exec(m.body);
         if (m.returnType.isVoid()) e.emit(Bytecode.Instr.of(Bytecode.Op.RETURN));
         else e.emit(Bytecode.Instr.of(Bytecode.Op.PUSH_CONST, m.returnType.zeroValue()), Bytecode.Instr.of(Bytecode.Op.RETURN));
