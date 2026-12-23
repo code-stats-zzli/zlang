@@ -236,11 +236,14 @@ public final class Zbc3 {
             if ("<clinit>".equals(m.name)) continue;
             List<Ast.Param> params = new ArrayList<>();
             for (int i = 0; i < m.paramTypes.size(); i++) {
-                params.add(new Ast.Param(m.params.get(i), m.paramTypes.get(i)));
+                ZType genericType = i < m.genericParamTypes.size()
+                        ? m.genericParamTypes.get(i) : m.paramTypes.get(i);
+                params.add(new Ast.Param(m.params.get(i), genericType));
             }
+            ZType genericReturn = m.genericReturnType != null ? m.genericReturnType : m.returnType;
             Ast.Expr defaultExpr = cls.annotationDefaults.containsKey(m.name)
                     ? signatureValue(cls.annotationDefaults.get(m.name)) : null;
-            methods.add(new Ast.MethodDecl(m.name, m.returnType, params, null,
+            methods.add(new Ast.MethodDecl(m.name, genericReturn, params, null,
                     m.isStatic, false, null, false, null, new ArrayList<String>(), m.isFinal,
                     m.isAbstract, signatureAnnotations(m.annotations), defaultExpr,
                     m.typeParams, m.typeBounds));
@@ -338,6 +341,8 @@ public final class Zbc3 {
         }
         for (ZType t : m.paramTypes) addPool(t.persist(), pool, index);
         addPool(m.returnType.persist(), pool, index);
+        if (m.genericReturnType != null) addPool(m.genericReturnType.persist(), pool, index);
+        for (ZType t : m.genericParamTypes) addPool(t.persist(), pool, index);
         for (Bytecode.Instr ins : m.code) {
             if (ins.a instanceof String) addPool((String) ins.a, pool, index);
             if (ins.b instanceof String) addPool((String) ins.b, pool, index);
@@ -447,6 +452,13 @@ public final class Zbc3 {
             for (int i = 0; i < methodBoundCount; i++) {
                 String name = readUTF(in);
                 m.typeBounds.put(name, ZType.parse(readUTF(in)));
+            }
+        }
+        if (version >= 7) {
+            m.genericReturnType = ZType.parse(readUTF(in));
+            int genericParamCount = in.readInt();
+            for (int i = 0; i < genericParamCount; i++) {
+                m.genericParamTypes.add(ZType.parse(readUTF(in)));
             }
         }
         int codeSize = in.readInt();

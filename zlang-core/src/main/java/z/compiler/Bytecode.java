@@ -101,6 +101,9 @@ public final class Bytecode {
         /** 方法级类型参数及其上界（泛型方法）。 */
         public final List<String> typeParams = new ArrayList<>();
         public final Map<String, ZType> typeBounds = new LinkedHashMap<>();
+        /** 未擦除的泛型签名类型（含类型变量 T），供无源码符号表还原。 */
+        public ZType genericReturnType;
+        public final List<ZType> genericParamTypes = new ArrayList<>();
 
         public MethodCode(String name) { this.name = name; }
     }
