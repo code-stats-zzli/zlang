@@ -418,10 +418,11 @@ public final class Sema {
                 inInitializer = false;
             }
         }
-        // 接口契约校验：实现类或其父类必须提供接口声明的全部方法签名。
-        Set<String> inheritedMethods = new HashSet<>(methods);
+        // 接口契约校验：实现类或其父类必须提供接口声明的全部方法签名（擦除型变量后比较）。
+        Set<String> inheritedMethods = new HashSet<>();
+        for (Ast.MethodDecl m : c.methods) inheritedMethods.add(erasedSignature(m, c.typeParams));
         for (Ast.ClassDecl p = superCls; p != null; ) {
-            for (Ast.MethodDecl pm : p.methods) inheritedMethods.add(signature(pm));
+            for (Ast.MethodDecl pm : p.methods) inheritedMethods.add(erasedSignature(pm, p.typeParams));
             String next = p.superClass == null ? null : resolve(p.superClass);
             p = next == null ? null : classes.get(next);
         }
@@ -445,7 +446,7 @@ public final class Sema {
             Set<String> implemented = new HashSet<>();
             for (Ast.ClassDecl p = c; p != null; ) {
                 for (Ast.MethodDecl pm : p.methods) {
-                    if (!pm.isAbstract && pm.body != null) implemented.add(signature(pm));
+                    if (!pm.isAbstract && pm.body != null) implemented.add(erasedSignature(pm, p.typeParams));
                 }
                 String next = p.superClass == null ? null : resolve(p.superClass);
                 p = next == null ? null : classes.get(next);
@@ -453,7 +454,7 @@ public final class Sema {
             Set<String> required = new HashSet<>();
             for (Ast.ClassDecl p = superCls; p != null; ) {
                 for (Ast.MethodDecl pm : p.methods) {
-                    if (pm.isAbstract) required.add(signature(pm));
+                    if (pm.isAbstract) required.add(erasedSignature(pm, p.typeParams));
                 }
                 String next = p.superClass == null ? null : resolve(p.superClass);
                 p = next == null ? null : classes.get(next);
@@ -1603,7 +1604,7 @@ public final class Sema {
         if (full == null) return;
         Ast.ClassDecl iface = classes.get(full);
         if (iface == null) return;
-        for (Ast.MethodDecl m : iface.methods) out.add(signature(m));
+        for (Ast.MethodDecl m : iface.methods) out.add(erasedSignature(m, iface.typeParams));
         for (String parent : iface.interfaces) collectInterfaceAbstracts(resolve(parent), out);
     }
 
@@ -1612,6 +1613,16 @@ public final class Sema {
         for (int i = 0; i < m.params.size(); i++) {
             if (i > 0) sb.append(',');
             sb.append(m.params.get(i).type.descriptor());
+        }
+        return sb.append(')').toString();
+    }
+
+    /** 擦除型变量后的方法签名：用于接口实现/抽象方法契约匹配（不同类的同名型变量视为等价）。 */
+    private static String erasedSignature(Ast.MethodDecl m, List<String> typeParams) {
+        StringBuilder sb = new StringBuilder(m.name).append('(');
+        for (int i = 0; i < m.params.size(); i++) {
+            if (i > 0) sb.append(',');
+            sb.append(Generics.erase(m.params.get(i).type, typeParams).descriptor());
         }
         return sb.append(')').toString();
     }

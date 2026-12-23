@@ -22,11 +22,11 @@ public class Collections {
         throw new IllegalArgumentException("Collections.compare: 不支持的自然序类型，请提供 Comparator");
     }
 
-    public static <T> void sort(List<T> list) {
+    public static void sort(List list) {
         sort(list, null);
     }
 
-    public static <T> void sort(List<T> list, Comparator<T> cmp) {
+    public static void sort(List list, Comparator cmp) {
         Object[] items = list.toArray();
         for (int i = 1; i < items.length; i++) {
             Object key = items[i];
@@ -38,40 +38,40 @@ public class Collections {
             items[j + 1] = key;
         }
         list.clear();
-        for (int i = 0; i < items.length; i++) list.add((T) items[i]);
+        for (int i = 0; i < items.length; i++) list.add(items[i]);
     }
 
-    private static <T> int order(Object a, Object b, Comparator<T> cmp) {
-        return cmp == null ? compare(a, b) : cmp.compare((T) a, (T) b);
+    private static int order(Object a, Object b, Comparator cmp) {
+        return cmp == null ? compare(a, b) : cmp.compare(a, b);
     }
 
-    public static <T> void reverse(List<T> list) {
+    public static void reverse(List list) {
         Object[] items = list.toArray();
         list.clear();
-        for (int i = items.length - 1; i >= 0; i--) list.add((T) items[i]);
+        for (int i = items.length - 1; i >= 0; i--) list.add(items[i]);
     }
 
-    public static <T> void fill(List<T> list, T value) {
+    public static void fill(List list, Object value) {
         int n = list.size();
         list.clear();
         for (int i = 0; i < n; i++) list.add(value);
     }
 
-    public static <T> T max(List<T> list, Comparator<T> cmp) {
+    public static Object max(List list, Comparator cmp) {
         if (list.isEmpty()) throw new NoSuchElementException("Collections.max");
-        T best = list.get(0);
+        Object best = list.get(0);
         for (int i = 1; i < list.size(); i++) {
-            T cur = list.get(i);
+            Object cur = list.get(i);
             if (order(cur, best, cmp) > 0) best = cur;
         }
         return best;
     }
 
-    public static <T> T min(List<T> list, Comparator<T> cmp) {
+    public static Object min(List list, Comparator cmp) {
         if (list.isEmpty()) throw new NoSuchElementException("Collections.min");
-        T best = list.get(0);
+        Object best = list.get(0);
         for (int i = 1; i < list.size(); i++) {
-            T cur = list.get(i);
+            Object cur = list.get(i);
             if (order(cur, best, cmp) < 0) best = cur;
         }
         return best;

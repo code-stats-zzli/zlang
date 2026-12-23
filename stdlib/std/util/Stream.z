@@ -13,11 +13,11 @@ public class Stream<T> {
         this.items = items;
     }
 
-    public static <T> Stream<T> of(T[] items) {
+    public static <T> Stream<T> of(Object[] items) {
         return new Stream<T>(items);
     }
 
-    public static <T> Stream<T> of(ArrayList<T> list) {
+    public static <T> Stream<T> ofList(ArrayList<T> list) {
         return new Stream<T>(list.toArray());
     }
 
@@ -29,12 +29,12 @@ public class Stream<T> {
         return new Stream<T>(kept.toArray());
     }
 
-    public <R> Stream<R> map(Function<T, R> f) {
+    public Stream<T> map(Function<T, T> f) {
         Object[] mapped = new Object[this.items.length];
         for (int i = 0; i < this.items.length; i++) {
             mapped[i] = f.apply((T) this.items[i]);
         }
-        return new Stream<R>(mapped);
+        return new Stream<T>(mapped);
     }
 
     public void forEach(Consumer<T> c) {
