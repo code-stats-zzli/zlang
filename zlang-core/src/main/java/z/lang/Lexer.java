@@ -267,8 +267,11 @@ public final class Lexer {
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);
             if (c == '_') {
-                if (i == 0 || i == s.length() - 1 || prevUnderscore
-                        || !Character.isDigit(s.charAt(i - 1)) || !Character.isDigit(s.charAt(i + 1))) {
+                char before = i > 0 ? s.charAt(i - 1) : 0;
+                char after = i + 1 < s.length() ? s.charAt(i + 1) : 0;
+                boolean prefixMarker = before == 'x' || before == 'X' || before == 'b' || before == 'B';
+                if (i == 0 || i == s.length() - 1 || prevUnderscore || prefixMarker
+                        || !Character.isLetterOrDigit(before) || !Character.isLetterOrDigit(after)) {
                     throw new IllegalArgumentException("LEX " + sl + ":" + sc + " 非法的数字下划线: " + s);
                 }
                 prevUnderscore = true;

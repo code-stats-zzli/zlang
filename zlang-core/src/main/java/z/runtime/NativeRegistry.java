@@ -299,6 +299,8 @@ public final class NativeRegistry {
                     for (int i = 0; i < len; i++) dst.set(dstPos + i, src.get(srcPos + i));
                     return null;
                 });
+        r.register("system", "assertionsEnabled", Collections.emptyList(), ZType.BOOLEAN,
+                (a, c) -> Assertions.enabled());
         r.register("reflect", "classNames", ZType.VOID, stringArray,
                 (a, c) -> newStringArray(c, c.annotations.classNames()));
         r.register("reflect", "methodNames", ZType.STRING, stringArray,

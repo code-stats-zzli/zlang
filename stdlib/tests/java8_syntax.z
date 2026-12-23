@@ -1,0 +1,110 @@
+import std.lang.IllegalArgumentException;
+import std.lang.IllegalStateException;
+import std.lang.RuntimeException;
+
+extern boolean system.assertionsEnabled();
+
+/** Java 8 词法、修饰符、varargs、multi-catch 与 assert 的语言级测试。 */
+public class VarargsSample {
+    public volatile int counter;
+    public transient String cache;
+
+    public VarargsSample() {
+        this.counter = 0;
+        this.cache = "cached";
+    }
+
+    public int sum(String label, int... values) {
+        int total = 0;
+        for (int i = 0; i < values.length; i++) total += values[i];
+        return total;
+    }
+
+    public static String join(String sep, String... parts) {
+        String out = "";
+        for (int i = 0; i < parts.length; i++) {
+            if (i > 0) out = out + sep;
+            out = out + parts[i];
+        }
+        return out;
+    }
+}
+
+public static int sumAll(int... xs) {
+    int s = 0;
+    for (int i = 0; i < xs.length; i++) s += xs[i];
+    return s;
+}
+
+public static void testNumericLiterals() {
+    if (0b1010 != 10) throw new AssertionError("binary");
+    if (0B11_00 != 12) throw new AssertionError("binary underscore");
+    if (077 != 63) throw new AssertionError("octal");
+    if (0_77L != 63L) throw new AssertionError("octal long underscore");
+    if (1_000_000 != 1000000) throw new AssertionError("decimal underscore");
+    if (0xFF_FF != 65535) throw new AssertionError("hex underscore");
+    if (1_2.5 != 12.5) throw new AssertionError("float underscore");
+}
+
+public static void testModifiers() {
+    VarargsSample s = new VarargsSample();
+    s.counter = 7;
+    s.cache = "temp";
+    if (s.counter != 7) throw new AssertionError("volatile field");
+    if (s.cache.equals("temp") == false) throw new AssertionError("transient field");
+}
+
+public static void testVarargs() {
+    VarargsSample s = new VarargsSample();
+    if (s.sum("a", 1, 2, 3) != 6) throw new AssertionError("instance varargs");
+    if (s.sum("b") != 0) throw new AssertionError("empty varargs");
+    int[] arr = new int[]{4, 5, 6};
+    if (s.sum("c", arr) != 15) throw new AssertionError("direct array varargs");
+    if (VarargsSample.join("-", "x", "y", "z").equals("x-y-z") == false) {
+        throw new AssertionError("static varargs");
+    }
+    if (sumAll(10, 20, 30) != 60) throw new AssertionError("function varargs");
+    if (sumAll() != 0) throw new AssertionError("function empty varargs");
+}
+
+public static void testMultiCatch() {
+    String caught = "";
+    try {
+        throw new IllegalArgumentException("bad");
+    } catch (IllegalArgumentException | IllegalStateException e) {
+        caught = e.getMessage();
+    }
+    if (caught.equals("bad") == false) throw new AssertionError("multi-catch first");
+
+    caught = "";
+    try {
+        throw new IllegalStateException("oops");
+    } catch (IllegalArgumentException | IllegalStateException e) {
+        caught = e.getMessage();
+    }
+    if (caught.equals("oops") == false) throw new AssertionError("multi-catch second");
+
+    boolean unhandled = false;
+    try {
+        try {
+            throw new IllegalArgumentException("nested");
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            throw new RuntimeException(e.getMessage());
+        }
+    } catch (RuntimeException e) {
+        unhandled = e.getMessage().equals("nested");
+    }
+    if (unhandled == false) throw new AssertionError("multi-catch rethrow");
+}
+
+public static void testAssert() {
+    assert true : "should not fail";
+    if (system.assertionsEnabled() == false) return;
+    boolean failed = false;
+    try {
+        assert 1 == 2 : "assert failed as expected";
+    } catch (AssertionError e) {
+        failed = true;
+    }
+    if (failed == false) throw new AssertionError("assert did not trigger");
+}

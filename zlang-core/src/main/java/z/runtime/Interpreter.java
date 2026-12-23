@@ -690,8 +690,8 @@ public final class Interpreter {
             if (Assertions.enabled() && !truthy(eval(s.condition, env))) {
                 Ast.Expr msg = s.message == null
                         ? new Ast.Literal(s.token, "Assertion failed", ZType.STRING) : s.message;
-                Ast.New err = new Ast.New("std.lang.AssertionError",
-                        Collections.singletonList(msg), s.token, false);
+                Ast.New err = new Ast.New(s.token, "std.lang.AssertionError",
+                        Collections.singletonList(msg));
                 throw new ZThrowSignal(eval(err, env));
             }
             return;

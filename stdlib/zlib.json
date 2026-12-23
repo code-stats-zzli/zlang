@@ -24,7 +24,7 @@
     "object.unbox", "object.typeOf", "object.fieldNames", "object.fieldType", "object.getField",
     "object.setField", "object.alloc",
     "array.length", "array.elementType", "array.get", "array.set", "array.allocate",
-    "system.arraycopy",
+    "system.arraycopy", "system.assertionsEnabled",
     "codec.base64Encode", "codec.base64EncodeBytes", "codec.base64Decode",
     "codec.hexEncode", "codec.hexDecode", "codec.urlEncode", "codec.urlDecode",
     "codec.encode", "codec.decode", "codec.zip", "codec.unzip",
