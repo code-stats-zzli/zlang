@@ -1,0 +1,10 @@
+package std.util;
+
+/** 先进先出队列契约。 */
+public interface Queue extends Iterable {
+    boolean offer(Object value);
+    Object poll();
+    Object peek();
+    int size();
+    boolean isEmpty();
+}

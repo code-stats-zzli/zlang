@@ -1,0 +1,6 @@
+package std.util;
+
+/** 可迭代对象契约：实现该接口即可用于 for (T x : iterable)。 */
+public interface Iterable {
+    Iterator iterator();
+}

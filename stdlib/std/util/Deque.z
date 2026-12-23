@@ -1,0 +1,11 @@
+package std.util;
+
+/** 双端队列契约。 */
+public interface Deque extends Queue {
+    void addFirst(Object value);
+    void addLast(Object value);
+    Object removeFirst();
+    Object removeLast();
+    Object getFirst();
+    Object getLast();
+}
