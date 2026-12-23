@@ -83,7 +83,8 @@ class AbstractAndConstructorOverloadTest {
         assertEquals(2, sig.constructors.size());
 
         Bytecode.MethodCode area = restoredShape.methods.get("area()");
-        assertEquals(true, area == null ? null : area.isAbstract);
+        org.junit.jupiter.api.Assertions.assertNotNull(area);
+        assertTrue(area.isAbstract);
     }
 
     @Test

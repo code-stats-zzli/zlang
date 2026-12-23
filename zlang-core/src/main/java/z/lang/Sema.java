@@ -452,8 +452,12 @@ public final class Sema {
             if (delegated != null) {
                 List<ZType> argTypes = new ArrayList<>();
                 for (Ast.Expr a : delegated.args) argTypes.add(typeOf(a, env, c, false));
-                if (findConstructor(c, argTypes) == null) {
+                Ast.ConstructorDecl target = findConstructor(c, argTypes);
+                if (target == null) {
                     throw typeError(delegated.token, "没有匹配的构造器: " + c.name);
+                }
+                if (target == ctor || firstThisCall(target) != null) {
+                    throw typeError(delegated.token, "构造器 this(...) 委托不允许循环或链式调用");
                 }
                 inInitializer = true;
                 for (Ast.Expr a : delegated.args) typeOf(a, env, c, false);
