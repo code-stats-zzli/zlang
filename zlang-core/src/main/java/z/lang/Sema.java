@@ -28,6 +28,8 @@ public final class Sema {
     /** 最近一次泛型方法调用解析出的返回类型与类型变量推断结果。 */
     private ZType lastGenericReturn;
     private Map<String, ZType> lastInferredTypes = Collections.emptyMap();
+    /** 最近一次方法匹配时，接收者类级类型变量 → 具体实参的替换（如 T -> String）。 */
+    private Map<String, ZType> lastReceiverSubst = Collections.emptyMap();
 
     private Sema(Ast.Program program, List<Ast.ClassDecl> externalClasses, NativeRegistry natives) {
         this.program = program;
@@ -1059,7 +1061,7 @@ public final class Sema {
             Ast.ClassDecl cls = classOf(objectType);
             if (cls == null) throw typeError(f.token, "未知类型: " + objectType);
             Ast.MethodDecl m = findMethodInClass(cls, f.name, argTypes, false, f.token,
-                    cls.typeParams, call.args, call.typeArgs);
+                    cls.typeParams, call.args, call.typeArgs, objectType);
             if (m.isPrivate && owner != null && !owner.qualifiedName().equals(cls.qualifiedName())) {
                 throw typeError(f.token, "不能访问私有方法 " + cls.name + "." + f.name);
             }
@@ -1084,16 +1086,24 @@ public final class Sema {
     private Ast.MethodDecl findMethodInClass(Ast.ClassDecl cls, String name,
                                              List<ZType> argTypes, boolean requireStatic,
                                              Token token, List<String> typeParams) {
-        return findMethodInClass(cls, name, argTypes, requireStatic, token, typeParams, null, null);
+        return findMethodInClass(cls, name, argTypes, requireStatic, token, typeParams, null, null, null);
     }
 
     private Ast.MethodDecl findMethodInClass(Ast.ClassDecl cls, String name,
                                              List<ZType> argTypes, boolean requireStatic,
                                              Token token, List<String> typeParams,
                                              List<Ast.Expr> callArgs, List<ZType> explicitTypeArgs) {
+        return findMethodInClass(cls, name, argTypes, requireStatic, token, typeParams, callArgs, explicitTypeArgs, null);
+    }
+
+    private Ast.MethodDecl findMethodInClass(Ast.ClassDecl cls, String name,
+                                             List<ZType> argTypes, boolean requireStatic,
+                                             Token token, List<String> typeParams,
+                                             List<Ast.Expr> callArgs, List<ZType> explicitTypeArgs,
+                                             ZType receiver) {
         List<Ast.MethodDecl> all = new ArrayList<>();
         collectMethods(cls, all, new HashSet<String>());
-        return findMethod(all, name, argTypes, requireStatic, token, typeParams, callArgs, explicitTypeArgs);
+        return findMethod(all, name, argTypes, requireStatic, token, typeParams, callArgs, explicitTypeArgs, receiver);
     }
 
     /** 沿父类链与接口链收集方法（子类优先，去重防菱形继承）。 */
@@ -1125,12 +1135,32 @@ public final class Sema {
                                       List<ZType> argTypes, boolean requireStatic, Token token,
                                       List<String> typeParams, List<Ast.Expr> callArgs,
                                       List<ZType> explicitTypeArgs) {
+        return findMethod(methods, name, argTypes, requireStatic, token, typeParams, callArgs,
+                explicitTypeArgs, null);
+    }
+
+    private Ast.MethodDecl findMethod(List<Ast.MethodDecl> methods, String name,
+                                      List<ZType> argTypes, boolean requireStatic, Token token,
+                                      List<String> typeParams, List<Ast.Expr> callArgs,
+                                      List<ZType> explicitTypeArgs, ZType receiver) {
         lastGenericReturn = null;
         lastInferredTypes = Collections.emptyMap();
+        lastReceiverSubst = Collections.emptyMap();
+        Map<String, ZType> receiverSubst = new java.util.LinkedHashMap<>();
+        if (receiver != null && !receiver.typeArgs.isEmpty()) {
+            Ast.ClassDecl rc = classOf(receiver);
+            if (rc != null) {
+                List<String> tps = rc.typeParams;
+                for (int i = 0; i < tps.size() && i < receiver.typeArgs.size(); i++) {
+                    receiverSubst.put(tps.get(i), receiver.typeArgs.get(i));
+                }
+            }
+        }
         List<Ast.MethodDecl> candidates = new ArrayList<>();
         Ast.MethodDecl best = null;
         ZType bestReturn = null;
         Map<String, ZType> bestInferred = Collections.emptyMap();
+        Map<String, ZType> bestReceiverSubst = receiverSubst;
         for (Ast.MethodDecl m : methods) {
             if (!m.name.equals(name)) continue;
             if (requireStatic && !m.isStatic) continue;
@@ -1141,8 +1171,9 @@ public final class Sema {
             if (inferred == null) continue;
             boolean match = true;
             for (int i = 0; i < argTypes.size(); i++) {
+                ZType substituted = Generics.substitute(m.params.get(i).type, receiverSubst);
                 ZType expected = Generics.substitute(
-                        Generics.erase(m.params.get(i).type, typeParams), inferred).erase();
+                        Generics.erase(substituted, typeParams), inferred).erase();
                 if (callArgs != null && callArgs.get(i) instanceof Ast.Lambda) {
                     if (!isLambdaCompatible(expected, (Ast.Lambda) callArgs.get(i))) {
                         match = false;
@@ -1156,11 +1187,12 @@ public final class Sema {
             if (!match) continue;
             candidates.add(m);
             ZType returnType = Generics.substitute(
-                    Generics.erase(m.returnType, typeParams), inferred);
+                    Generics.substitute(m.returnType, receiverSubst), inferred);
             if (best == null || rank(m.params) < rank(best.params)) {
                 best = m;
                 bestReturn = returnType;
                 bestInferred = inferred;
+                bestReceiverSubst = receiverSubst;
             }
         }
         if (best == null) {
@@ -1170,6 +1202,7 @@ public final class Sema {
             lastGenericReturn = bestReturn;
             lastInferredTypes = bestInferred;
         }
+        lastReceiverSubst = bestReceiverSubst;
         return best;
     }
 
@@ -1284,7 +1317,8 @@ public final class Sema {
         for (int i = 0; i < params.size(); i++) {
             Ast.Expr arg = args.get(i);
             ZType actual = typeOf(arg, env, owner, isStatic);
-            ZType declared = Generics.erase(params.get(i).type,
+            ZType substituted = Generics.substitute(params.get(i).type, lastReceiverSubst);
+            ZType declared = Generics.erase(substituted,
                     declaring == null ? Collections.emptyList() : declaring.typeParams,
                     declaring == null ? Collections.emptyMap() : declaring.typeBounds);
             ZType expected = Generics.substitute(declared, lastInferredTypes);

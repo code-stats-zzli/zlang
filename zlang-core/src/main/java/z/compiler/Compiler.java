@@ -213,7 +213,7 @@ public final class Compiler {
             }
             List<ZType> paramTypes = new ArrayList<>();
             for (Ast.Param p : m.params) paramTypes.add(eraseGeneric(p.type, cls, m));
-            Bytecode.MethodCode mc = compileMethod(m, cls.qualifiedName());
+            Bytecode.MethodCode mc = compileMethod(m, cls.qualifiedName(), cls);
             mc.typeParams.addAll(m.typeParams);
             mc.typeBounds.putAll(m.typeBounds);
             cc.methods.put(Bytecode.methodKey(m.name, paramTypes), mc);
@@ -312,6 +312,10 @@ public final class Compiler {
     }
 
     private Bytecode.MethodCode compileMethod(Ast.MethodDecl m, String owner) {
+        return compileMethod(m, owner, null);
+    }
+
+    private Bytecode.MethodCode compileMethod(Ast.MethodDecl m, String owner, Ast.ClassDecl ownerCls) {
         Bytecode.MethodCode mc = new Bytecode.MethodCode(m.name);
         mc.owner = owner;
         mc.returnType = m.returnType;
@@ -323,13 +327,22 @@ public final class Compiler {
         e.ownerStaticFields = staticFieldNames.getOrDefault(owner, java.util.Collections.emptySet());
         e.typeParams = m.typeParams;
         e.typeBounds = m.typeBounds;
+        if (ownerCls != null) {
+            // 类级类型变量也要参与方法体内的类型擦除（如 T -> Object / 上界）。
+            java.util.List<String> tp = new java.util.ArrayList<>(ownerCls.typeParams);
+            tp.addAll(m.typeParams);
+            e.typeParams = tp;
+            java.util.Map<String, ZType> tb = new java.util.LinkedHashMap<>(ownerCls.typeBounds);
+            tb.putAll(m.typeBounds);
+            e.typeBounds = tb;
+        }
         e.locals.add("$this");
         for (Ast.Param p : m.params) {
             mc.params.add(p.name);
-            mc.paramTypes.add(eraseGeneric(p.type, null, m));
+            mc.paramTypes.add(eraseGeneric(p.type, ownerCls, m));
             e.locals.add(p.name);
         }
-        mc.returnType = eraseGeneric(m.returnType, null, m);
+        mc.returnType = eraseGeneric(m.returnType, ownerCls, m);
         e.exec(m.body);
         if (m.returnType.isVoid()) e.emit(Bytecode.Instr.of(Bytecode.Op.RETURN));
         else e.emit(Bytecode.Instr.of(Bytecode.Op.PUSH_CONST, m.returnType.zeroValue()), Bytecode.Instr.of(Bytecode.Op.RETURN));
@@ -583,7 +596,7 @@ public final class Compiler {
             if (expr instanceof Ast.Cast) {
                 Ast.Cast c = (Ast.Cast) expr;
                 expr(c.value);
-                emit(Bytecode.Instr.of(Bytecode.Op.CONVERT, c.type));
+                emit(Bytecode.Instr.of(Bytecode.Op.CONVERT, erased(c.type)));
                 return;
             }
             if (expr instanceof Ast.Lambda) {
