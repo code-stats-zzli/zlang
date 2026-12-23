@@ -934,7 +934,14 @@ public final class Sema {
         if (type.isArray()) return ZType.array(substitute(type.elementType, cls, receiver));
         if (type.className != null && cls.typeParams.contains(type.className)) {
             int i = cls.typeParams.indexOf(type.className);
-            if (!receiver.typeArgs.isEmpty() && i < receiver.typeArgs.size()) return receiver.typeArgs.get(i);
+            if (!receiver.typeArgs.isEmpty() && i < receiver.typeArgs.size()) {
+                ZType arg = receiver.typeArgs.get(i);
+                // 通配符接收者按捕获转换取上界：? extends T -> T，? super T / ? -> Object。
+                if (arg.kind == ZType.Kind.WILDCARD) {
+                    return arg.wildUpper == null ? ZType.OBJECT : arg.wildUpper;
+                }
+                return arg;
+            }
             ZType bound = cls.typeBounds.get(type.className);
             return bound == null ? ZType.OBJECT : bound.erase();
         }
