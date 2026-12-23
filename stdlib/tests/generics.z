@@ -1,0 +1,66 @@
+import std.util.ArrayList;
+import std.util.HashMap;
+import std.util.HashSet;
+import std.util.ArrayDeque;
+import std.util.LinkedList;
+import std.util.List;
+import std.util.Map;
+import std.util.Optional;
+
+/** 泛型集合、diamond、通配符与跨 .zbc 泛型返回类型推导。 */
+public static void testGenericCollectionsAndDiamond() {
+    ArrayList<String> names = new ArrayList<>();
+    names.add("alpha");
+    names.add("beta");
+    if (names.size() != 2) throw new AssertionError("size");
+    String first = names.get(0);
+    if (first.equals("alpha") == false) throw new AssertionError("get");
+
+    HashMap<String, String> map = new HashMap<>();
+    map.put("k", "v");
+    String got = map.get("k");
+    if (got.equals("v") == false) throw new AssertionError("map.get");
+
+    HashSet<String> set = new HashSet<>();
+    set.add("x");
+    set.add("y");
+    if (set.contains("x") == false) throw new AssertionError("set.contains");
+    if (set.size() != 2) throw new AssertionError("set.size");
+
+    ArrayDeque<String> deque = new ArrayDeque<>();
+    deque.addLast("head");
+    deque.addLast("tail");
+    String popped = deque.poll();
+    if (popped.equals("head") == false) throw new AssertionError("deque.poll");
+    if (deque.peek().equals("tail") == false) throw new AssertionError("deque.peek");
+}
+
+public static void testWildcards() {
+    ArrayList<String> strings = new ArrayList<>();
+    strings.add("s");
+    List<? extends String> readOnly = strings;
+    if (readOnly.size() != 1) throw new AssertionError("wildcard extends size");
+    String item = readOnly.get(0);
+    if (item.equals("s") == false) throw new AssertionError("wildcard extends get");
+
+    List<?> unbounded = strings;
+    if (unbounded.size() != 1) throw new AssertionError("unbounded size");
+
+    ArrayList<Object> objects = new ArrayList<>();
+    List<? super String> writeOnly = objects;
+    writeOnly.add("ok");
+    if (objects.size() != 1) throw new AssertionError("wildcard super add");
+}
+
+public static void testOptionalAndLinkedList() {
+    LinkedList<String> ll = new LinkedList<>();
+    ll.addFirst("a");
+    ll.addLast("b");
+    String head = ll.removeFirst();
+    if (head.equals("a") == false) throw new AssertionError("removeFirst");
+    if (ll.getFirst().equals("b") == false) throw new AssertionError("getFirst");
+
+    Optional<String> opt = Optional.of("present");
+    String v = opt.get();
+    if (v.equals("present") == false) throw new AssertionError("optional.get");
+}
