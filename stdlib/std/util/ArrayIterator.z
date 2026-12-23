@@ -1,0 +1,23 @@
+package std.util;
+
+/** 基于 Object[] 快照的通用迭代器。 */
+public class ArrayIterator implements Iterator {
+    private Object[] items;
+    private int cursor;
+
+    public ArrayIterator(Object[] items) {
+        this.items = items;
+        this.cursor = 0;
+    }
+
+    public boolean hasNext() {
+        return this.cursor < this.items.length;
+    }
+
+    public Object next() {
+        if (!this.hasNext()) throw new NoSuchElementException("ArrayIterator.next");
+        Object value = this.items[this.cursor];
+        this.cursor = this.cursor + 1;
+        return value;
+    }
+}

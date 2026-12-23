@@ -1,7 +1,7 @@
 package std.util;
 
 /** 线性表契约（泛型擦除后元素统一为 Object）。 */
-public interface List {
+public interface List extends Iterable {
     int size();
     boolean isEmpty();
     void add(Object value);

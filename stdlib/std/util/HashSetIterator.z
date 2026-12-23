@@ -1,0 +1,23 @@
+package std.util;
+
+/** HashSet 的快照迭代器。 */
+public class HashSetIterator implements Iterator {
+    private Object[] items;
+    private int cursor;
+
+    public HashSetIterator(Object[] items) {
+        this.items = items;
+        this.cursor = 0;
+    }
+
+    public boolean hasNext() {
+        return this.cursor < this.items.length;
+    }
+
+    public Object next() {
+        if (!this.hasNext()) throw new NoSuchElementException("HashSetIterator.next");
+        Object value = this.items[this.cursor];
+        this.cursor = this.cursor + 1;
+        return value;
+    }
+}

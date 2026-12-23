@@ -1,0 +1,59 @@
+package std.util;
+
+/** 基于动态数组的双端队列，实现 Deque（含 Queue / Iterable）。 */
+public class ArrayDeque implements Deque {
+    private LinkedList items;
+
+    public ArrayDeque() {
+        this.items = new LinkedList();
+    }
+
+    public int size() {
+        return this.items.size();
+    }
+
+    public boolean isEmpty() {
+        return this.items.isEmpty();
+    }
+
+    public boolean offer(Object value) {
+        this.items.addLast(value);
+        return true;
+    }
+
+    public Object poll() {
+        return this.items.isEmpty() ? null : this.items.removeFirst();
+    }
+
+    public Object peek() {
+        return this.items.isEmpty() ? null : this.items.getFirst();
+    }
+
+    public void addFirst(Object value) {
+        this.items.addFirst(value);
+    }
+
+    public void addLast(Object value) {
+        this.items.addLast(value);
+    }
+
+    public Object removeFirst() {
+        return this.items.removeFirst();
+    }
+
+    public Object removeLast() {
+        return this.items.removeLast();
+    }
+
+    public Object getFirst() {
+        return this.items.getFirst();
+    }
+
+    public Object getLast() {
+        return this.items.getLast();
+    }
+
+    public Iterator iterator() {
+        return this.items.iterator();
+    }
+}

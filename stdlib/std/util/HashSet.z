@@ -42,4 +42,8 @@ public class HashSet implements Set {
     public Object[] toArray() {
         return this.map.keys();
     }
+
+    public Iterator iterator() {
+        return new HashSetIterator(this.toArray());
+    }
 }

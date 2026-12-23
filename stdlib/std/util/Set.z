@@ -1,7 +1,7 @@
 package std.util;
 
 /** 不重复元素集合契约。 */
-public interface Set {
+public interface Set extends Iterable {
     int size();
     boolean isEmpty();
     boolean add(Object value);

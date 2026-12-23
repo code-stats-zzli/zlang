@@ -77,6 +77,10 @@ public class ArrayList implements List {
         return out;
     }
 
+    public Iterator iterator() {
+        return new ArrayListIterator(this);
+    }
+
     public String toString() {
         StringBuilder sb = new StringBuilder();
         sb.append("[");

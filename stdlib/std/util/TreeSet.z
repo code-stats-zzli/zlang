@@ -1,0 +1,59 @@
+package std.util;
+
+import std.util.Comparator;
+import std.util.Set;
+
+/** 按键有序的 Set，实现 Set 与 Iterable。 */
+public class TreeSet implements Set {
+    private TreeMap map;
+
+    public TreeSet() {
+        this.map = new TreeMap();
+    }
+
+    public TreeSet(Comparator cmp) {
+        this.map = new TreeMap(cmp);
+    }
+
+    public int size() {
+        return this.map.size();
+    }
+
+    public boolean isEmpty() {
+        return this.map.isEmpty();
+    }
+
+    public boolean add(Object value) {
+        if (this.map.containsKey(value)) return false;
+        this.map.put(value, true);
+        return true;
+    }
+
+    public boolean remove(Object value) {
+        return this.map.remove(value) != null;
+    }
+
+    public boolean contains(Object value) {
+        return this.map.containsKey(value);
+    }
+
+    public void clear() {
+        this.map.clear();
+    }
+
+    public Object first() {
+        return this.map.firstKey();
+    }
+
+    public Object last() {
+        return this.map.lastKey();
+    }
+
+    public Object[] toArray() {
+        return this.map.keys();
+    }
+
+    public Iterator iterator() {
+        return this.map.iterator();
+    }
+}
