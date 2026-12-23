@@ -580,11 +580,12 @@ public final class Sema {
         }
         if (stmt instanceof Ast.VarDecl) {
             Ast.VarDecl v = (Ast.VarDecl) stmt;
+            ZType declared = eraseOwnTypeVars(v.type, owner);
             if (v.initializer != null) {
                 ZType actual = typeOf(v.initializer, env, owner, isStatic);
-                requireAssignable(v.type, actual, v.token, "变量 " + v.name, v.initializer);
+                requireAssignable(declared, actual, v.token, "变量 " + v.name, v.initializer);
             }
-            env.define(v.name, v.type, v.isFinal);
+            env.define(v.name, declared, v.isFinal);
             return;
         }
         if (stmt instanceof Ast.ExprStmt) {
@@ -1499,6 +1500,12 @@ public final class Sema {
 
     private ZType genericsErase(ZType type, List<String> typeParams) {
         return Generics.erase(type, typeParams == null ? Collections.emptyList() : typeParams);
+    }
+
+    /** 擦除当前类的方法级/类级类型变量（如局部变量 T x、V old 声明）。 */
+    private ZType eraseOwnTypeVars(ZType type, Ast.ClassDecl owner) {
+        if (owner == null) return type;
+        return Generics.erase(type, owner.typeParams, owner.typeBounds);
     }
 
     private void requireAssignable(ZType target, ZType source, Token token, String context) {
