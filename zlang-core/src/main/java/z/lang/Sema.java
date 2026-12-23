@@ -788,9 +788,9 @@ public final class Sema {
             throw typeError(m.token, "重写方法 " + m.name + " 返回类型不匹配: 期望 " + expected + "，实际 " + actual);
         }
         for (String thrown : m.throwsTypes) {
-            if (!isCheckedException(thrown)) continue;
             String full = resolve(thrown);
             if (full == null) full = thrown;
+            if (!isCheckedException(full)) continue;
             boolean allowed = false;
             for (String parentThrown : parent.throwsTypes) {
                 String pf = resolve(parentThrown);

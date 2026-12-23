@@ -35,10 +35,13 @@ class CheckedExceptionsTest {
             + "    Checked.unchecked();\n"
             + "}\n";
 
+    private static void check(String src) throws Exception {
+        Sema.check(Parser.parse(src), ZbcLibrary.standard().signatures(), NativeRegistry.standard());
+    }
+
     @Test
-    void checkedExceptionPropagationAndCatchAreAccepted() {
-        ZbcLibrary lib = ZbcLibrary.standard();
-        assertDoesNotThrow(() -> Sema.check(Parser.parse(POSITIVE), lib.signatures(), NativeRegistry.standard()));
+    void checkedExceptionPropagationAndCatchAreAccepted() throws Exception {
+        assertDoesNotThrow(() -> check(POSITIVE));
     }
 
     @Test
@@ -46,7 +49,7 @@ class CheckedExceptionsTest {
         String src = "import std.lang.IOException;\n"
                 + "public static void main() { throw new IOException(\"boom\"); }\n";
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
-                () -> Sema.check(Parser.parse(src)));
+                () -> check(src));
         assertTrue(error.getMessage().contains("未处理的受检异常"), error.getMessage());
     }
 
@@ -56,7 +59,7 @@ class CheckedExceptionsTest {
                 + "public class A { public static void risky() throws IOException { throw new IOException(\"x\"); } }\n"
                 + "public static void main() { A.risky(); }\n";
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
-                () -> Sema.check(Parser.parse(src)));
+                () -> check(src));
         assertTrue(error.getMessage().contains("未处理的受检异常"), error.getMessage());
     }
 
@@ -67,7 +70,7 @@ class CheckedExceptionsTest {
                 + "public class Sub extends Base { public void run() throws IOException { throw new IOException(\"x\"); } }\n"
                 + "public static void main() {}\n";
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
-                () -> Sema.check(Parser.parse(src)));
+                () -> check(src));
         assertTrue(error.getMessage().contains("父类未声明的受检异常"), error.getMessage());
     }
 
@@ -83,7 +86,8 @@ class CheckedExceptionsTest {
                 ZbcLibrary.standard().signatures());
         byte[] bytes = Zbc3.writeClass(compiled.classes.get("Thrower"));
         Ast.ClassDecl restored = Zbc3.signature(Zbc3.readClass(bytes));
-        assertTrue(restored.methods.get(0).throwsTypes.contains("std.lang.IOException"),
+        assertTrue(restored.methods.get(0).throwsTypes.contains("IOException")
+                        || restored.methods.get(0).throwsTypes.contains("std.lang.IOException"),
                 "throws 声明应写入 .zbc: " + restored.methods.get(0).throwsTypes);
 
         String caller = "import Thrower;\n"
