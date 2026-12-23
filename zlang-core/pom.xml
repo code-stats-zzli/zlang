@@ -46,6 +46,25 @@
                     </systemPropertyVariables>
                 </configuration>
             </plugin>
+            <!-- 编译并内嵌标准库：把 stdlib/std/** 打成单个 ZBC3 库包放入 classpath /z/stdlib/ -->
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>bundle-stdlib</id>
+                        <phase>process-classes</phase>
+                        <goals><goal>java</goal></goals>
+                        <configuration>
+                            <mainClass>z.compiler.ZbcBundleMain</mainClass>
+                            <arguments>
+                                <argument>${project.basedir}/../stdlib</argument>
+                                <argument>${project.build.outputDirectory}/z/stdlib</argument>
+                            </arguments>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
             <!-- 可执行 fat jar：java -jar z.jar 走统一启动器 -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>

@@ -53,6 +53,10 @@ public final class Launcher {
             case "--demo":
                 runDemo(root);
                 break;
+            case "--stdlib":
+                requireArg(args, 1, "--stdlib <源码文件或目录>");
+                runWithEmbeddedStdlib(root, args[1]);
+                break;
             case "--sql":
                 runSql(args);
                 break;
@@ -147,6 +151,27 @@ public final class Launcher {
         }
     }
 
+    /** 使用 jar 内嵌标准库直接运行任意 .z 源文件或目录，无需外部 --lib。 */
+    private static void runWithEmbeddedStdlib(Path root, String pathArg) {
+        Path file = Paths.get(pathArg);
+        if (!Files.exists(file)) file = root.resolve(pathArg);
+        if (!Files.exists(file)) {
+            System.err.println("找不到源码路径: " + pathArg);
+            System.exit(1);
+        }
+        try {
+            ZEngine engine = ZEngine.withStandardLibrary(System.out::println);
+            LoadResult result = Files.isDirectory(file)
+                    ? engine.loadDirectory(file) : engine.loadFile(file);
+            System.out.println("[加载] " + result + "，内嵌标准类=" + engine.library().size());
+            engine.runMain();
+            printStats(engine);
+        } catch (Exception e) {
+            System.err.println("运行失败: " + e.getMessage());
+            System.exit(1);
+        }
+    }
+
     /** 依次运行 examples 下全部示例。 */
     private static void runAll(Path root) {
         Path examples = root.resolve("examples");
@@ -220,6 +245,7 @@ public final class Launcher {
         System.out.println("  --all                        全部 Java 语法示例（examples/v2）");
         System.out.println("  --dir <相对目录>             按目录加载并运行 main");
         System.out.println("  --demo                       动态渲染热重载演示");
+        System.out.println("  --stdlib <.z文件或目录>       使用 jar 内嵌标准库直接运行（无需 --lib）");
         System.out.println("  --sql [--dir D] [--file F]   Z2 SQL 数据平面控制台");
         System.out.println("  --debug [选项]               加载源码示例后进入 SQL 调试控制台");
         System.out.println("  --zdb [--file F|--sql S]     zdb 内嵌内存数据库");

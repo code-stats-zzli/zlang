@@ -20,16 +20,19 @@ import java.util.Map;
 public final class Main {
     public static void main(String[] args) throws Exception {
         if (args.length < 1) {
-            System.err.println("用法: java -cp z.jar z.vm.Main <program.zbc2> [--lib zbc-dir] [--fs-root dir|--no-fs] [--args ...]");
+            System.err.println("用法: java -cp z.jar z.vm.Main <program.zbc2> [--stdlib] [--lib zbc-dir] [--fs-root dir|--no-fs] [--args ...]");
             System.exit(2);
         }
         ZbcLibrary library = ZbcLibrary.empty();
+        boolean useStandard = false;
         Path fsRoot = Paths.get(System.getProperty("user.dir"));
         boolean allowNetwork = false;
         String[] cliArgs = new String[0];
         for (int i = 1; i < args.length; i++) {
             if ("--lib".equals(args[i]) && i + 1 < args.length) {
-                library = ZbcLibrary.loadPath(Paths.get(args[++i]));
+                library = ZbcLibrary.merge(library, ZbcLibrary.loadPath(Paths.get(args[++i])));
+            } else if ("--stdlib".equals(args[i])) {
+                useStandard = true;
             } else if ("--fs-root".equals(args[i]) && i + 1 < args.length) {
                 fsRoot = Paths.get(args[++i]);
             } else if ("--no-fs".equals(args[i])) {
@@ -45,6 +48,7 @@ public final class Main {
                 break;
             }
         }
+        if (useStandard) library = ZbcLibrary.merge(ZbcLibrary.standard(), library);
         Bytecode.ProgramCode code = Bytecode.read(Files.readAllBytes(Paths.get(args[0])));
         ObjectStore store = new ObjectStore();
         NativeRegistry natives = NativeRegistry.withCapabilities(null, fsRoot, cliArgs, allowNetwork);

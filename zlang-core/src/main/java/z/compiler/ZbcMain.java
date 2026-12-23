@@ -41,18 +41,21 @@ public final class ZbcMain {
         String output = null;
         String outDir = null;
         String libPath = null;
+        boolean useStandard = false;
         for (int i = 0; i < args.length; i++) {
             String arg = args[i];
             if ("-o".equals(arg) && i + 1 < args.length) output = args[++i];
             else if ("--out-dir".equals(arg) && i + 1 < args.length) outDir = args[++i];
             else if ("--lib".equals(arg) && i + 1 < args.length) libPath = args[++i];
             else if (arg.startsWith("--lib=")) libPath = arg.substring("--lib=".length());
+            else if ("--stdlib".equals(arg)) useStandard = true;
             else if (input == null) input = arg;
             else throw new IllegalArgumentException("未知参数: " + arg);
         }
         if (input == null) throw new IllegalArgumentException("缺少输入路径");
 
-        ZbcLibrary external = libPath == null ? ZbcLibrary.empty() : ZbcLibrary.loadPath(Paths.get(libPath));
+        ZbcLibrary external = useStandard ? ZbcLibrary.standard() : ZbcLibrary.empty();
+        if (libPath != null) external = ZbcLibrary.merge(external, ZbcLibrary.loadPath(Paths.get(libPath)));
         List<Ast.ClassDecl> signatures = external.signatures();
         NativeRegistry natives = NativeRegistry.standard();
         Path in = Paths.get(input);

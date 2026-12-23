@@ -117,6 +117,26 @@ public final class ZEngine {
         return engine;
     }
 
+    /** 创建引擎并自动挂载 jar 内嵌的标准类库，无需外部 --lib 目录。 */
+    public static ZEngine withStandardLibrary(Consumer<String> sink) throws IOException {
+        ZEngine engine = new ZEngine(sink);
+        engine.loadStandardLibrary();
+        return engine;
+    }
+
+    /** 同时挂载内嵌标准库并授权文件系统、命令行参数与网络。 */
+    public static ZEngine withStandardLibrary(Consumer<String> sink, Path fsRoot,
+                                              String[] cliArgs, boolean allowNetwork) throws IOException {
+        ZEngine engine = new ZEngine(sink, null, null, fsRoot, cliArgs, allowNetwork);
+        engine.loadStandardLibrary();
+        return engine;
+    }
+
+    /** 挂载/替换 jar 内嵌的标准类库；若已有源码则立即按新符号表重新校验安装。 */
+    public LoadResult loadStandardLibrary() throws IOException {
+        return loadLibrary(ZbcLibrary.standard());
+    }
+
     /** 挂载/替换 .zbc 类库；若已有源码则立即按新符号表重新校验安装。 */
     public LoadResult loadLibrary(Path zbcPath) throws IOException {
         library = ZbcLibrary.loadPath(zbcPath);

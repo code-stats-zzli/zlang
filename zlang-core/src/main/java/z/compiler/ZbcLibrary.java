@@ -3,6 +3,8 @@ package z.compiler;
 import z.lang.ast.Ast;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -116,6 +118,29 @@ public final class ZbcLibrary {
             } catch (IOException libraryFailure) {
                 throw new IOException("无法解析 ZBC3 类库: " + singleFailure.getMessage(), singleFailure);
             }
+        }
+    }
+
+    /** 从内存字节加载 ZBC3 多类库包（stdlib.zbc 等）。 */
+    public static ZbcLibrary loadBundle(byte[] data) throws IOException {
+        return of(Zbc3.readLibrary(data));
+    }
+
+    /**
+     * 加载 jar/classpath 内嵌的标准类库（{@code /z/stdlib/stdlib.zbc} + {@code zlib.json}）。
+     * 若运行环境未内嵌标准库则返回 {@link #empty()}，不影响既有显式 --lib 用法。
+     */
+    public static ZbcLibrary standard() throws IOException {
+        try (InputStream in = ZbcLibrary.class.getResourceAsStream("/z/stdlib/stdlib.zbc")) {
+            if (in == null) return empty();
+            ZbcLibrary lib = loadBundle(in.readAllBytes());
+            try (InputStream manifest = ZbcLibrary.class.getResourceAsStream("/z/stdlib/zlib.json")) {
+                if (manifest != null) {
+                    return of(lib.classes,
+                            ZbcManifest.parse(new String(manifest.readAllBytes(), StandardCharsets.UTF_8)));
+                }
+            }
+            return lib;
         }
     }
 

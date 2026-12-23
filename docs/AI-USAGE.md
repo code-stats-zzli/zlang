@@ -461,6 +461,14 @@ Web 演示台通过 `/api/library` 与 `/api/library/load` 挂载白名单类库
 示例见 `examples/zbc/build.sh`（调用 `stdlib/build.sh`），双模式与符号表测试见
 `z.test.StdlibFeatureTest`、`z.test.ZbcLibraryTest`、`z.test.StdlibLibraryTest`。
 
+**jar 内嵌标准库**：`z.compiler.ZbcBundleMain` 在 Maven `process-classes` 阶段把 `stdlib/std/**/*.z`
+编译为单个 ZBC3 库包 `z/stdlib/stdlib.zbc`（157 类，约 251 KB）并附带 `zlib.json`，
+随 `z.jar` 一起分发。`ZbcLibrary.standard()` 从 classpath 读取该库包（未内嵌时返回 `empty()`），
+`ZEngine.withStandardLibrary(sink)` / `loadStandardLibrary()` 直接挂载；
+`z.Launcher --stdlib <源文件或目录>`、`z.compiler.Main --stdlib`、`z.vm.Main <program.zbc2> --stdlib`、
+`z.compiler.ZbcMain --stdlib`、`z.engine.ZTestMain --stdlib` 均可免外部 `--lib` 运行。
+显式 `--lib` 与内嵌库可同时使用，`ZbcLibrary.merge` 负责合并（外部条目优先）。
+
 ### 14B. 多线程与并发契约（已实现）
 
 | 能力 | 实现落点 | 约定 |
@@ -582,6 +590,7 @@ Web 演示台通过 `/api/library` 与 `/api/library/load` 挂载白名单类库
 | 断言库 | `stdlib/std/test/Assert.z` | `assertTrue/assertFalse/assertEquals/assertNull/assertNotNull/assertThrows`，失败抛 `std.lang.AssertionError`，供 Z 源码级测试使用 |
 | 分发包 | `z.compiler.ZbcPackMain` | `pack <libDir> <out.zpak>` / `unpack <archive.zpak> <outDir>` / `inspect <archive.zpak>`；ZIP 内容包含 `.zbc` 与 `zlib.json`，解包校验 `..` 与绝对路径 |
 | 本地版本仓库 | `z.compiler.ZbcRepo` | `install <libDir> <repoDir>` 按 `<name>/<version>` 安装，`resolve <repoDir> <name> [versionPrefix]` 按 `zlib.json` 依赖做拓扑排序并检测循环依赖 |
-| 测试 | `ReflectionAndToolingTest`、`stdlib/tests/reflection_tools.z` | 覆盖源码类与库类反射、拆箱构造/调用、宿主类拒绝、资源根目录约束、`.zpak` 与仓库端到端往返 |
+| 内嵌标准库 | `ZbcBundleMain`、`ZbcLibrary.standard/loadBundle`、`ZEngine.withStandardLibrary`、`--stdlib` | Maven `process-classes` 自动将 157 个标准类打成 `/z/stdlib/stdlib.zbc` 进 `z.jar`；`java -jar z.jar --stdlib Main.z` 可直接运行，无需 `--lib` 目录或源码 |
+| 测试 | `ReflectionAndToolingTest`、`EmbeddedStdlibTest`、`stdlib/tests/reflection_tools.z` | 覆盖源码类与库类反射、拆箱构造/调用、宿主类拒绝、资源根目录约束、`.zpak` 与仓库端到端往返、jar 内嵌标准库与 CLI 免 `--lib` 运行 |
 
 **未实现边界**：动态代理、FFI（原生共享库直调）、运行期模块化热插拔与 Java 完整反射 API。

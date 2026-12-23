@@ -23,19 +23,28 @@ public final class Main {
             System.err.println("用法: java -jar zc.jar <input.z> [-o output.zbc]");
             System.exit(1);
         }
-        String input = args[0];
+        String input = null;
         String output = "out.zbc";
         String libPath = null;
-        for (int i = 1; i < args.length; i++) {
+        boolean useStandard = false;
+        for (int i = 0; i < args.length; i++) {
             if ("-o".equals(args[i]) && i + 1 < args.length) {
                 output = args[++i];
             } else if ("--lib".equals(args[i]) && i + 1 < args.length) {
                 libPath = args[++i];
+            } else if ("--stdlib".equals(args[i])) {
+                useStandard = true;
+            } else if (input == null) {
+                input = args[i];
+            } else {
+                throw new IllegalArgumentException("未知参数: " + args[i]);
             }
         }
+        if (input == null) throw new IllegalArgumentException("缺少输入路径");
 
         try {
-            ZbcLibrary library = libPath == null ? ZbcLibrary.empty() : ZbcLibrary.loadPath(Paths.get(libPath));
+            ZbcLibrary library = useStandard ? ZbcLibrary.standard() : ZbcLibrary.empty();
+            if (libPath != null) library = ZbcLibrary.merge(library, ZbcLibrary.loadPath(Paths.get(libPath)));
             List<Ast.ClassDecl> signatures = library.signatures();
             String source = new String(Files.readAllBytes(Paths.get(input)), StandardCharsets.UTF_8);
             Ast.Program program = Parser.parse(source);

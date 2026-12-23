@@ -16,16 +16,26 @@ public final class ZTestMain {
             System.exit(1);
         }
         try {
-            Path target = Paths.get(args[0]);
+            Path target = null;
             ZbcLibrary library = ZbcLibrary.empty();
             Path fsRoot = Paths.get(System.getProperty("java.io.tmpdir"));
-            for (int i = 1; i < args.length; i++) {
+            boolean useStandard = false;
+            for (int i = 0; i < args.length; i++) {
                 if ("--lib".equals(args[i]) && i + 1 < args.length) {
-                    library = ZbcLibrary.loadPath(Paths.get(args[++i]));
+                    library = ZbcLibrary.merge(library, ZbcLibrary.loadPath(Paths.get(args[++i])));
+                } else if ("--stdlib".equals(args[i])) {
+                    useStandard = true;
                 } else if ("--fs-root".equals(args[i]) && i + 1 < args.length) {
                     fsRoot = Paths.get(args[++i]);
+                } else if (target == null) {
+                    target = Paths.get(args[i]);
                 }
             }
+            if (target == null) {
+                System.err.println("用法: ztest <测试路径> [--stdlib] [--lib zbc目录]");
+                System.exit(1);
+            }
+            if (useStandard) library = ZbcLibrary.merge(ZbcLibrary.standard(), library);
             ZTestRunner.Result result = java.nio.file.Files.isDirectory(target)
                     ? ZTestRunner.runDirectory(target, library, System.out::println, fsRoot)
                     : ZTestRunner.runSource(new String(java.nio.file.Files.readAllBytes(target),
