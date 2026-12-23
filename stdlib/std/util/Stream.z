@@ -6,50 +6,50 @@ import std.util.function.Function;
 import std.util.function.Predicate;
 
 /** 基于函数式接口的顺序流：filter / map / forEach / reduce / collect。 */
-public class Stream {
+public class Stream<T> {
     private Object[] items;
 
     public Stream(Object[] items) {
         this.items = items;
     }
 
-    public static Stream of(Object[] items) {
-        return new Stream(items);
+    public static <T> Stream<T> of(T[] items) {
+        return new Stream<T>(items);
     }
 
-    public static Stream of(ArrayList list) {
-        return new Stream(list.toArray());
+    public static <T> Stream<T> of(ArrayList<T> list) {
+        return new Stream<T>(list.toArray());
     }
 
-    public Stream filter(Predicate p) {
-        ArrayList kept = new ArrayList();
+    public Stream<T> filter(Predicate<T> p) {
+        ArrayList<T> kept = new ArrayList<T>();
         for (int i = 0; i < this.items.length; i++) {
-            if (p.test(this.items[i])) kept.add(this.items[i]);
+            if (p.test((T) this.items[i])) kept.add((T) this.items[i]);
         }
-        return new Stream(kept.toArray());
+        return new Stream<T>(kept.toArray());
     }
 
-    public Stream map(Function f) {
+    public <R> Stream<R> map(Function<T, R> f) {
         Object[] mapped = new Object[this.items.length];
         for (int i = 0; i < this.items.length; i++) {
-            mapped[i] = f.apply(this.items[i]);
+            mapped[i] = f.apply((T) this.items[i]);
         }
-        return new Stream(mapped);
+        return new Stream<R>(mapped);
     }
 
-    public void forEach(Consumer c) {
-        for (int i = 0; i < this.items.length; i++) c.accept(this.items[i]);
+    public void forEach(Consumer<T> c) {
+        for (int i = 0; i < this.items.length; i++) c.accept((T) this.items[i]);
     }
 
-    public Object reduce(Object identity, BiFunction f) {
+    public T reduce(T identity, BiFunction<T, T, T> f) {
         Object acc = identity;
-        for (int i = 0; i < this.items.length; i++) acc = f.apply(acc, this.items[i]);
-        return acc;
+        for (int i = 0; i < this.items.length; i++) acc = f.apply((T) acc, (T) this.items[i]);
+        return (T) acc;
     }
 
-    public ArrayList collect() {
-        ArrayList out = new ArrayList();
-        for (int i = 0; i < this.items.length; i++) out.add(this.items[i]);
+    public ArrayList<T> collect() {
+        ArrayList<T> out = new ArrayList<T>();
+        for (int i = 0; i < this.items.length; i++) out.add((T) this.items[i]);
         return out;
     }
 

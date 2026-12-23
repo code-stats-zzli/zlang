@@ -3,12 +3,12 @@ package std.util;
 import std.util.Set;
 import std.util.HashMap;
 
-/** 基于 HashMap 的散列集合。 */
-public class HashSet implements Set {
-    private HashMap map;
+/** 基于 HashMap 的散列集合（元素类型 T）。 */
+public class HashSet<T> implements Set<T> {
+    private HashMap<T, Boolean> map;
 
     public HashSet() {
-        this.map = new HashMap();
+        this.map = new HashMap<T, Boolean>();
     }
 
     public int size() {
@@ -19,19 +19,19 @@ public class HashSet implements Set {
         return this.map.isEmpty();
     }
 
-    public boolean add(Object value) {
+    public boolean add(T value) {
         if (this.map.containsKey(value)) return false;
         this.map.put(value, true);
         return true;
     }
 
-    public boolean remove(Object value) {
+    public boolean remove(T value) {
         if (!this.map.containsKey(value)) return false;
         this.map.remove(value);
         return true;
     }
 
-    public boolean contains(Object value) {
+    public boolean contains(T value) {
         return this.map.containsKey(value);
     }
 
@@ -39,11 +39,11 @@ public class HashSet implements Set {
         this.map.clear();
     }
 
-    public Object[] toArray() {
+    public T[] toArray() {
         return this.map.keys();
     }
 
-    public Iterator iterator() {
-        return new HashSetIterator(this.toArray());
+    public Iterator<T> iterator() {
+        return new HashSetIterator<T>(this.toArray());
     }
 }

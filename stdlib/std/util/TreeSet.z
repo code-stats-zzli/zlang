@@ -4,15 +4,15 @@ import std.util.Comparator;
 import std.util.Set;
 
 /** 按键有序的 Set，实现 Set 与 Iterable。 */
-public class TreeSet implements Set {
-    private TreeMap map;
+public class TreeSet<T> implements Set<T> {
+    private TreeMap<T, Boolean> map;
 
     public TreeSet() {
-        this.map = new TreeMap();
+        this.map = new TreeMap<T, Boolean>();
     }
 
-    public TreeSet(Comparator cmp) {
-        this.map = new TreeMap(cmp);
+    public TreeSet(Comparator<T> cmp) {
+        this.map = new TreeMap<T, Boolean>(cmp);
     }
 
     public int size() {
@@ -23,17 +23,17 @@ public class TreeSet implements Set {
         return this.map.isEmpty();
     }
 
-    public boolean add(Object value) {
+    public boolean add(T value) {
         if (this.map.containsKey(value)) return false;
         this.map.put(value, true);
         return true;
     }
 
-    public boolean remove(Object value) {
+    public boolean remove(T value) {
         return this.map.remove(value) != null;
     }
 
-    public boolean contains(Object value) {
+    public boolean contains(T value) {
         return this.map.containsKey(value);
     }
 
@@ -41,19 +41,19 @@ public class TreeSet implements Set {
         this.map.clear();
     }
 
-    public Object first() {
+    public T first() {
         return this.map.firstKey();
     }
 
-    public Object last() {
+    public T last() {
         return this.map.lastKey();
     }
 
-    public Object[] toArray() {
+    public T[] toArray() {
         return this.map.keys();
     }
 
-    public Iterator iterator() {
+    public Iterator<T> iterator() {
         return this.map.iterator();
     }
 }

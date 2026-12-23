@@ -5,7 +5,7 @@ import std.util.List;
 extern boolean object.equals(Object a, Object b);
 
 /** 双端链表语义的线性表，实现 List 与 Iterable，并支持头尾操作。 */
-public class LinkedList implements List {
+public class LinkedList<T> implements List<T> {
     private Object[] data;
     private int size;
 
@@ -28,48 +28,48 @@ public class LinkedList implements List {
         return this.size == 0;
     }
 
-    public void add(Object value) {
+    public void add(T value) {
         this.addLast(value);
     }
 
-    public void addFirst(Object value) {
+    public void addFirst(T value) {
         if (this.size == this.data.length) grow();
         for (int i = this.size; i > 0; i--) this.data[i] = this.data[i - 1];
         this.data[0] = value;
         this.size = this.size + 1;
     }
 
-    public void addLast(Object value) {
+    public void addLast(T value) {
         if (this.size == this.data.length) grow();
         this.data[this.size] = value;
         this.size = this.size + 1;
     }
 
-    public Object get(int index) {
+    public T get(int index) {
         if (index < 0 || index >= this.size) throw new IndexOutOfBoundsException("LinkedList.get: " + index);
-        return this.data[index];
+        return (T) this.data[index];
     }
 
-    public Object getFirst() {
+    public T getFirst() {
         if (this.isEmpty()) throw new NoSuchElementException("LinkedList.getFirst");
-        return this.data[0];
+        return (T) this.data[0];
     }
 
-    public Object getLast() {
+    public T getLast() {
         if (this.isEmpty()) throw new NoSuchElementException("LinkedList.getLast");
-        return this.data[this.size - 1];
+        return (T) this.data[this.size - 1];
     }
 
-    public void set(int index, Object value) {
+    public void set(int index, T value) {
         if (index < 0 || index >= this.size) throw new IndexOutOfBoundsException("LinkedList.set: " + index);
         this.data[index] = value;
     }
 
-    public boolean contains(Object value) {
+    public boolean contains(T value) {
         return this.indexOf(value) >= 0;
     }
 
-    public int indexOf(Object value) {
+    public int indexOf(T value) {
         for (int i = 0; i < this.size; i++) {
             if (object.equals(this.data[i], value)) return i;
         }
@@ -82,14 +82,14 @@ public class LinkedList implements List {
         this.size = this.size - 1;
     }
 
-    public Object removeFirst() {
-        Object value = this.getFirst();
+    public T removeFirst() {
+        T value = this.getFirst();
         this.remove(0);
         return value;
     }
 
-    public Object removeLast() {
-        Object value = this.getLast();
+    public T removeLast() {
+        T value = this.getLast();
         this.size = this.size - 1;
         return value;
     }
@@ -98,13 +98,13 @@ public class LinkedList implements List {
         this.size = 0;
     }
 
-    public Object[] toArray() {
+    public T[] toArray() {
         Object[] out = new Object[this.size];
         for (int i = 0; i < this.size; i++) out[i] = this.data[i];
-        return out;
+        return (T[]) out;
     }
 
-    public Iterator iterator() {
-        return new ArrayIterator(this.toArray());
+    public Iterator<T> iterator() {
+        return new ArrayIterator<T>(this.toArray());
     }
 }

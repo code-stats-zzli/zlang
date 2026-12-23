@@ -4,8 +4,8 @@ import std.util.List;
 
 extern boolean object.equals(Object a, Object b);
 
-/** 基于可扩容 Object[] 的线性表。 */
-public class ArrayList implements List {
+/** 基于可扩容 Object[] 的线性表（元素类型 T，运行时擦除）。 */
+public class ArrayList<T> implements List<T> {
     private Object[] data;
     private int size;
 
@@ -14,8 +14,8 @@ public class ArrayList implements List {
         this.size = 0;
     }
 
-    public static ArrayList of(Object[] values) {
-        ArrayList list = new ArrayList();
+    public static <E> ArrayList<E> of(E[] values) {
+        ArrayList<E> list = new ArrayList<E>();
         for (int i = 0; i < values.length; i++) list.add(values[i]);
         return list;
     }
@@ -34,14 +34,14 @@ public class ArrayList implements List {
         return this.size == 0;
     }
 
-    public void add(Object value) {
+    public void add(T value) {
         if (this.size == this.data.length) grow();
         this.data[this.size] = value;
         this.size = this.size + 1;
     }
 
     /** 在指定下标插入元素，供有序集合（TreeMap/TreeSet）维护排序键。 */
-    public void add(int index, Object value) {
+    public void add(int index, T value) {
         if (index < 0 || index > this.size) throw new IndexOutOfBoundsException("ArrayList.add: " + index);
         if (this.size == this.data.length) grow();
         for (int i = this.size; i > index; i--) this.data[i] = this.data[i - 1];
@@ -49,21 +49,21 @@ public class ArrayList implements List {
         this.size = this.size + 1;
     }
 
-    public Object get(int index) {
+    public T get(int index) {
         if (index < 0 || index >= this.size) throw new IndexOutOfBoundsException("ArrayList.get: " + index);
-        return this.data[index];
+        return (T) this.data[index];
     }
 
-    public void set(int index, Object value) {
+    public void set(int index, T value) {
         if (index < 0 || index >= this.size) throw new IndexOutOfBoundsException("ArrayList.set: " + index);
         this.data[index] = value;
     }
 
-    public boolean contains(Object value) {
+    public boolean contains(T value) {
         return indexOf(value) >= 0;
     }
 
-    public int indexOf(Object value) {
+    public int indexOf(T value) {
         for (int i = 0; i < this.size; i++) {
             if (object.equals(this.data[i], value)) return i;
         }
@@ -80,14 +80,14 @@ public class ArrayList implements List {
         this.size = 0;
     }
 
-    public Object[] toArray() {
+    public T[] toArray() {
         Object[] out = new Object[this.size];
         for (int i = 0; i < this.size; i++) out[i] = this.data[i];
-        return out;
+        return (T[]) out;
     }
 
-    public Iterator iterator() {
-        return new ArrayListIterator(this.toArray());
+    public Iterator<T> iterator() {
+        return new ArrayListIterator<T>(this.toArray());
     }
 
     public String toString() {

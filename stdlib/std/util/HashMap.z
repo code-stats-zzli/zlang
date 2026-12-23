@@ -6,7 +6,7 @@ extern int object.hash(Object value);
 extern boolean object.equals(Object a, Object b);
 
 /** 开放定址 + 线性探测的键值映射；哈希与相等性遵循 Z 语言语义。 */
-public class HashMap implements Map {
+public class HashMap<K, V> implements Map<K, V> {
     private Object[] keys;
     private Object[] values;
     private boolean[] used;
@@ -51,12 +51,12 @@ public class HashMap implements Map {
         return this.size == 0;
     }
 
-    public Object get(Object key) {
+    public V get(K key) {
         int i = slot(key);
-        return this.used[i] ? this.values[i] : null;
+        return (V) (this.used[i] ? this.values[i] : null);
     }
 
-    public Object put(Object key, Object value) {
+    public V put(K key, V value) {
         if ((this.size + 1) * 2 > this.keys.length) grow();
         int i = slot(key);
         Object previous = null;
@@ -68,17 +68,16 @@ public class HashMap implements Map {
             this.used[i] = true;
         }
         this.values[i] = value;
-        return previous;
+        return (V) previous;
     }
 
-    public Object remove(Object key) {
+    public V remove(K key) {
         int i = slot(key);
         if (!this.used[i]) return null;
         Object previous = this.values[i];
         this.used[i] = false;
         this.keys[i] = null;
         this.values[i] = null;
-        // 重新插入后继冲突链，保持探测链完整。
         int mask = this.keys.length - 1;
         int j = (i + 1) & mask;
         while (this.used[j]) {
@@ -94,15 +93,15 @@ public class HashMap implements Map {
             j = (j + 1) & mask;
         }
         this.size = this.size - 1;
-        return previous;
+        return (V) previous;
     }
 
-    public boolean containsKey(Object key) {
+    public boolean containsKey(K key) {
         int i = slot(key);
         return this.used[i];
     }
 
-    public boolean containsValue(Object value) {
+    public boolean containsValue(V value) {
         for (int i = 0; i < this.keys.length; i++) {
             if (this.used[i] && object.equals(this.values[i], value)) return true;
         }
@@ -118,7 +117,7 @@ public class HashMap implements Map {
         this.size = 0;
     }
 
-    public Object[] keys() {
+    public K[] keys() {
         Object[] out = new Object[this.size];
         int n = 0;
         for (int i = 0; i < this.keys.length; i++) {
@@ -127,10 +126,10 @@ public class HashMap implements Map {
                 n = n + 1;
             }
         }
-        return out;
+        return (K[]) out;
     }
 
-    public Object[] values() {
+    public V[] values() {
         Object[] out = new Object[this.size];
         int n = 0;
         for (int i = 0; i < this.values.length; i++) {
@@ -139,6 +138,6 @@ public class HashMap implements Map {
                 n = n + 1;
             }
         }
-        return out;
+        return (V[]) out;
     }
 }

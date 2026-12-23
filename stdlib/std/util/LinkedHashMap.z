@@ -5,13 +5,13 @@ import std.util.Map;
 extern boolean object.equals(Object a, Object b);
 
 /** 保持键插入顺序的 HashMap，实现 Map 与 Iterable（迭代键）。 */
-public class LinkedHashMap implements Map {
-    private HashMap data;
-    private ArrayList order;
+public class LinkedHashMap<K, V> implements Map<K, V> {
+    private HashMap<K, V> data;
+    private ArrayList<K> order;
 
     public LinkedHashMap() {
-        this.data = new HashMap();
-        this.order = new ArrayList();
+        this.data = new HashMap<K, V>();
+        this.order = new ArrayList<K>();
     }
 
     public int size() {
@@ -22,18 +22,18 @@ public class LinkedHashMap implements Map {
         return this.data.isEmpty();
     }
 
-    public Object get(Object key) {
+    public V get(K key) {
         return this.data.get(key);
     }
 
-    public Object put(Object key, Object value) {
+    public V put(K key, V value) {
         if (!this.data.containsKey(key)) this.order.add(key);
         return this.data.put(key, value);
     }
 
-    public Object remove(Object key) {
+    public V remove(K key) {
         if (!this.data.containsKey(key)) return null;
-        Object old = this.data.remove(key);
+        V old = this.data.remove(key);
         for (int i = 0; i < this.order.size(); i++) {
             if (object.equals(this.order.get(i), key)) {
                 this.order.remove(i);
@@ -43,11 +43,11 @@ public class LinkedHashMap implements Map {
         return old;
     }
 
-    public boolean containsKey(Object key) {
+    public boolean containsKey(K key) {
         return this.data.containsKey(key);
     }
 
-    public boolean containsValue(Object value) {
+    public boolean containsValue(V value) {
         return this.data.containsValue(value);
     }
 
@@ -56,17 +56,17 @@ public class LinkedHashMap implements Map {
         this.order.clear();
     }
 
-    public Object[] keys() {
+    public K[] keys() {
         return this.order.toArray();
     }
 
-    public Object[] values() {
+    public V[] values() {
         Object[] out = new Object[this.order.size()];
         for (int i = 0; i < out.length; i++) out[i] = this.data.get(this.order.get(i));
-        return out;
+        return (V[]) out;
     }
 
-    public Iterator iterator() {
-        return new ArrayIterator(this.order.toArray());
+    public Iterator<K> iterator() {
+        return new ArrayIterator<K>(this.order.toArray());
     }
 }

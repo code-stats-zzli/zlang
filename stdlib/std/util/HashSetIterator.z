@@ -1,7 +1,7 @@
 package std.util;
 
 /** HashSet 的快照迭代器。 */
-public class HashSetIterator implements Iterator {
+public class HashSetIterator<T> implements Iterator<T> {
     private Object[] items;
     private int cursor;
 
@@ -14,10 +14,10 @@ public class HashSetIterator implements Iterator {
         return this.cursor < this.items.length;
     }
 
-    public Object next() {
+    public T next() {
         if (!this.hasNext()) throw new NoSuchElementException("HashSetIterator.next");
         Object value = this.items[this.cursor];
         this.cursor = this.cursor + 1;
-        return value;
+        return (T) value;
     }
 }
