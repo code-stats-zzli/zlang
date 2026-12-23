@@ -8,8 +8,8 @@ extern String str.valueOfLong(long v);
 /** 与 UTC 的固定偏移量，精度为秒（Java 8 ZoneOffset）。 */
 public class ZoneOffset {
     public static final ZoneOffset UTC = new ZoneOffset(0);
-    public static final ZoneOffset MAX = new ZoneOffset(64800L);
-    public static final ZoneOffset MIN = new ZoneOffset(-64800L);
+    public static final ZoneOffset MAX = new ZoneOffset(64800);
+    public static final ZoneOffset MIN = new ZoneOffset(-64800);
 
     private final int totalSeconds;
 
