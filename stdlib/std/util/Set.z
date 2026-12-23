@@ -1,12 +1,12 @@
 package std.util;
 
-/** 不重复元素集合契约。 */
-public interface Set extends Iterable {
+/** 不重复元素集合契约（元素类型 T）。 */
+public interface Set<T> extends Iterable<T> {
     int size();
     boolean isEmpty();
-    boolean add(Object value);
-    boolean remove(Object value);
-    boolean contains(Object value);
+    boolean add(T value);
+    boolean remove(T value);
+    boolean contains(T value);
     void clear();
-    Object[] toArray();
+    T[] toArray();
 }

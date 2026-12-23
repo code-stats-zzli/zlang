@@ -1,15 +1,15 @@
 package std.util;
 
-/** 线性表契约（泛型擦除后元素统一为 Object）。 */
-public interface List extends Iterable {
+/** 线性表契约（元素类型 T，运行时擦除为 Object）。 */
+public interface List<T> extends Iterable<T> {
     int size();
     boolean isEmpty();
-    void add(Object value);
-    Object get(int index);
-    void set(int index, Object value);
-    boolean contains(Object value);
-    int indexOf(Object value);
+    void add(T value);
+    T get(int index);
+    void set(int index, T value);
+    boolean contains(T value);
+    int indexOf(T value);
     void remove(int index);
     void clear();
-    Object[] toArray();
+    T[] toArray();
 }

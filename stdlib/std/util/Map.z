@@ -1,15 +1,15 @@
 package std.util;
 
-/** 键值映射契约（泛型擦除后键与值统一为 Object）。 */
-public interface Map {
+/** 键值映射契约（键类型 K，值类型 V）。 */
+public interface Map<K, V> {
     int size();
     boolean isEmpty();
-    Object get(Object key);
-    Object put(Object key, Object value);
-    Object remove(Object key);
-    boolean containsKey(Object key);
-    boolean containsValue(Object value);
+    V get(K key);
+    V put(K key, V value);
+    V remove(K key);
+    boolean containsKey(K key);
+    boolean containsValue(V value);
     void clear();
-    Object[] keys();
-    Object[] values();
+    K[] keys();
+    V[] values();
 }
