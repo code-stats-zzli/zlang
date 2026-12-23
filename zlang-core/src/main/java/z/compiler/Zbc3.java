@@ -28,7 +28,7 @@ public final class Zbc3 {
     private Zbc3() {}
 
     public static final String MAGIC = "ZBC3";
-    public static final int VERSION = 5;
+    public static final int VERSION = 6;
 
     private static final int TAG_NULL = 0;
     private static final int TAG_INT = 1;
@@ -73,6 +73,11 @@ public final class Zbc3 {
         if (cls.superClass != null) writeUTF(out, cls.superClass);
         out.writeInt(cls.typeParams.size());
         for (String param : cls.typeParams) writeUTF(out, param);
+        out.writeInt(cls.typeBounds.size());
+        for (Map.Entry<String, ZType> bound : cls.typeBounds.entrySet()) {
+            writeUTF(out, bound.getKey());
+            writeUTF(out, bound.getValue().persist());
+        }
 
         out.writeInt(cls.fields.size());
         for (Bytecode.FieldCode field : cls.fields) {
@@ -132,6 +137,13 @@ public final class Zbc3 {
         if (version >= 3 && in.readBoolean()) cls.superClass = readUTF(in);
         int typeParamCount = in.readInt();
         for (int i = 0; i < typeParamCount; i++) cls.typeParams.add(readUTF(in));
+        if (version >= 6) {
+            int boundCount = in.readInt();
+            for (int i = 0; i < boundCount; i++) {
+                String name = readUTF(in);
+                cls.typeBounds.put(name, ZType.parse(readUTF(in)));
+            }
+        }
 
         int fieldCount = in.readInt();
         for (int i = 0; i < fieldCount; i++) {
@@ -230,7 +242,8 @@ public final class Zbc3 {
                     ? signatureValue(cls.annotationDefaults.get(m.name)) : null;
             methods.add(new Ast.MethodDecl(m.name, m.returnType, params, null,
                     m.isStatic, false, null, false, null, new ArrayList<String>(), m.isFinal,
-                    m.isAbstract, signatureAnnotations(m.annotations), defaultExpr));
+                    m.isAbstract, signatureAnnotations(m.annotations), defaultExpr,
+                    m.typeParams, m.typeBounds));
         }
         List<Ast.ConstructorDecl> constructors = new ArrayList<>();
         for (Bytecode.MethodCode c : cls.constructors) {
@@ -242,7 +255,7 @@ public final class Zbc3 {
         }
         return new Ast.ClassDecl(simpleName(cls.name), cls.name, fields, methods, constructors,
                 cls.isInterface, cls.isFinal, cls.isAbstract, cls.superClass, cls.interfaces, cls.typeParams,
-                signatureAnnotations(cls.annotations), cls.isAnnotation);
+                cls.typeBounds, signatureAnnotations(cls.annotations), cls.isAnnotation);
     }
 
     private static List<Ast.Annotation> signatureAnnotations(Map<String, Map<String, Object>> anns) {
@@ -354,6 +367,13 @@ public final class Zbc3 {
             writeUTF(out, m.params.get(i));
             writeUTF(out, m.paramTypes.get(i).persist());
         }
+        out.writeInt(m.typeParams.size());
+        for (String param : m.typeParams) writeUTF(out, param);
+        out.writeInt(m.typeBounds.size());
+        for (Map.Entry<String, ZType> bound : m.typeBounds.entrySet()) {
+            writeUTF(out, bound.getKey());
+            writeUTF(out, bound.getValue().persist());
+        }
         out.writeInt(m.code.size());
         for (Bytecode.Instr ins : m.code) {
             out.writeShort(ins.op.ordinal());
@@ -419,6 +439,15 @@ public final class Zbc3 {
         for (int i = 0; i < paramCount; i++) {
             m.params.add(readUTF(in));
             m.paramTypes.add(ZType.parse(readUTF(in)));
+        }
+        if (version >= 6) {
+            int methodTypeParamCount = in.readInt();
+            for (int i = 0; i < methodTypeParamCount; i++) m.typeParams.add(readUTF(in));
+            int methodBoundCount = in.readInt();
+            for (int i = 0; i < methodBoundCount; i++) {
+                String name = readUTF(in);
+                m.typeBounds.put(name, ZType.parse(readUTF(in)));
+            }
         }
         int codeSize = in.readInt();
         for (int i = 0; i < codeSize; i++) {

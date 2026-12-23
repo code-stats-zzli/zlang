@@ -1,0 +1,6 @@
+package std.concurrent;
+
+/** 可调用任务：返回 Object 结果，供 ExecutorService 提交。 */
+public interface Callable {
+    Object call();
+}

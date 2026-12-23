@@ -1,0 +1,73 @@
+package std.concurrent;
+
+import std.util.HashMap;
+
+/** 线程安全的 HashMap 包装：全部读写以自身对象监视器串行化。 */
+public class ConcurrentHashMap {
+    private HashMap map;
+
+    public ConcurrentHashMap() {
+        this.map = new HashMap();
+    }
+
+    public Object get(Object key) {
+        Object value = null;
+        synchronized (this) { value = this.map.get(key); }
+        return value;
+    }
+
+    public Object put(Object key, Object value) {
+        Object old = null;
+        synchronized (this) { old = this.map.put(key, value); }
+        return old;
+    }
+
+    public Object putIfAbsent(Object key, Object value) {
+        Object old = null;
+        synchronized (this) {
+            old = this.map.get(key);
+            if (old == null) this.map.put(key, value);
+        }
+        return old;
+    }
+
+    public Object remove(Object key) {
+        Object old = null;
+        synchronized (this) { old = this.map.remove(key); }
+        return old;
+    }
+
+    public boolean containsKey(Object key) {
+        boolean found = false;
+        synchronized (this) { found = this.map.containsKey(key); }
+        return found;
+    }
+
+    public int size() {
+        int n = 0;
+        synchronized (this) { n = this.map.size(); }
+        return n;
+    }
+
+    public boolean isEmpty() {
+        boolean empty = true;
+        synchronized (this) { empty = this.map.isEmpty(); }
+        return empty;
+    }
+
+    public void clear() {
+        synchronized (this) { this.map.clear(); }
+    }
+
+    public Object[] keys() {
+        Object[] out = null;
+        synchronized (this) { out = this.map.keys(); }
+        return out;
+    }
+
+    public Object[] values() {
+        Object[] out = null;
+        synchronized (this) { out = this.map.values(); }
+        return out;
+    }
+}

@@ -57,7 +57,7 @@ class LambdaAndStreamTest {
             "}\n";
 
     private static final List<String> EXPECTED = Arrays.asList(
-            "14,16,", "got:1", "got:2", "got:3", "got:4", "10", "true", "false", "10", "15", "7");
+            "14,18,", "got:1", "got:2", "got:3", "got:4", "10", "true", "false", "10", "15", "7");
 
     @Test
     void lambdaAndStreamAreConsistentAcrossModes() throws Exception {

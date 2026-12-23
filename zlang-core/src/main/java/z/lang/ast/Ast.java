@@ -75,6 +75,8 @@ public final class Ast {
         public final String superClass;
         public final List<String> interfaces;
         public final List<String> typeParams;
+        /** 类级类型变量上界；未声明上界时对应 Object。 */
+        public final java.util.Map<String, ZType> typeBounds;
         public final List<Annotation> annotations;
         public final boolean isAnnotation;
 
@@ -125,6 +127,28 @@ public final class Ast {
             this.superClass = superClass;
             this.interfaces = interfaces;
             this.typeParams = typeParams;
+            this.typeBounds = java.util.Collections.emptyMap();
+            this.annotations = annotations == null ? new ArrayList<Annotation>() : annotations;
+            this.isAnnotation = isAnnotation;
+        }
+        public ClassDecl(String name, String qualifiedName, List<FieldDecl> fields, List<MethodDecl> methods,
+                         List<ConstructorDecl> constructors, boolean isInterface, boolean isFinal,
+                         boolean isAbstract, String superClass, List<String> interfaces, List<String> typeParams,
+                         java.util.Map<String, ZType> typeBounds,
+                         List<Annotation> annotations, boolean isAnnotation) {
+            this.name = name;
+            this.qualifiedName = qualifiedName == null || qualifiedName.isEmpty() ? name : qualifiedName;
+            this.fields = fields;
+            this.methods = methods;
+            this.constructors = constructors == null ? new ArrayList<ConstructorDecl>() : constructors;
+            this.constructor = this.constructors.isEmpty() ? null : this.constructors.get(0);
+            this.isInterface = isInterface;
+            this.isFinal = isFinal;
+            this.isAbstract = isAbstract;
+            this.superClass = superClass;
+            this.interfaces = interfaces;
+            this.typeParams = typeParams;
+            this.typeBounds = typeBounds == null ? java.util.Collections.emptyMap() : typeBounds;
             this.annotations = annotations == null ? new ArrayList<Annotation>() : annotations;
             this.isAnnotation = isAnnotation;
         }
@@ -204,6 +228,10 @@ public final class Ast {
         public final boolean isAbstract;
         public final List<Annotation> annotations;
         public final Expr annotationDefault;
+        /** 方法级类型参数（泛型方法）。 */
+        public final List<String> typeParams;
+        /** 方法级类型变量上界。 */
+        public final java.util.Map<String, ZType> typeBounds;
 
         public MethodDecl(String name, ZType returnType, List<Param> params, Block body,
                           boolean isStatic, boolean isPrivate, Token token) {
@@ -235,6 +263,16 @@ public final class Ast {
                           boolean isExtern, String nativeName, List<String> throwsTypes,
                           boolean isFinal, boolean isAbstract, List<Annotation> annotations,
                           Expr annotationDefault) {
+            this(name, returnType, params, body, isStatic, isPrivate, token,
+                    isExtern, nativeName, throwsTypes, isFinal, isAbstract, annotations,
+                    annotationDefault, new ArrayList<String>(), java.util.Collections.emptyMap());
+        }
+        public MethodDecl(String name, ZType returnType, List<Param> params, Block body,
+                          boolean isStatic, boolean isPrivate, Token token,
+                          boolean isExtern, String nativeName, List<String> throwsTypes,
+                          boolean isFinal, boolean isAbstract, List<Annotation> annotations,
+                          Expr annotationDefault, List<String> typeParams,
+                          java.util.Map<String, ZType> typeBounds) {
             this.name = name;
             this.returnType = returnType;
             this.params = params;
@@ -249,6 +287,8 @@ public final class Ast {
             this.isAbstract = isAbstract;
             this.annotations = annotations == null ? new ArrayList<Annotation>() : annotations;
             this.annotationDefault = annotationDefault;
+            this.typeParams = typeParams == null ? new ArrayList<String>() : typeParams;
+            this.typeBounds = typeBounds == null ? java.util.Collections.emptyMap() : typeBounds;
         }
     }
 
@@ -448,7 +488,15 @@ public final class Ast {
         public final Expr callee;
         public final Token token;
         public final List<Expr> args;
-        public Call(Expr callee, Token token, List<Expr> args) { super(token); this.callee = callee; this.token = token; this.args = args; }
+        /** 显式泛型方法类型实参，如 Collections.<Integer>emptyList()。 */
+        public final List<ZType> typeArgs;
+        public Call(Expr callee, Token token, List<Expr> args) {
+            this(callee, token, args, new ArrayList<ZType>());
+        }
+        public Call(Expr callee, Token token, List<Expr> args, List<ZType> typeArgs) {
+            super(token); this.callee = callee; this.token = token; this.args = args;
+            this.typeArgs = typeArgs == null ? new ArrayList<ZType>() : typeArgs;
+        }
     }
 
     public static final class FieldAccess extends Expr {

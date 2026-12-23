@@ -173,6 +173,9 @@ public final class Vm {
     }
 
     private Object invokeClosure(ZClosure closure, List<Object> args) {
+        if (closure.functionName == null && closure.lambda != null && callback != null) {
+            return callback.call(closure, closure.samName, args);
+        }
         Bytecode.MethodCode fn = program.functions.get(closure.functionName);
         if (fn == null) throw new IllegalStateException("未定义 Lambda 函数: " + closure.functionName);
         List<Object> all = new ArrayList<>(closure.capturedValues);
@@ -565,7 +568,8 @@ public final class Vm {
                     @SuppressWarnings("unchecked")
                     List<String> captured = (List<String>) ins.b;
                     List<Object> values = new ArrayList<>();
-                    for (int i = 0; i < captured.size(); i++) values.add(0, pop(frame));
+                    for (int i = 0; i < captured.size(); i++) values.add(pop(frame));
+                    Collections.reverse(values);
                     ObjectTable t = table();
                     long oid = t == null ? 0 : t.allocateOid();
                     ZClosure closure = new ZClosure(oid, iface, fnName, values,

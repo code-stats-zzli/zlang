@@ -1,8 +1,8 @@
 {
   "name": "z.stdlib",
-  "version": "3.2.0",
-  "description": "Z2 标准类库：math / lang / util / text / time / io / net / codec / regex / log / json / concurrent / reflect / collections / exceptions / iterable / system / serialization",
-  "minZbcVersion": 5,
+  "version": "3.4.0",
+  "description": "Z2 标准类库：math / lang / util / text / time / io / net / codec / regex / log / json / concurrent / reflect / collections / exceptions / iterable / system / serialization / functional / generics / concurrency / zip / timezone",
+  "minZbcVersion": 6,
   "natives": [
     "math.abs", "math.min", "math.max", "math.sqrt", "math.pow", "math.sin", "math.cos", "math.random",
     "math.floor", "math.ceil", "math.round", "math.log", "math.exp", "math.tan", "math.absd", "math.sign", "math.seed",
@@ -27,7 +27,7 @@
     "system.arraycopy",
     "codec.base64Encode", "codec.base64EncodeBytes", "codec.base64Decode",
     "codec.hexEncode", "codec.hexDecode", "codec.urlEncode", "codec.urlDecode",
-    "codec.encode", "codec.decode",
+    "codec.encode", "codec.decode", "codec.zip", "codec.unzip",
     "regex.compile", "regex.matcher", "regex.find", "regex.matchesHandle", "regex.lookingAt",
     "regex.group", "regex.groupCount", "regex.start", "regex.end",
     "regex.replaceAllHandle", "regex.splitHandle", "regex.matches", "regex.replaceAll", "regex.split", "regex.close",
@@ -35,7 +35,7 @@
     "net.socketConnect", "net.socketRead", "net.socketWrite", "net.socketClose",
     "concurrent.mutexLock", "concurrent.mutexUnlock", "concurrent.mutexTryLock",
     "concurrent.threadStart", "concurrent.threadJoin", "concurrent.threadAlive",
-    "concurrent.threadActiveCount", "concurrent.sleep", "concurrent.yield",
+    "concurrent.threadActiveCount", "concurrent.threadId", "concurrent.sleep", "concurrent.yield",
     "annotation.classNames", "annotation.classAnnotations", "annotation.methodAnnotations",
     "annotation.fieldAnnotations", "annotation.hasClass", "annotation.hasMethod", "annotation.hasField",
     "annotation.value", "annotation.methodValue", "annotation.fieldValue"

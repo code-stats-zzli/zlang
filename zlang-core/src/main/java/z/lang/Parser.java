@@ -13,6 +13,8 @@ public final class Parser {
     private static final AtomicInteger SWITCH_SEQ = new AtomicInteger();
     private final List<Token> tokens;
     private int pos = 0;
+    /** 形如 obj.<T>method(...) 的显式类型实参，等待紧随的调用括号消费。 */
+    private List<ZType> pendingCallTypeArgs = null;
 
     public Parser(List<Token> tokens) {
         this.tokens = tokens;
@@ -354,7 +356,8 @@ public final class Parser {
         boolean isInterface = match(TokenType.INTERFACE);
         if (!isInterface) expect(TokenType.CLASS);
         Token name = expect(TokenType.IDENT);
-        List<String> typeParams = parseTypeParams();
+        java.util.Map<String, ZType> typeBounds = new java.util.LinkedHashMap<>();
+        List<String> typeParams = parseTypeParams(typeBounds);
         String superClass = null;
         List<String> interfaces = new ArrayList<>();
         if (match(TokenType.EXTENDS)) {
@@ -420,10 +423,14 @@ public final class Parser {
                 fields.add(moveStaticInit(parseV1Field(memberMods, memberAnns), qualified, staticInitStmts));
                 continue;
             }
+            List<String> methodTypeParams = new ArrayList<>();
+            java.util.Map<String, ZType> methodTypeBounds = new java.util.LinkedHashMap<>();
+            if (is(TokenType.LT)) methodTypeParams = parseTypeParams(methodTypeBounds);
             ZType type = parseType();
             Token memberName = expect(TokenType.IDENT);
             if (is(TokenType.LPAREN)) {
-                Ast.MethodDecl method = parseMethodTail(memberName, type, memberMods, memberAnns);
+                Ast.MethodDecl method = parseMethodTail(memberName, type, memberMods, memberAnns,
+                        methodTypeParams, methodTypeBounds);
                 methods.add(method);
                 if (method.name.equals("main")) throw error(memberName, "main 必须是顶层函数");
             } else {
@@ -455,7 +462,7 @@ public final class Parser {
         if (isAbstract && (modifiers & MOD_FINAL) != 0) throw error(name, "abstract 类不能同时声明 final");
         return new Ast.ClassDecl(name.text, qualified, fields, methods, constructors,
                 isInterface, (modifiers & MOD_FINAL) != 0, isAbstract, superClass, interfaces, typeParams,
-                annotations, false);
+                typeBounds, annotations, false);
     }
 
     private static boolean sameParamTypes(List<Ast.Param> a, List<Ast.Param> b) {
@@ -479,10 +486,17 @@ public final class Parser {
     }
 
     private List<String> parseTypeParams() {
+        return parseTypeParams(new java.util.LinkedHashMap<String, ZType>());
+    }
+
+    /** 解析 <T, U extends Bound>；上界写入 bounds（未声明上界不写入，默认 Object）。 */
+    private List<String> parseTypeParams(java.util.Map<String, ZType> bounds) {
         List<String> params = new ArrayList<>();
         if (!match(TokenType.LT)) return params;
         do {
-            params.add(expect(TokenType.IDENT).text);
+            String name = expect(TokenType.IDENT).text;
+            params.add(name);
+            if (match(TokenType.EXTENDS)) bounds.put(name, parseType());
         } while (match(TokenType.COMMA));
         expect(TokenType.GT);
         return params;
@@ -563,9 +577,12 @@ public final class Parser {
 
     private Ast.MethodDecl parseMethodOrFunction(String className, int modifiers,
                                                   List<Ast.Annotation> annotations) {
+        List<String> typeParams = new ArrayList<>();
+        java.util.Map<String, ZType> typeBounds = new java.util.LinkedHashMap<>();
+        if (is(TokenType.LT)) typeParams = parseTypeParams(typeBounds);
         ZType type = parseType();
         Token name = expect(TokenType.IDENT);
-        return parseMethodTail(name, type, modifiers, annotations);
+        return parseMethodTail(name, type, modifiers, annotations, typeParams, typeBounds);
     }
 
     private Ast.MethodDecl parseMethodTail(Token name, ZType returnType, int modifiers) {
@@ -574,6 +591,14 @@ public final class Parser {
 
     private Ast.MethodDecl parseMethodTail(Token name, ZType returnType, int modifiers,
                                            List<Ast.Annotation> annotations) {
+        return parseMethodTail(name, returnType, modifiers, annotations,
+                new ArrayList<String>(), new java.util.LinkedHashMap<String, ZType>());
+    }
+
+    private Ast.MethodDecl parseMethodTail(Token name, ZType returnType, int modifiers,
+                                           List<Ast.Annotation> annotations,
+                                           List<String> typeParams,
+                                           java.util.Map<String, ZType> typeBounds) {
         List<Ast.Param> params = parseParams();
         List<String> throwsTypes = new ArrayList<>();
         if (match(TokenType.THROWS)) {
@@ -585,7 +610,7 @@ public final class Parser {
         return new Ast.MethodDecl(name.text, returnType, params, body,
                 (modifiers & MOD_STATIC) != 0, (modifiers & MOD_PRIVATE) != 0, name,
                 false, null, throwsTypes, (modifiers & MOD_FINAL) != 0,
-                (modifiers & MOD_ABSTRACT) != 0, annotations, null);
+                (modifiers & MOD_ABSTRACT) != 0, annotations, null, typeParams, typeBounds);
     }
 
     private Ast.ConstructorDecl parseConstructor() {
@@ -965,8 +990,27 @@ public final class Parser {
                 params.add(new Ast.Param("$$mr", ZType.OBJECT));
                 expr = new Ast.Lambda(name, params, call, null);
             } else if (match(TokenType.DOT)) {
+                if (is(TokenType.LT) && looksLikeCallTypeArgs(true)) {
+                    expect(TokenType.LT);
+                    List<ZType> typeArgs = new ArrayList<>();
+                    do { typeArgs.add(parseType()); } while (match(TokenType.COMMA));
+                    expect(TokenType.GT);
+                    pendingCallTypeArgs = typeArgs;
+                }
                 Token name = expectMemberName();
                 expr = new Ast.FieldAccess(expr, name.text, name);
+            } else if (is(TokenType.LT) && looksLikeCallTypeArgs()) {
+                expect(TokenType.LT);
+                List<ZType> typeArgs = new ArrayList<>();
+                do { typeArgs.add(parseType()); } while (match(TokenType.COMMA));
+                expect(TokenType.GT);
+                Token open = expect(TokenType.LPAREN);
+                List<Ast.Expr> args = new ArrayList<>();
+                if (!is(TokenType.RPAREN)) {
+                    do { args.add(parseExpression()); } while (match(TokenType.COMMA));
+                }
+                expect(TokenType.RPAREN);
+                expr = new Ast.Call(expr, open, args, typeArgs);
             } else if (is(TokenType.LPAREN)) {
                 Token open = advance();
                 List<Ast.Expr> args = new ArrayList<>();
@@ -974,7 +1018,9 @@ public final class Parser {
                     do { args.add(parseExpression()); } while (match(TokenType.COMMA));
                 }
                 expect(TokenType.RPAREN);
-                expr = new Ast.Call(expr, open, args);
+                List<ZType> explicit = pendingCallTypeArgs;
+                pendingCallTypeArgs = null;
+                expr = new Ast.Call(expr, open, args, explicit);
             } else if (is(TokenType.LBRACKET)) {
                 Token open = advance();
                 Ast.Expr index = parseExpression();
@@ -1059,6 +1105,29 @@ public final class Parser {
             return inner;
         }
         throw error(t, "无法解析表达式: " + t.text);
+    }
+
+    /** 仅当 <类型列表> 后紧跟 ( 或 .method( 时视为显式泛型实参，避免与小于比较混淆。 */
+    private boolean looksLikeCallTypeArgs() {
+        return looksLikeCallTypeArgs(false);
+    }
+
+    private boolean looksLikeCallTypeArgs(boolean afterDot) {
+        int i = pos + 1;
+        int depth = 1;
+        while (i < tokens.size() && depth > 0) {
+            TokenType tt = tokens.get(i).type;
+            if (tt == TokenType.LT) depth++;
+            else if (tt == TokenType.GT) depth--;
+            else if (tt != TokenType.IDENT && tt != TokenType.COMMA && tt != TokenType.DOT
+                    && tt != TokenType.LBRACKET && tt != TokenType.RBRACKET) return false;
+            i++;
+        }
+        if (depth != 0) return false;
+        if (afterDot) return i + 1 < tokens.size()
+                && tokens.get(i).type == TokenType.IDENT
+                && tokens.get(i + 1).type == TokenType.LPAREN;
+        return i < tokens.size() && tokens.get(i).type == TokenType.LPAREN;
     }
 
     private ZType parseType() {

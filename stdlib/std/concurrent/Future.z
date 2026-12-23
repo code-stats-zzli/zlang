@@ -1,0 +1,60 @@
+package std.concurrent;
+
+/** 异步任务结果句柄：完成状态与结果/错误信息由提交方填充。 */
+public class Future {
+    private boolean done;
+    private Object result;
+    private String error;
+
+    public Future() {
+        this.done = false;
+        this.result = null;
+        this.error = null;
+    }
+
+    public void complete(Object value) {
+        synchronized (this) {
+            this.result = value;
+            this.done = true;
+        }
+    }
+
+    public void fail(String message) {
+        synchronized (this) {
+            this.error = message;
+            this.done = true;
+        }
+    }
+
+    public boolean isDone() {
+        boolean state = false;
+        synchronized (this) { state = this.done; }
+        return state;
+    }
+
+    public boolean isCompletedExceptionally() {
+        String err = null;
+        synchronized (this) { err = this.error; }
+        return err != null;
+    }
+
+    public Object get() {
+        synchronized (this) {
+            if (this.error != null) throw new RuntimeException(this.error);
+            return this.result;
+        }
+    }
+
+    public Object getOrElse(Object fallback) {
+        synchronized (this) {
+            if (this.error != null || !this.done) return fallback;
+            return this.result;
+        }
+    }
+
+    public String getError() {
+        String err = null;
+        synchronized (this) { err = this.error; }
+        return err;
+    }
+}

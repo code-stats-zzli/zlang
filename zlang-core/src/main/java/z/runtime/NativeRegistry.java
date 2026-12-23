@@ -71,6 +71,18 @@ public final class NativeRegistry {
     private NetService net = new NetService(false, null);
     /** 已加载类的实例字段声明（供序列化/反序列化安全构造对象，禁止任意宿主类反射）。 */
     private Map<String, Map<String, ZType>> typeFields = Collections.emptyMap();
+    /** 已加载类的方法名与字段名清单（供 Z 层反射查询）。 */
+    private Map<String, List<String>> typeMethods = Collections.emptyMap();
+    private Map<String, List<String>> typeMemberNames = Collections.emptyMap();
+    /** 动态构造与方法调用回调；由宿主引擎注入，避免反射触达任意 Java 类。 */
+    private Reflector reflector;
+
+    /** 受限反射回调：仅允许操作已加载的 Z 类与 ZObject。 */
+    public interface Reflector {
+        ZObject newInstance(String className, List<Object> args);
+        Object invoke(ZObject object, String methodName, List<Object> args);
+        Object invokeStatic(String className, String methodName, List<Object> args);
+    }
 
     public NativeRegistry() {}
 
@@ -286,6 +298,25 @@ public final class NativeRegistry {
                     for (int i = 0; i < len; i++) dst.set(dstPos + i, src.get(srcPos + i));
                     return null;
                 });
+        r.register("reflect", "classNames", ZType.VOID, stringArray,
+                (a, c) -> newStringArray(c, c.annotations.classNames()));
+        r.register("reflect", "methodNames", ZType.STRING, stringArray,
+                (a, c) -> newStringArray(c, c.registry.typeMethods.getOrDefault(stringArg(a, 0),
+                        Collections.emptyList())));
+        r.register("reflect", "fieldNames", ZType.STRING, stringArray,
+                (a, c) -> newStringArray(c, c.registry.typeMemberNames.getOrDefault(stringArg(a, 0),
+                        Collections.emptyList())));
+        r.register("reflect", "newInstance",
+                Arrays.asList(ZType.STRING, ZType.array(ZType.OBJECT)), ZType.OBJECT,
+                (a, c) -> requireReflector(c).newInstance(stringArg(a, 0), objectList(a.get(1))));
+        r.register("reflect", "invoke",
+                Arrays.asList(ZType.OBJECT, ZType.STRING, ZType.array(ZType.OBJECT)), ZType.OBJECT,
+                (a, c) -> requireReflector(c).invoke(asZObject(a.get(0)), stringArg(a, 1),
+                        objectList(a.get(2))));
+        r.register("reflect", "invokeStatic",
+                Arrays.asList(ZType.STRING, ZType.STRING, ZType.array(ZType.OBJECT)), ZType.OBJECT,
+                (a, c) -> requireReflector(c).invokeStatic(stringArg(a, 0), stringArg(a, 1),
+                        objectList(a.get(2))));
         r.register("annotation", "classNames", ZType.VOID, stringArray,
                 (a, c) -> newStringArray(c, c.annotations.classNames()));
         r.register("annotation", "classAnnotations", ZType.STRING, stringArray,
@@ -350,6 +381,8 @@ public final class NativeRegistry {
                 (a, c) -> launcher.isAlive(((Number) a.get(0)).longValue()));
         r.register("concurrent", "threadActiveCount", ZType.VOID, ZType.INT,
                 (a, c) -> launcher.activeCount());
+        r.register("concurrent", "threadId", ZType.VOID, ZType.LONG,
+                (a, c) -> Thread.currentThread().getId());
         r.register("concurrent", "sleep", ZType.LONG, ZType.VOID, (a, c) -> {
             try {
                 Thread.sleep(Math.max(0L, ((Number) a.get(0)).longValue()));
@@ -481,6 +514,10 @@ public final class NativeRegistry {
                 (a, c) -> CodecService.toZBytes(r.codec.encode(stringArg(a, 0), stringArg(a, 1))));
         r.register("codec", "decode", Arrays.asList(bytes, ZType.STRING), ZType.STRING,
                 (a, c) -> newString(c, r.codec.decode(CodecService.toJavaBytes((ZArray) a.get(0)), stringArg(a, 1))));
+        r.register("codec", "zip", bytes, bytes,
+                (a, c) -> CodecService.toZBytes(r.codec.zip(CodecService.toJavaBytes((ZArray) a.get(0)))));
+        r.register("codec", "unzip", bytes, bytes,
+                (a, c) -> CodecService.toZBytes(r.codec.unzip(CodecService.toJavaBytes((ZArray) a.get(0)))));
         r.register("regex", "compile", ZType.STRING, ZType.LONG,
                 (a, c) -> r.codec.compile(stringArg(a, 0)));
         r.register("regex", "matcher", Arrays.asList(ZType.LONG, ZType.STRING), ZType.LONG,
@@ -567,6 +604,25 @@ public final class NativeRegistry {
 
     private static ZString newString(Context c, String text) {
         return c.table == null ? new ZString(0, text) : c.table.intern(text);
+    }
+
+    private static Reflector requireReflector(Context c) {
+        Reflector r = c.registry != null ? c.registry.reflector : null;
+        if (r == null) throw new IllegalStateException("当前宿主未装配受限反射回调");
+        return r;
+    }
+
+    private static ZObject asZObject(Object value) {
+        if (value instanceof ZObject) return (ZObject) value;
+        throw new IllegalArgumentException("反射调用目标必须是 Z 对象");
+    }
+
+    private static List<Object> objectList(Object raw) {
+        if (!(raw instanceof ZArray)) return Collections.emptyList();
+        ZArray arr = (ZArray) raw;
+        List<Object> out = new ArrayList<>();
+        for (int i = 0; i < arr.length(); i++) out.add(arr.get(i));
+        return out;
     }
 
     private static int objectHash(Object value) {
@@ -876,6 +932,16 @@ public final class NativeRegistry {
     public void setTypeFields(Map<String, Map<String, ZType>> fields) {
         this.typeFields = fields == null ? Collections.emptyMap() : Collections.unmodifiableMap(fields);
     }
+
+    public void setReflectMetadata(Map<String, List<String>> methods,
+                                   Map<String, List<String>> memberNames) {
+        this.typeMethods = methods == null ? Collections.emptyMap()
+                : Collections.unmodifiableMap(methods);
+        this.typeMemberNames = memberNames == null ? Collections.emptyMap()
+                : Collections.unmodifiableMap(memberNames);
+    }
+
+    public void setReflector(Reflector reflector) { this.reflector = reflector; }
 
     /** 从源码 AST 与无源码类库签名汇总实例字段声明（static 字段不参与对象序列化）。 */
     public static Map<String, Map<String, ZType>> typeFieldsOf(List<z.lang.ast.Ast.ClassDecl> classes) {

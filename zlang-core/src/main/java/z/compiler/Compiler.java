@@ -180,6 +180,7 @@ public final class Compiler {
             cc.interfaces.add(full == null ? iface : full);
         }
         cc.typeParams.addAll(cls.typeParams);
+        cc.typeBounds.putAll(cls.typeBounds);
         for (Ast.FieldDecl f : cls.fields) {
             Bytecode.FieldCode fc = new Bytecode.FieldCode(f.name, f.type.erase());
             fc.annotations.putAll(annotationData(f.annotations));
@@ -194,11 +195,13 @@ public final class Compiler {
                     sig.owner = cls.qualifiedName();
                     sig.isStatic = m.isStatic;
                     sig.isAbstract = true;
-                    sig.returnType = m.returnType.erase();
+                    sig.returnType = eraseGeneric(m.returnType, cls, m);
                     sig.annotations.putAll(annotationData(m.annotations));
+                    sig.typeParams.addAll(m.typeParams);
+                    sig.typeBounds.putAll(m.typeBounds);
                     for (Ast.Param p : m.params) {
                         sig.params.add(p.name);
-                        sig.paramTypes.add(p.type.erase());
+                        sig.paramTypes.add(eraseGeneric(p.type, cls, m));
                     }
                     cc.methods.put(Bytecode.methodKey(m.name, sig.paramTypes), sig);
                 }
@@ -209,8 +212,11 @@ public final class Compiler {
                 continue;
             }
             List<ZType> paramTypes = new ArrayList<>();
-            for (Ast.Param p : m.params) paramTypes.add(p.type.erase());
-            cc.methods.put(Bytecode.methodKey(m.name, paramTypes), compileMethod(m, cls.qualifiedName()));
+            for (Ast.Param p : m.params) paramTypes.add(eraseGeneric(p.type, cls, m));
+            Bytecode.MethodCode mc = compileMethod(m, cls.qualifiedName());
+            mc.typeParams.addAll(m.typeParams);
+            mc.typeBounds.putAll(m.typeBounds);
+            cc.methods.put(Bytecode.methodKey(m.name, paramTypes), mc);
         }
         if (!cls.constructors.isEmpty() || hasInitializer(cls)
                 || superNames.containsKey(cls.qualifiedName())) {
@@ -296,6 +302,15 @@ public final class Compiler {
         return first instanceof Ast.ThisCall ? (Ast.ThisCall) first : null;
     }
 
+    /** 结合类级与方法级类型参数及其上界执行擦除。 */
+    private static ZType eraseGeneric(ZType type, Ast.ClassDecl owner, Ast.MethodDecl method) {
+        java.util.List<String> names = new java.util.ArrayList<>();
+        java.util.Map<String, ZType> bounds = new java.util.LinkedHashMap<>();
+        if (owner != null) { names.addAll(owner.typeParams); bounds.putAll(owner.typeBounds); }
+        if (method != null) { names.addAll(method.typeParams); bounds.putAll(method.typeBounds); }
+        return z.runtime.Generics.erase(type, names, bounds);
+    }
+
     private Bytecode.MethodCode compileMethod(Ast.MethodDecl m, String owner) {
         Bytecode.MethodCode mc = new Bytecode.MethodCode(m.name);
         mc.owner = owner;
@@ -306,13 +321,15 @@ public final class Compiler {
         Emitter e = new Emitter();
         e.ownerClass = owner;
         e.ownerStaticFields = staticFieldNames.getOrDefault(owner, java.util.Collections.emptySet());
+        e.typeParams = m.typeParams;
+        e.typeBounds = m.typeBounds;
         e.locals.add("$this");
         for (Ast.Param p : m.params) {
             mc.params.add(p.name);
-            mc.paramTypes.add(p.type.erase());
+            mc.paramTypes.add(eraseGeneric(p.type, null, m));
             e.locals.add(p.name);
         }
-        mc.returnType = m.returnType.erase();
+        mc.returnType = eraseGeneric(m.returnType, null, m);
         e.exec(m.body);
         if (m.returnType.isVoid()) e.emit(Bytecode.Instr.of(Bytecode.Op.RETURN));
         else e.emit(Bytecode.Instr.of(Bytecode.Op.PUSH_CONST, m.returnType.zeroValue()), Bytecode.Instr.of(Bytecode.Op.RETURN));
@@ -325,18 +342,22 @@ public final class Compiler {
     private Bytecode.MethodCode compileFunction(Ast.MethodDecl f) {
         Bytecode.MethodCode mc = new Bytecode.MethodCode(f.name);
         mc.owner = "<global>";
-        mc.returnType = f.returnType;
+        mc.returnType = eraseGeneric(f.returnType, null, f);
+        mc.typeParams.addAll(f.typeParams);
+        mc.typeBounds.putAll(f.typeBounds);
         mc.isStatic = true;
         mc.annotations.putAll(annotationData(f.annotations));
         Emitter e = new Emitter();
+        e.typeParams = f.typeParams;
+        e.typeBounds = f.typeBounds;
         for (Ast.Param p : f.params) {
             mc.params.add(p.name);
-            mc.paramTypes.add(p.type);
+            mc.paramTypes.add(eraseGeneric(p.type, null, f));
             e.locals.add(p.name);
         }
         e.exec(f.body);
         if (f.returnType.isVoid()) e.emit(Bytecode.Instr.of(Bytecode.Op.RETURN));
-        else e.emit(Bytecode.Instr.of(Bytecode.Op.PUSH_CONST, f.returnType.zeroValue()), Bytecode.Instr.of(Bytecode.Op.RETURN));
+        else e.emit(Bytecode.Instr.of(Bytecode.Op.PUSH_CONST, mc.returnType.zeroValue()), Bytecode.Instr.of(Bytecode.Op.RETURN));
         mc.code.addAll(e.finish());
         mc.handlers.addAll(e.handlers());
         mc.localTypes.putAll(e.localTypes);
@@ -351,6 +372,12 @@ public final class Compiler {
         private final Map<String, ZType> localTypes = new LinkedHashMap<>();
         private String ownerClass;
         private Set<String> ownerStaticFields = java.util.Collections.emptySet();
+        private java.util.List<String> typeParams = java.util.Collections.emptyList();
+        private java.util.Map<String, ZType> typeBounds = java.util.Collections.emptyMap();
+
+        private ZType erased(ZType type) {
+            return z.runtime.Generics.erase(type, typeParams, typeBounds);
+        }
 
         /** 当前类方法体内无类名引用的静态字段（局部变量优先）。 */
         private boolean isOwnerStatic(String name) {
@@ -562,9 +589,11 @@ public final class Compiler {
             if (expr instanceof Ast.Lambda) {
                 Ast.Lambda lambda = (Ast.Lambda) expr;
                 lambda.functionName = "$$lambda" + LAMBDA_SEQ.incrementAndGet();
-                lambda.captured = new ArrayList<>(locals);
+                lambda.captured = new ArrayList<>();
                 lambda.capturedTypes = new ArrayList<>();
-                for (String name : lambda.captured) {
+                for (String name : locals) {
+                    if (name.startsWith("$block:")) continue;
+                    lambda.captured.add(name);
                     emit(Bytecode.Instr.of(Bytecode.Op.LOAD, name));
                     lambda.capturedTypes.add(localTypes.getOrDefault(name, ZType.OBJECT));
                 }
@@ -817,7 +846,7 @@ public final class Compiler {
                 else expr(v.initializer);
                 emit(Bytecode.Instr.of(Bytecode.Op.STORE, v.name));
                 locals.add(v.name);
-                localTypes.put(v.name, v.type.erase());
+                localTypes.put(v.name, erased(v.type));
                 return;
             }
             if (stmt instanceof Ast.ExprStmt) {

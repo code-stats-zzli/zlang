@@ -1,0 +1,38 @@
+package std.time;
+
+/** 固定偏移量时区：以相对 UTC 的整小时偏移表示（如 +8 / -5）。 */
+public class ZoneId {
+    private String id;
+    private int offsetHours;
+
+    public ZoneId(String id, int offsetHours) {
+        this.id = id;
+        this.offsetHours = offsetHours;
+    }
+
+    public String getId() {
+        return this.id;
+    }
+
+    public int getOffsetHours() {
+        return this.offsetHours;
+    }
+
+    public static ZoneId utc() {
+        return new ZoneId("UTC", 0);
+    }
+
+    public static ZoneId ofHours(int offsetHours) {
+        String sign = offsetHours < 0 ? "-" : "+";
+        int abs = offsetHours < 0 ? -offsetHours : offsetHours;
+        return new ZoneId("GMT" + sign + abs, offsetHours);
+    }
+
+    public static ZoneId shanghai() {
+        return new ZoneId("Asia/Shanghai", 8);
+    }
+
+    public String toString() {
+        return this.id;
+    }
+}

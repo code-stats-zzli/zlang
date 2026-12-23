@@ -1,0 +1,46 @@
+package std.concurrent;
+
+/** 线程安全长整型计数器：以自身对象监视器保证读-改-写原子性。 */
+public class AtomicLong {
+    private long value;
+
+    public AtomicLong(long initial) {
+        this.value = initial;
+    }
+
+    public long addAndGet(long delta) {
+        long result = 0L;
+        synchronized (this) {
+            this.value = this.value + delta;
+            result = this.value;
+        }
+        return result;
+    }
+
+    public long getAndAdd(long delta) {
+        long result = 0L;
+        synchronized (this) {
+            result = this.value;
+            this.value = this.value + delta;
+        }
+        return result;
+    }
+
+    public long incrementAndGet() {
+        return addAndGet(1L);
+    }
+
+    public long get() {
+        long result = 0L;
+        synchronized (this) { result = this.value; }
+        return result;
+    }
+
+    public void set(long next) {
+        synchronized (this) { this.value = next; }
+    }
+
+    public static AtomicLong of(long initial) {
+        return new AtomicLong(initial);
+    }
+}

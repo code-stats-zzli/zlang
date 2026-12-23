@@ -1,0 +1,49 @@
+package std.time;
+
+extern long time.millis();
+
+/** 带固定偏移时区的日期时间：以 UTC epoch 毫秒 + ZoneId 表示。 */
+public class ZonedDateTime {
+    private long epochMillis;
+    private ZoneId zone;
+
+    public ZonedDateTime(long epochMillis, ZoneId zone) {
+        this.epochMillis = epochMillis;
+        this.zone = zone;
+    }
+
+    public static ZonedDateTime now(ZoneId zone) {
+        return new ZonedDateTime(time.millis(), zone);
+    }
+
+    public static ZonedDateTime of(LocalDateTime local, ZoneId zone) {
+        long raw = local.toEpochMillis();
+        long offset = (long) zone.getOffsetHours() * 3600000L;
+        return new ZonedDateTime(raw - offset, zone);
+    }
+
+    public ZoneId getZone() {
+        return this.zone;
+    }
+
+    public long toEpochMilli() {
+        return this.epochMillis;
+    }
+
+    public LocalDateTime toLocalDateTime() {
+        long offset = (long) this.zone.getOffsetHours() * 3600000L;
+        return LocalDateTime.fromMillis(this.epochMillis + offset);
+    }
+
+    public ZonedDateTime withZoneSameInstant(ZoneId target) {
+        return new ZonedDateTime(this.epochMillis, target);
+    }
+
+    public ZonedDateTime plus(Duration duration) {
+        return new ZonedDateTime(this.epochMillis + duration.toMillis(), this.zone);
+    }
+
+    public String toString() {
+        return this.toLocalDateTime().toString() + " " + this.zone.getId();
+    }
+}

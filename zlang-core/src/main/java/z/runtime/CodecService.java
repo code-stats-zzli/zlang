@@ -13,6 +13,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+import java.util.zip.ZipOutputStream;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -80,6 +86,36 @@ public final class CodecService {
 
     public String decode(byte[] data, String charset) {
         return new String(data, Charset.forName(charset));
+    }
+
+    /** 将字节数组打包为单条目 ZIP（条目名 data）。 */
+    public byte[] zip(byte[] data) {
+        try {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            try (ZipOutputStream out = new ZipOutputStream(bytes)) {
+                out.putNextEntry(new ZipEntry("data"));
+                out.write(data);
+                out.closeEntry();
+            }
+            return bytes.toByteArray();
+        } catch (IOException e) {
+            throw new IllegalStateException("ZIP 压缩失败", e);
+        }
+    }
+
+    /** 解压单条目 ZIP；损坏或非法数据抛 IllegalArgumentException。 */
+    public byte[] unzip(byte[] data) {
+        try (ZipInputStream in = new ZipInputStream(new ByteArrayInputStream(data))) {
+            ZipEntry entry = in.getNextEntry();
+            if (entry == null) throw new IllegalArgumentException("ZIP 中没有条目");
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            return out.toByteArray();
+        } catch (IOException e) {
+            throw new IllegalArgumentException("ZIP 解压失败: " + e.getMessage(), e);
+        }
     }
 
     public long compile(String regex) {

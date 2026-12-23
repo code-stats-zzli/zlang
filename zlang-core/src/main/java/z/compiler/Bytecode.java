@@ -98,6 +98,9 @@ public final class Bytecode {
         public final Map<String, Map<String, Object>> annotations = new LinkedHashMap<>();
         /** 局部变量声明类型，供运行期隐式装箱/拆箱。 */
         public final Map<String, ZType> localTypes = new LinkedHashMap<>();
+        /** 方法级类型参数及其上界（泛型方法）。 */
+        public final List<String> typeParams = new ArrayList<>();
+        public final Map<String, ZType> typeBounds = new LinkedHashMap<>();
 
         public MethodCode(String name) { this.name = name; }
     }
@@ -118,6 +121,7 @@ public final class Bytecode {
         public String superClass;
         public final List<String> interfaces = new ArrayList<>();
         public final List<String> typeParams = new ArrayList<>();
+        public final Map<String, ZType> typeBounds = new LinkedHashMap<>();
         public final Map<String, Map<String, Object>> annotations = new LinkedHashMap<>();
         /** @interface 元素的默认值：元素名 → 常量值。 */
         public final Map<String, Object> annotationDefaults = new LinkedHashMap<>();

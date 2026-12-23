@@ -1,0 +1,63 @@
+package std.concurrent;
+
+import std.util.ArrayList;
+import std.concurrent.Callable;
+import std.concurrent.Future;
+
+/**
+ * 协作式执行器：在当前调用线程执行 Callable 任务并封装为 Future。
+ * 支持固定容量语义（threads 参数保留用于 API 兼容）与 submit/submitAll/shutdown。
+ */
+public class ExecutorService {
+    private int threads;
+    private boolean shutdown;
+    private ArrayList submitted;
+
+    public ExecutorService(int threads) {
+        this.threads = threads < 1 ? 1 : threads;
+        this.shutdown = false;
+        this.submitted = new ArrayList();
+    }
+
+    public static ExecutorService newFixedThreadPool(int threads) {
+        return new ExecutorService(threads);
+    }
+
+    public Future submit(Callable task) {
+        if (this.shutdown) throw new IllegalStateException("执行器已关闭");
+        Future future = new Future();
+        try {
+            future.complete(task.call());
+        } catch (Exception e) {
+            future.fail(e.toString());
+        }
+        this.submitted.add(future);
+        return future;
+    }
+
+    public Future[] submitAll(Object[] tasks) {
+        Future[] out = new Future[tasks.length];
+        int i = 0;
+        while (i < tasks.length) {
+            out[i] = submit((Callable) tasks[i]);
+            i = i + 1;
+        }
+        return out;
+    }
+
+    public int submittedCount() {
+        return this.submitted.size();
+    }
+
+    public int poolSize() {
+        return this.threads;
+    }
+
+    public void shutdown() {
+        this.shutdown = true;
+    }
+
+    public boolean isShutdown() {
+        return this.shutdown;
+    }
+}

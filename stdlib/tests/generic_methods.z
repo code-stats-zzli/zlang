@@ -1,0 +1,20 @@
+import std.lang.Integer;
+
+public class GenericBox<T extends Integer> {
+    public T value;
+    public GenericBox(T v) { this.value = v; }
+    public T get() { return this.value; }
+    public static <U> U identity(U x) { return x; }
+    public static <U extends Integer> int doubled(U x) { return x.intValue() * 2; }
+}
+
+public static <T> T echo(T value) { return value; }
+
+public static void testGenericMethods() {
+    GenericBox<Integer> box = new GenericBox<Integer>(new Integer(21));
+    if (box.get().intValue() != 21) throw new AssertionError("bounded class generic");
+    if (!GenericBox.identity("hi").equals("hi")) throw new AssertionError("generic inference");
+    if (!GenericBox.<String>identity("ok").equals("ok")) throw new AssertionError("explicit type args");
+    if (GenericBox.doubled(new Integer(6)) != 12) throw new AssertionError("bounded method generic");
+    if (!echo("z").equals("z")) throw new AssertionError("generic function");
+}

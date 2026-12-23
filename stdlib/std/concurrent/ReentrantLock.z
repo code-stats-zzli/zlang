@@ -1,0 +1,59 @@
+package std.concurrent;
+
+extern long concurrent.threadId();
+
+/** 可重入互斥锁：同线程重复 lock 累加持有次数，其他线程阻塞在底层互斥锁上。 */
+public class ReentrantLock {
+    private Mutex mutex;
+    private AtomicInt holdCount;
+    private AtomicLong owner;
+
+    public ReentrantLock() {
+        this.mutex = new Mutex();
+        this.holdCount = new AtomicInt(0);
+        this.owner = new AtomicLong(-1L);
+    }
+
+    public void lock() {
+        long tid = concurrent.threadId();
+        if (this.owner.get() == tid) {
+            this.holdCount.incrementAndGet();
+            return;
+        }
+        this.mutex.lock();
+        this.owner.set(tid);
+        this.holdCount.set(1);
+    }
+
+    public boolean tryLock() {
+        long tid = concurrent.threadId();
+        if (this.owner.get() == tid) {
+            this.holdCount.incrementAndGet();
+            return true;
+        }
+        if (!this.mutex.tryLock()) return false;
+        this.owner.set(tid);
+        this.holdCount.set(1);
+        return true;
+    }
+
+    public void unlock() {
+        if (this.owner.get() != concurrent.threadId()) {
+            throw new IllegalMonitorStateException("当前线程未持有该锁");
+        }
+        int left = this.holdCount.addAndGet(-1);
+        if (left <= 0) {
+            this.holdCount.set(0);
+            this.owner.set(-1L);
+            this.mutex.unlock();
+        }
+    }
+
+    public boolean isLocked() {
+        return this.owner.get() >= 0L;
+    }
+
+    public int getHoldCount() {
+        return this.holdCount.get();
+    }
+}

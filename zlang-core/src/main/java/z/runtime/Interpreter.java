@@ -215,7 +215,7 @@ public final class Interpreter {
             for (Ast.FieldDecl f : cls.fields) {
                 if (f.isStatic) {
                     staticStore.define(cls.qualifiedName(), f.name,
-                            Generics.erase(f.type, cls.typeParams).zeroValue());
+                            eraseGen(f.type, cls, null).zeroValue());
                 }
             }
             for (Ast.MethodDecl m : cls.methods) {
@@ -270,23 +270,30 @@ public final class Interpreter {
         env.define("$this", self);
         env.define("$class", classContext);
         Ast.ClassDecl ownerCls = classDecl((String) env.get("$class"));
-        List<String> typeParams = ownerCls == null ? Collections.emptyList() : ownerCls.typeParams;
         for (int i = 0; i < method.params.size(); i++) {
             Ast.Param p = method.params.get(i);
             Object value = i < args.size() ? args.get(i) : p.type.zeroValue();
-            ZType paramType = Generics.erase(p.type, typeParams);
+            ZType paramType = eraseGen(p.type, ownerCls, method);
             env.define(p.name, coerce(value, paramType), paramType);
         }
         activeEnvs.push(env);
         try {
             exec(method.body, env);
         } catch (ReturnSignal r) {
-            return method.returnType.isVoid() ? null : coerce(r.value, Generics.erase(method.returnType, typeParams));
+            return method.returnType.isVoid() ? null : coerce(r.value, eraseGen(method.returnType, ownerCls, method));
         } finally {
             activeEnvs.pop();
         }
-        if (!method.returnType.isVoid()) return method.returnType.zeroValue();
+        if (!method.returnType.isVoid()) return eraseGen(method.returnType, ownerCls, method).zeroValue();
         return null;
+    }
+
+    private static ZType eraseGen(ZType type, Ast.ClassDecl owner, Ast.MethodDecl method) {
+        java.util.List<String> names = new java.util.ArrayList<>();
+        java.util.Map<String, ZType> bounds = new java.util.LinkedHashMap<>();
+        if (owner != null) { names.addAll(owner.typeParams); bounds.putAll(owner.typeBounds); }
+        if (method != null) { names.addAll(method.typeParams); bounds.putAll(method.typeBounds); }
+        return Generics.erase(type, names, bounds);
     }
 
     /** 活跃调用帧的 GC 根视图，供宿主在多解释器共享堆时注册/注销。 */
@@ -346,6 +353,18 @@ public final class Interpreter {
         return call(m, object, args);
     }
 
+    /** 受限反射入口：按全限定类名调用已加载 Z 类的静态方法。 */
+    public Object callStatic(String className, String methodName, List<Object> args) {
+        String lib = resolveLibraryClass(className);
+        if (lib != null && bridge != null) return bridge.callStatic(lib, methodName, args);
+        Ast.ClassDecl cls = classDecl(className);
+        if (cls == null) throw new IllegalStateException("未定义类: " + className);
+        ensureInitialized(cls.qualifiedName());
+        Ast.MethodDecl m = selectMethod(cls, methodName, args, true);
+        if (m == null) throw new IllegalStateException(cls.name + " 没有匹配的静态方法 " + methodName);
+        return call(m, null, cls.qualifiedName(), args);
+    }
+
     public ZObject newObject(String className, List<Object> args) {
         if ("String".equals(className)) throw new IllegalStateException("String 是内置类，请使用字符串字面量创建");
         Ast.ClassDecl cls = classDecl(className);
@@ -394,7 +413,7 @@ public final class Interpreter {
             if (ctor.params.size() != args.size()) continue;
             boolean match = true;
             for (int i = 0; i < args.size(); i++) {
-                ZType target = Generics.erase(ctor.params.get(i).type, cls.typeParams);
+                ZType target = eraseGen(ctor.params.get(i).type, cls, null);
                 if (!matchesRuntimeArg(target, args.get(i), cls)) {
                     match = false;
                     break;
@@ -427,7 +446,9 @@ public final class Interpreter {
             if (value == null) return true;
             if (value instanceof ZObject) {
                 ZObject obj = (ZObject) value;
-                if (t.className.equals(obj.className) || t.className.endsWith("." + obj.className)) return true;
+                if (t.className.equals(obj.className)
+                        || t.className.endsWith("." + obj.className)
+                        || obj.className.endsWith("." + t.className)) return true;
                 for (Ast.ClassDecl p = owner; p != null; p = parentOf(p)) {
                     if (p.qualifiedName().equals(obj.className)) return true;
                 }
@@ -499,7 +520,7 @@ public final class Interpreter {
         env.define("$class", cls.qualifiedName());
         for (int i = 0; i < ctor.params.size(); i++) {
             Ast.Param p = ctor.params.get(i);
-            ZType target = Generics.erase(p.type, cls.typeParams);
+            ZType target = eraseGen(p.type, cls, null);
             env.define(p.name, coerce(i < args.size() ? args.get(i) : target.zeroValue(), target), target);
         }
         return env;
@@ -528,7 +549,7 @@ public final class Interpreter {
         }
         for (Ast.FieldDecl field : cls.fields) {
             if (field.isStatic) continue;
-            ZType fieldType = Generics.erase(field.type, cls.typeParams);
+            ZType fieldType = eraseGen(field.type, cls, null);
             Object value = field.initializer == null
                     ? fieldType.zeroValue()
                     : coerce(eval(field.initializer, fieldEnv), fieldType);
@@ -919,7 +940,7 @@ public final class Interpreter {
             boolean ok = true;
             int rank = 0;
             for (int i = 0; i < args.size(); i++) {
-                ZType expected = m.params.get(i).type;
+                ZType expected = eraseGen(m.params.get(i).type, cls, m);
                 if (!matchesParam(expected, args.get(i))) { ok = false; break; }
                 rank += Math.max(0, expected.rank());
             }
@@ -957,7 +978,7 @@ public final class Interpreter {
             if (owner != null) {
                 ensureInitialized(owner);
                 Ast.FieldDecl fd = findDeclaredField(classDecl(owner), name);
-                staticStore.put(owner, name, fd == null ? value : coerce(value, Generics.erase(fd.type, classDecl(owner).typeParams)));
+                staticStore.put(owner, name, fd == null ? value : coerce(value, eraseGen(fd.type, classDecl(owner), null)));
                 return;
             }
             env.set(name, coerce(value, env.typeOf(name)));
@@ -975,7 +996,7 @@ public final class Interpreter {
                 Ast.ClassDecl cls = classDecl(owner);
                 Ast.FieldDecl fd = findDeclaredField(cls, f.name);
                 staticStore.put(owner, f.name, fd == null || cls == null
-                        ? value : coerce(value, Generics.erase(fd.type, cls.typeParams)));
+                        ? value : coerce(value, eraseGen(fd.type, cls, null)));
                 return;
             }
             ZObject object = asObject(eval(f.object, env));
@@ -983,7 +1004,7 @@ public final class Interpreter {
             Ast.ClassDecl cls = classDecl(object.className);
             Ast.FieldDecl fd = findDeclaredField(cls, f.name);
             object.fields.put(f.name, fd == null || cls == null
-                    ? value : coerce(value, Generics.erase(fd.type, cls.typeParams)));
+                    ? value : coerce(value, eraseGen(fd.type, cls, null)));
             return;
         }
         if (target instanceof Ast.Index) {

@@ -443,15 +443,15 @@ Diagnostic(code, severity, position, message)
 **标准目录**：标准类库源码与构建工具统一放在仓库根 `stdlib/`，按 package 分目录（`stdlib/std/<pkg>/<Class>.z`），
 每个源文件恰好一个顶层类，可带顶层 `extern` 声明；禁止把标准库源码放进 `examples/`。
 `bash stdlib/build.sh [输出目录]` 逐文件编译为 ZBC3 `.zbc`（默认 `build/stdlib/lib/<pkg>/<Class>.zbc`）。
-当前 `z.stdlib` 版本 `3.2.0`（`minZbcVersion = 5`），共 130 个 Z 源码类，按包分目录：
-`std.concurrent.{Mutex,AtomicInt,Thread}`、
-`std.codec.{Base64,Charsets,Hex,UrlCodec}`、
-`std.io.{AutoCloseable,InputStream,OutputStream,Reader,Writer,ByteArrayInputStream,ByteArrayOutputStream,FileInputStream,FileOutputStream,FileReader,FileWriter,BufferedReader,BufferedWriter,PrintStream,StdoutStream,StderrStream,File,Path,Files,Stdio,Console,ObjectSerializer}`、
+当前 `z.stdlib` 版本 `3.4.0`（`minZbcVersion = 6`），共 152 个 Z 源码类，按包分目录：
+`std.concurrent.{Mutex,AtomicInt,AtomicLong,Thread,ReentrantLock,Semaphore,CountDownLatch,ConcurrentHashMap,ThreadLocal,Callable,Future,ExecutorService}`、
+`std.codec.{Base64,Charsets,Hex,UrlCodec,Zip}`、
+`std.io.{AutoCloseable,InputStream,OutputStream,Reader,Writer,ByteArrayInputStream,ByteArrayOutputStream,FileInputStream,FileOutputStream,FileReader,FileWriter,BufferedReader,BufferedWriter,PrintStream,StdoutStream,StderrStream,File,Path,Files,Stdio,Console,ObjectSerializer,RandomAccessFile}`、
 `std.json.{Json,JsonValue,JsonParser,ObjectJson}`、`std.log.Logger`、
 `std.net.{HttpClient,Socket,Uri}`、`std.regex.{Pattern,Matcher,Regex}`、
 `std.lang`（8 个包装类、`StringBuilder`、`System`、41 个标准异常/错误类）、
 `std.math.{Math,MathExt}`、`std.reflect.Annotations`、`std.text.Strings`、
-`std.time.{Clock,Time,Duration,Instant,LocalDate,LocalDateTime,DateTimeFormatter}`、
+`std.time.{Clock,Time,Duration,Instant,LocalDate,LocalDateTime,DateTimeFormatter,ZoneId,ZonedDateTime}`、
 `std.util.{List,ArrayList,Map,HashMap,Set,HashSet,Objects,Optional,Arrays,ArrayUtil,Counter,IntList,Pair,StringList,Iterator,Iterable,Comparator,Queue,Deque,ArrayListIterator,HashSetIterator,ArrayIterator,Collections,LinkedList,ArrayDeque,LinkedHashMap,TreeMap,TreeSet}`；
 `String` 仍由 `Sema.builtinStringClass()` 内置。
 `stdlib/zlib.json` 是类库清单（名称、版本、最低 ZBC 版本、原生白名单与依赖），
@@ -550,3 +550,22 @@ Web 演示台通过 `/api/library` 与 `/api/library/load` 挂载白名单类库
 ## 16. 一句话给 AI
 
 > 把每一次改动都当作“给一个目录写契约”：先读规格和接口，再写测试，再做最小实现，最后用 golden、双模式和 `./mvnw clean verify` 证明没有破坏旧世界。
+
+### 14G. Lambda、函数式接口与泛型方法契约（N1–N2，已实现）
+
+| 能力 | 实现落点 | 约定 |
+|---|---|---|
+| Lambda 与方法引用 | `TokenType.ARROW`、`Ast.Lambda`、`ZClosure`、`Parser.parseUnary`、`Sema.resolveLambda`、`Compiler`、`Interpreter`、`Vm` | 支持 `(T x) -> expr`、`x -> expr`、`() -> expr`、`(T x) -> { ... }` 与 `Class::method`；源代码直跑以 AST + 捕获环境执行，编译模式生成 `$$lambdaN` 合成方法并由 `CLOSURE` 指令绑定捕获值；`ZClosure` 继承 `ZObject` 共享 OID，`Vm` 对源码捕获闭包回派解释器 |
+| 函数式接口与 Stream | `Sema.functionalMethod`、`stdlib/std/util/function/*`、`stdlib/std/util/Stream.z` | 单抽象方法的接口可作为 Lambda 目标；`Stream.of/filter/map/forEach/reduce/collect` 由 Z 源码实现，双模式输出逐行一致 |
+| 泛型方法与有界泛型 | `Parser.parseTypeParams`、`Ast.MethodDecl.typeParams/typeBounds`、`Generics.erase/substitute`、`Sema.inferMethodTypes`、`Zbc3.VERSION=6` | 支持 `<T>` 与 `<T extends Bound>` 类/方法级类型参数、`obj.<T>method(...)` 显式类型实参、调用点实参类型推断与上界校验；类型变量擦除为上界（无上界为 `Object`）；`.zbc` 与无源码符号表往返保留类型参数及上界 |
+| 双模式测试 | `LambdaAndStreamTest`、`GenericMethodTest`、`stdlib/tests/{functional_stream,generic_methods}.z` | 覆盖捕获、块体、方法引用、类型推断、显式类型实参、上界拒绝与 ZBC3 v6 往返 |
+
+### 14H. 并发包、ZIP、随机访问文件与时区契约（N3–N4，已实现）
+
+| 能力 | 实现落点 | 约定 |
+|---|---|---|
+| 并发包 | `stdlib/std/concurrent/{AtomicLong,ReentrantLock,Semaphore,CountDownLatch,ConcurrentHashMap,ThreadLocal,Callable,Future,ExecutorService}.z`、`NativeRegistry.concurrent.threadId` | 以 `synchronized`/`Mutex`/`AtomicInt` 与协作等待实现；`ThreadLocal` 按宿主线程 id 隔离；`ExecutorService` 在当前调用线程执行 `Callable` 并封装为 `Future`（协作式，不新建宿主 OS 线程） |
+| ZIP 压缩 | `CodecService.zip/unzip`、`NativeRegistry.codec.zip/unzip`、`stdlib/std/codec/Zip.z` | 单条目 ZIP（`data`），支持字节与 UTF-8 文本无损往返 |
+| 随机访问文件 | `stdlib/std/io/RandomAccessFile.z` | 打开时按 fs-root 授权读取字节到内存缓冲，`seek/read/write` 按指针操作，`close` 回写；只读模式禁止写入 |
+| 时区与 HTTPS | `stdlib/std/time/{ZoneId,ZonedDateTime}.z`、`NetService` | 固定小时偏移时区与同一 instant 的时区换算；`HttpClient` 底层 `HttpURLConnection` 支持 HTTPS/TLS（需 `--net` 授权） |
+| 测试 | `ConcurrentAndExtrasTest`、`stdlib/tests/concurrent_extras.z` | 双模式逐行一致 |

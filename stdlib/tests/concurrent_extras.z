@@ -1,0 +1,103 @@
+import std.concurrent.AtomicLong;
+import std.concurrent.Callable;
+import std.concurrent.ConcurrentHashMap;
+import std.concurrent.CountDownLatch;
+import std.concurrent.ExecutorService;
+import std.concurrent.Future;
+import std.concurrent.ReentrantLock;
+import std.concurrent.Semaphore;
+import std.concurrent.ThreadLocal;
+import std.codec.Zip;
+import std.io.RandomAccessFile;
+import std.time.LocalDateTime;
+import std.time.ZoneId;
+import std.time.ZonedDateTime;
+
+public class IncTask implements Callable {
+    public Object call() {
+        return 42;
+    }
+}
+
+public static void testConcurrentExtras() {
+    AtomicLong counter = new AtomicLong(10L);
+    if (counter.addAndGet(5L) != 15L) throw new AssertionError("AtomicLong.addAndGet");
+    if (counter.incrementAndGet() != 16L) throw new AssertionError("AtomicLong.incrementAndGet");
+
+    ReentrantLock lock = new ReentrantLock();
+    lock.lock();
+    lock.lock();
+    if (lock.getHoldCount() != 2) throw new AssertionError("reentrant hold count");
+    lock.unlock();
+    lock.unlock();
+    if (lock.isLocked()) throw new AssertionError("lock released");
+
+    Semaphore sem = new Semaphore(1);
+    if (!sem.tryAcquire()) throw new AssertionError("semaphore tryAcquire");
+    if (sem.tryAcquire()) throw new AssertionError("semaphore exhausted");
+    sem.release();
+    sem.acquire();
+    if (sem.availablePermits() != 0) throw new AssertionError("semaphore permits");
+
+    CountDownLatch latch = new CountDownLatch(2);
+    latch.countDown();
+    latch.countDown();
+    if (!latch.await(1000L)) throw new AssertionError("latch await");
+
+    ConcurrentHashMap map = new ConcurrentHashMap();
+    map.put("a", 1);
+    map.putIfAbsent("a", 2);
+    if (((Integer) map.get("a")).intValue() != 1) throw new AssertionError("putIfAbsent");
+    if (map.size() != 1) throw new AssertionError("ConcurrentHashMap.size");
+
+    ThreadLocal local = new ThreadLocal();
+    local.set("thread-value");
+    if (!((String) local.get()).equals("thread-value")) throw new AssertionError("ThreadLocal");
+
+    ExecutorService pool = ExecutorService.newFixedThreadPool(2);
+    Future f = pool.submit(new IncTask());
+    if (!f.isDone() || ((Integer) f.get()).intValue() != 42) throw new AssertionError("Future");
+    pool.shutdown();
+    if (!pool.isShutdown()) throw new AssertionError("ExecutorService.shutdown");
+}
+
+public static void testZipAndRandomAccess() {
+    byte[] raw = new byte[3];
+    raw[0] = 65; raw[1] = 66; raw[2] = 67;
+    byte[] packed = Zip.compress(raw);
+    byte[] unpacked = Zip.decompress(packed);
+    if (unpacked.length != 3 || unpacked[0] != 65 || unpacked[2] != 67) {
+        throw new AssertionError("zip round trip");
+    }
+    if (!Zip.decompressText(Zip.compressText("hello-zip")).equals("hello-zip")) {
+        throw new AssertionError("zip text round trip");
+    }
+
+    String path = "zlang-n3-raf.bin";
+    RandomAccessFile raf = new RandomAccessFile(path, "rw");
+    raf.write(65);
+    raf.write(66);
+    raf.write(67);
+    raf.seek(1L);
+    if (raf.read() != 66) throw new AssertionError("RandomAccessFile.seek");
+    raf.close();
+
+    RandomAccessFile again = new RandomAccessFile(path, "r");
+    if (again.length() != 3L) throw new AssertionError("RandomAccessFile.length");
+    again.seek(2L);
+    if (again.read() != 67) throw new AssertionError("RandomAccessFile.read");
+    again.close();
+}
+
+public static void testZonedDateTime() {
+    ZoneId sh = ZoneId.shanghai();
+    ZoneId utc = ZoneId.utc();
+    LocalDateTime local = LocalDateTime.of(2026, 12, 23, 20, 0, 0);
+    ZonedDateTime zdt = ZonedDateTime.of(local, sh);
+    if (zdt.toEpochMilli() != zdt.withZoneSameInstant(utc).toEpochMilli()) {
+        throw new AssertionError("same instant");
+    }
+    if (zdt.withZoneSameInstant(utc).toLocalDateTime().getHour() != 12) {
+        throw new AssertionError("zone offset conversion");
+    }
+}

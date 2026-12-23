@@ -1,0 +1,24 @@
+package std.concurrent;
+
+extern long concurrent.threadId();
+
+/** 线程局部变量：以宿主线程 id 为键在共享并发表中隔离各线程的值。 */
+public class ThreadLocal {
+    private ConcurrentHashMap values;
+
+    public ThreadLocal() {
+        this.values = new ConcurrentHashMap();
+    }
+
+    public Object get() {
+        return this.values.get(concurrent.threadId());
+    }
+
+    public void set(Object value) {
+        this.values.put(concurrent.threadId(), value);
+    }
+
+    public void remove() {
+        this.values.remove(concurrent.threadId());
+    }
+}

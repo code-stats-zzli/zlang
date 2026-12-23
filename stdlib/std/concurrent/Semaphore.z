@@ -1,0 +1,43 @@
+package std.concurrent;
+
+extern void concurrent.yield();
+
+/** 计数信号量：以 synchronized 保证许可增减原子性，acquire 协作等待。 */
+public class Semaphore {
+    private int permits;
+    private int maxPermits;
+
+    public Semaphore(int permits) {
+        this.permits = permits < 0 ? 0 : permits;
+        this.maxPermits = this.permits;
+    }
+
+    public void acquire() {
+        while (!this.tryAcquire()) {
+            concurrent.yield();
+        }
+    }
+
+    public boolean tryAcquire() {
+        boolean ok = false;
+        synchronized (this) {
+            if (this.permits > 0) {
+                this.permits = this.permits - 1;
+                ok = true;
+            }
+        }
+        return ok;
+    }
+
+    public void release() {
+        synchronized (this) {
+            if (this.permits < this.maxPermits) this.permits = this.permits + 1;
+        }
+    }
+
+    public int availablePermits() {
+        int n = 0;
+        synchronized (this) { n = this.permits; }
+        return n;
+    }
+}

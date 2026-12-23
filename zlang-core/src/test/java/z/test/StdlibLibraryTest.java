@@ -117,15 +117,19 @@ class StdlibLibraryTest {
     @Test
     void stdlibContainsAllClassesWithSignatures() throws IOException {
         ZbcLibrary library = buildStdlib();
-        assertEquals(130, library.size());
+        assertEquals(152, library.size());
         List<String> expected = Arrays.asList(
-                "std.codec.Base64", "std.codec.Charsets", "std.codec.Hex", "std.codec.UrlCodec",
-                "std.concurrent.AtomicInt", "std.concurrent.Mutex", "std.concurrent.Thread",
+                "std.codec.Base64", "std.codec.Charsets", "std.codec.Hex", "std.codec.UrlCodec", "std.codec.Zip",
+                "std.concurrent.AtomicInt", "std.concurrent.AtomicLong", "std.concurrent.Callable",
+                "std.concurrent.ConcurrentHashMap", "std.concurrent.CountDownLatch",
+                "std.concurrent.ExecutorService", "std.concurrent.Future", "std.concurrent.Mutex",
+                "std.concurrent.ReentrantLock", "std.concurrent.Semaphore", "std.concurrent.Thread",
+                "std.concurrent.ThreadLocal",
                 "std.io.AutoCloseable", "std.io.BufferedReader", "std.io.BufferedWriter",
                 "std.io.ByteArrayInputStream", "std.io.ByteArrayOutputStream", "std.io.Console", "std.io.File",
                 "std.io.FileInputStream", "std.io.FileOutputStream", "std.io.FileReader", "std.io.Files",
                 "std.io.FileWriter", "std.io.InputStream", "std.io.ObjectSerializer", "std.io.OutputStream",
-                "std.io.Path", "std.io.PrintStream", "std.io.Reader", "std.io.StderrStream", "std.io.Stdio",
+                "std.io.Path", "std.io.PrintStream", "std.io.RandomAccessFile", "std.io.Reader", "std.io.StderrStream", "std.io.Stdio",
                 "std.io.StdoutStream", "std.io.Writer", "std.json.Json", "std.json.JsonParser",
                 "std.json.JsonValue", "std.json.ObjectJson", "std.lang.ArithmeticException",
                 "std.lang.ArrayIndexOutOfBoundsException", "std.lang.ArrayStoreException", "std.lang.AssertionError",
@@ -150,13 +154,17 @@ class StdlibLibraryTest {
                 "std.reflect.Annotations", "std.regex.Matcher", "std.regex.Pattern", "std.regex.Regex",
                 "std.text.Strings", "std.time.Clock", "std.time.DateTimeFormatter", "std.time.Duration",
                 "std.time.Instant", "std.time.LocalDate", "std.time.LocalDateTime", "std.time.Time",
+                "std.time.ZoneId", "std.time.ZonedDateTime",
                 "std.util.ArrayDeque", "std.util.ArrayIterator", "std.util.ArrayList",
                 "std.util.ArrayListIterator", "std.util.Arrays", "std.util.ArrayUtil", "std.util.Collections",
                 "std.util.Comparator", "std.util.Counter", "std.util.Deque", "std.util.HashMap",
                 "std.util.HashSet", "std.util.HashSetIterator", "std.util.IntList", "std.util.Iterable",
                 "std.util.Iterator", "std.util.LinkedHashMap", "std.util.LinkedList", "std.util.List",
                 "std.util.Map", "std.util.Objects", "std.util.Optional", "std.util.Pair", "std.util.Queue",
-                "std.util.Set", "std.util.StringList", "std.util.TreeMap", "std.util.TreeSet");
+                "std.util.Set", "std.util.Stream", "std.util.StringList", "std.util.TreeMap", "std.util.TreeSet",
+                "std.util.function.BiFunction", "std.util.function.Consumer", "std.util.function.Function",
+                "std.util.function.IntFunction", "std.util.function.IntPredicate", "std.util.function.IntUnaryOperator",
+                "std.util.function.Predicate", "std.util.function.Supplier");
         assertEquals(library.size(), expected.size(), "期望清单与实际标准类数量不一致");
         for (String name : expected) {
             assertTrue(library.contains(name), "缺少标准类: " + name);

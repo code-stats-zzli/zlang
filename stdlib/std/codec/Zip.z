@@ -1,0 +1,25 @@
+package std.codec;
+
+extern byte[] codec.zip(byte[] data);
+extern byte[] codec.unzip(byte[] data);
+
+/** ZIP 字节压缩/解压工具（单条目 data，基于宿主 java.util.zip）。 */
+public class Zip {
+    public static byte[] compress(byte[] data) {
+        return codec.zip(data);
+    }
+
+    public static byte[] decompress(byte[] data) {
+        return codec.unzip(data);
+    }
+
+    public static String compressText(String text) {
+        byte[] raw = Charsets.encode(text, "UTF-8");
+        return Base64.encodeBytes(codec.zip(raw));
+    }
+
+    public static String decompressText(String base64) {
+        byte[] raw = codec.unzip(Base64.decodeBytes(base64));
+        return Charsets.decode(raw, "UTF-8");
+    }
+}

@@ -1,0 +1,92 @@
+package std.io;
+
+import std.lang.ByteArrayOutputStream;
+
+extern byte[] io.fileReadBytes(String path);
+extern void io.fileWriteBytes(String path, byte[] data);
+extern boolean io.fileExists(String path);
+extern long io.fileSize(String path);
+
+/**
+ * 随机访问文件：打开时把内容加载到内存缓冲区，seek/read/write 按指针操作，
+ * close() 时把缓冲区回写文件（仅可写模式）。受根目录授权约束。
+ */
+public class RandomAccessFile implements AutoCloseable {
+    private String path;
+    private String mode;
+    private byte[] data;
+    private long pos;
+    private boolean closed;
+
+    public RandomAccessFile(String path, String mode) {
+        this.path = path;
+        this.mode = mode;
+        this.pos = 0L;
+        this.closed = false;
+        if (io.fileExists(path)) {
+            this.data = io.fileReadBytes(path);
+        } else {
+            this.data = new byte[0];
+        }
+    }
+
+    public void seek(long offset) {
+        this.pos = offset < 0L ? 0L : offset;
+    }
+
+    public long getFilePointer() {
+        return this.pos;
+    }
+
+    public long length() {
+        return this.data.length;
+    }
+
+    public int read() {
+        if (this.pos >= this.data.length) return -1;
+        int v = (int) this.data[(int) this.pos];
+        this.pos = this.pos + 1L;
+        return v;
+    }
+
+    public byte[] readBytes(int count) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        int i = 0;
+        while (i < count && this.pos < this.data.length) {
+            out.write((int) this.data[(int) this.pos]);
+            this.pos = this.pos + 1L;
+            i = i + 1;
+        }
+        return out.toByteArray();
+    }
+
+    public void write(int value) {
+        if (this.mode.equals("r")) throw new IOException("只读模式不能写入: " + this.path);
+        int index = (int) this.pos;
+        if (index >= this.data.length) {
+            byte[] grown = new byte[index + 1];
+            int i = 0;
+            while (i < this.data.length) {
+                grown[i] = this.data[i];
+                i = i + 1;
+            }
+            this.data = grown;
+        }
+        this.data[index] = (byte) value;
+        this.pos = this.pos + 1L;
+    }
+
+    public void writeBytes(byte[] values) {
+        int i = 0;
+        while (i < values.length) {
+            this.write((int) values[i]);
+            i = i + 1;
+        }
+    }
+
+    public void close() {
+        if (this.closed) return;
+        this.closed = true;
+        if (!this.mode.equals("r")) io.fileWriteBytes(this.path, this.data);
+    }
+}

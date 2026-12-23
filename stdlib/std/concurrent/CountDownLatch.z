@@ -1,0 +1,40 @@
+package std.concurrent;
+
+extern long time.millis();
+extern void concurrent.yield();
+
+/** 倒计时门闩：countDown 递减计数，await 在计数归零前协作等待。 */
+public class CountDownLatch {
+    private int count;
+
+    public CountDownLatch(int count) {
+        this.count = count < 0 ? 0 : count;
+    }
+
+    public void countDown() {
+        synchronized (this) {
+            if (this.count > 0) this.count = this.count - 1;
+        }
+    }
+
+    public int getCount() {
+        int n = 0;
+        synchronized (this) { n = this.count; }
+        return n;
+    }
+
+    public void await() {
+        while (this.getCount() > 0) {
+            concurrent.yield();
+        }
+    }
+
+    public boolean await(long timeoutMillis) {
+        long deadline = time.millis() + (timeoutMillis < 0 ? 0 : timeoutMillis);
+        while (this.getCount() > 0) {
+            if (time.millis() >= deadline) return false;
+            concurrent.yield();
+        }
+        return true;
+    }
+}
