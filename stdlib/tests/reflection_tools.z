@@ -42,7 +42,7 @@ public static void testReflectionAndAssert() throws ClassNotFoundException {
     Assert.assertThrows(new ThrowingTask());
 }
 
-public static void testResourceLoading() {
+public static void testResourceLoading() throws FileNotFoundException {
     String name = "zlang-ztest-resource.txt";
     try (BufferedWriter w = BufferedWriter.of(name)) {
         w.writeLine("z.stdlib-resource");
