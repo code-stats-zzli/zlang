@@ -368,9 +368,10 @@ public final class Parser {
         }
         String qualified = packageName.isEmpty() ? name.text : packageName + "." + name.text;
         expect(TokenType.LBRACE);
+        boolean isAbstract = (modifiers & MOD_ABSTRACT) != 0 || isInterface;
         List<Ast.FieldDecl> fields = new ArrayList<>();
         List<Ast.MethodDecl> methods = new ArrayList<>();
-        Ast.ConstructorDecl constructor = null;
+        List<Ast.ConstructorDecl> constructors = new ArrayList<>();
         List<Ast.Stmt> staticInitStmts = new ArrayList<>();
         while (!is(TokenType.RBRACE)) {
             if (is(TokenType.EOF)) throw error(peek(), "类缺少 }");
@@ -394,8 +395,14 @@ public final class Parser {
                 continue;
             }
             if (is(TokenType.IDENT) && peek().text.equals(name.text) && peek(1).type == TokenType.LPAREN) {
-                if (constructor != null) throw error(peek(), "构造器重复");
-                constructor = parseConstructor();
+                if (isInterface) throw error(peek(), "接口不能声明构造器");
+                Ast.ConstructorDecl ctor = parseConstructor();
+                for (Ast.ConstructorDecl prev : constructors) {
+                    if (sameParamTypes(prev.params, ctor.params)) {
+                        throw error(peek(), "构造器签名重复");
+                    }
+                }
+                constructors.add(ctor);
                 continue;
             }
             // v1 兼容语法：fn name(params) -> type { ... } 为实例方法
@@ -441,9 +448,18 @@ public final class Parser {
                     new Ast.Block(brace, staticInitStmts), true, false, brace, false, null,
                     new ArrayList<String>(), true));
         }
-        return new Ast.ClassDecl(name.text, qualified, fields, methods, constructor,
-                isInterface, (modifiers & MOD_FINAL) != 0, superClass, interfaces, typeParams,
+        if (isAbstract && (modifiers & MOD_FINAL) != 0) throw error(name, "abstract 类不能同时声明 final");
+        return new Ast.ClassDecl(name.text, qualified, fields, methods, constructors,
+                isInterface, (modifiers & MOD_FINAL) != 0, isAbstract, superClass, interfaces, typeParams,
                 annotations, false);
+    }
+
+    private static boolean sameParamTypes(List<Ast.Param> a, List<Ast.Param> b) {
+        if (a.size() != b.size()) return false;
+        for (int i = 0; i < a.size(); i++) {
+            if (!a.get(i).type.equals(b.get(i).type)) return false;
+        }
+        return true;
     }
 
     /** 把静态字段初始值转为 <clinit> 中的赋值语句，确保与 static {} 块严格按源码顺序执行。 */
@@ -564,14 +580,15 @@ public final class Parser {
         if (body == null) advance();
         return new Ast.MethodDecl(name.text, returnType, params, body,
                 (modifiers & MOD_STATIC) != 0, (modifiers & MOD_PRIVATE) != 0, name,
-                false, null, throwsTypes, (modifiers & MOD_FINAL) != 0, annotations, null);
+                false, null, throwsTypes, (modifiers & MOD_FINAL) != 0,
+                (modifiers & MOD_ABSTRACT) != 0, annotations, null);
     }
 
     private Ast.ConstructorDecl parseConstructor() {
-        advance();
+        Token kw = advance();
         List<Ast.Param> params = parseParams();
         Ast.Block body = parseBlock();
-        return new Ast.ConstructorDecl(params, body);
+        return new Ast.ConstructorDecl(params, body, kw);
     }
 
     private List<Ast.Param> parseParams() {
@@ -686,6 +703,17 @@ public final class Parser {
             expect(TokenType.RPAREN);
             expect(TokenType.SEMI);
             return new Ast.SuperCall(t, args);
+        }
+        if (is(TokenType.THIS) && peek(1).type == TokenType.LPAREN) {
+            advance();
+            expect(TokenType.LPAREN);
+            List<Ast.Expr> args = new ArrayList<>();
+            if (!is(TokenType.RPAREN)) {
+                do { args.add(parseExpression()); } while (match(TokenType.COMMA));
+            }
+            expect(TokenType.RPAREN);
+            expect(TokenType.SEMI);
+            return new Ast.ThisCall(t, args);
         }
         if (match(TokenType.IF)) {
             expect(TokenType.LPAREN);
@@ -1038,6 +1066,7 @@ public final class Parser {
             else if (match(TokenType.PROTECTED)) mods |= MOD_PROTECTED;
             else if (match(TokenType.STATIC)) mods |= MOD_STATIC;
             else if (match(TokenType.FINAL)) mods |= MOD_FINAL;
+            else if (match(TokenType.ABSTRACT)) mods |= MOD_ABSTRACT;
             else return mods;
         }
     }
@@ -1047,6 +1076,7 @@ public final class Parser {
     private static final int MOD_PROTECTED = 4;
     private static final int MOD_STATIC = 8;
     private static final int MOD_FINAL = 16;
+    private static final int MOD_ABSTRACT = 32;
 
     private boolean isTypeStart(Token t) {
         return isPrimitiveType(t.type) || t.type == TokenType.IDENT;

@@ -200,6 +200,7 @@ public final class Vm {
         if ("String".equals(className)) throw new IllegalStateException("String 是内置类，请使用字符串字面量创建");
         Bytecode.ClassCode cls = classCode(className);
         if (cls == null) throw new IllegalStateException("未定义类: " + className);
+        if (cls.isAbstract) throw new IllegalStateException("不能实例化 abstract 类: " + cls.name);
         ensureInitialized(cls.name);
         ObjectTable t = table();
         List<String> parents = TypeHierarchy.collect(directParents(), cls.name);
@@ -219,9 +220,26 @@ public final class Vm {
                 }
             }
         }
-        if (cls.constructor != null) invoke(cls.constructor, args, object);
-        else if (!args.isEmpty()) throw new IllegalStateException(cls.name + " 没有构造器");
+        Bytecode.MethodCode ctor = matchConstructor(cls, args);
+        if (ctor != null) invoke(ctor, args, object);
+        else if (!args.isEmpty()) throw new IllegalStateException(cls.name + " 没有匹配的构造器");
         return object;
+    }
+
+    private Bytecode.MethodCode matchConstructor(Bytecode.ClassCode cls, List<Object> args) {
+        List<String> typeParams = cls == null ? Collections.emptyList() : cls.typeParams;
+        for (Bytecode.MethodCode ctor : cls.constructors) {
+            if (ctor.paramTypes.size() != args.size()) continue;
+            boolean match = true;
+            for (int i = 0; i < args.size(); i++) {
+                if (!matchesParam(Generics.erase(ctor.paramTypes.get(i), typeParams), args.get(i))) {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) return ctor;
+        }
+        return null;
     }
 
     private Object coerce(Object value, ZType target) {
@@ -238,6 +256,7 @@ public final class Vm {
     }
 
     private Object invoke(Bytecode.MethodCode method, List<Object> args, ZObject self) {
+        if (method.isAbstract) throw new IllegalStateException("不能调用抽象方法: " + method.owner + "." + method.name);
         Frame frame = new Frame(method, self);
         frame.locals.put("$this", self);
         frame.locals.put("$class", method.owner);
@@ -399,11 +418,22 @@ public final class Vm {
                     String parent = (String) ins.a;
                     List<Object> args = popArgs(frame, (Integer) ins.b);
                     Bytecode.ClassCode parentCls = classCode(parent);
-                    if (parentCls != null && parentCls.constructor != null) {
-                        invoke(parentCls.constructor, args, frame.self);
+                    Bytecode.MethodCode ctor = parentCls == null ? null : matchConstructor(parentCls, args);
+                    if (ctor != null) {
+                        invoke(ctor, args, frame.self);
                     } else if (!args.isEmpty()) {
-                        throw new IllegalStateException(parent + " 没有构造器");
+                        throw new IllegalStateException(parent + " 没有匹配的构造器");
                     }
+                    break;
+                }
+                case INVOKE_THIS: {
+                    List<Object> args = popArgs(frame, (Integer) ins.a);
+                    Bytecode.ClassCode ownerCls = classCode((String) frame.locals.get("$class"));
+                    Bytecode.MethodCode target = ownerCls == null ? null : matchConstructor(ownerCls, args);
+                    if (target == null || target == frame.method) {
+                        throw new IllegalStateException("构造器 this(...) 委托目标无效");
+                    }
+                    invoke(target, args, frame.self);
                     break;
                 }
                 case INVOKE_SUPER: {

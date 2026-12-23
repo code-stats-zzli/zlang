@@ -27,7 +27,8 @@ public final class Bytecode {
         EXTERN, THROW, RETHROW, CALL_STATIC,
         GET_STATIC, PUT_STATIC,
         CALL_SUPER, INVOKE_SUPER,
-        MONITOR_ENTER, MONITOR_EXIT
+        MONITOR_ENTER, MONITOR_EXIT,
+        INVOKE_THIS
     }
 
     /** 方法表键：方法名 + 参数类型列表（重载按签名区分，不含返回类型）。 */
@@ -90,6 +91,7 @@ public final class Bytecode {
         public ZType returnType = ZType.VOID;
         public boolean isStatic;
         public boolean isFinal;
+        public boolean isAbstract;
         public final List<Instr> code = new ArrayList<>();
         public final List<ExceptionEntry> handlers = new ArrayList<>();
         public final Map<String, Map<String, Object>> annotations = new LinkedHashMap<>();
@@ -104,10 +106,13 @@ public final class Bytecode {
         public final List<FieldCode> fields = new ArrayList<>();
         public final List<FieldCode> staticFields = new ArrayList<>();
         public final Map<String, MethodCode> methods = new LinkedHashMap<>();
+        /** 兼容字段：首个构造器；完整重载列表见 constructors。 */
         public MethodCode constructor;
+        public final List<MethodCode> constructors = new ArrayList<>();
         public MethodCode staticInitializer;
         public boolean isInterface;
         public boolean isFinal;
+        public boolean isAbstract;
         public boolean isAnnotation;
         public String superClass;
         public final List<String> interfaces = new ArrayList<>();

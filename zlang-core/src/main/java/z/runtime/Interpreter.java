@@ -334,6 +334,7 @@ public final class Interpreter {
             if (lib != null) return bridge.newObject(lib, args);
             throw new IllegalStateException("未定义类: " + className);
         }
+        if (cls.isAbstract) throw new IllegalStateException("不能实例化 abstract 类: " + cls.name);
         String full = cls.qualifiedName();
         ensureInitialized(full);
         List<String> parents = TypeHierarchy.collect(directParents, full);
@@ -362,12 +363,86 @@ public final class Interpreter {
         return first instanceof Ast.SuperCall ? (Ast.SuperCall) first : null;
     }
 
+    private static Ast.ThisCall firstThisCall(Ast.ConstructorDecl ctor) {
+        if (ctor == null || ctor.body == null || ctor.body.statements.isEmpty()) return null;
+        Ast.Stmt first = ctor.body.statements.get(0);
+        return first instanceof Ast.ThisCall ? (Ast.ThisCall) first : null;
+    }
+
+    private Ast.ConstructorDecl matchConstructor(Ast.ClassDecl cls, List<Object> args) {
+        for (Ast.ConstructorDecl ctor : cls.constructors) {
+            if (ctor.params.size() != args.size()) continue;
+            boolean match = true;
+            for (int i = 0; i < args.size(); i++) {
+                ZType target = Generics.erase(ctor.params.get(i).type, cls.typeParams);
+                if (!matchesRuntimeArg(target, args.get(i), cls)) {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) return ctor;
+        }
+        return null;
+    }
+
+    private boolean matchesRuntimeArg(ZType target, Object value, Ast.ClassDecl owner) {
+        ZType t = target.erase();
+        if (t.isVoid()) return false;
+        if (t.equals(ZType.OBJECT)) return true;
+        if (t.equals(ZType.BOOLEAN)) return value instanceof Boolean;
+        if (t.equals(ZType.CHAR)) return value instanceof Character;
+        if (t.isNumeric()) {
+            if (value instanceof Character) return t.equals(ZType.INT) || t.equals(ZType.LONG);
+            if (!(value instanceof Number)) return false;
+            if (t.equals(ZType.BYTE)) return value instanceof Byte;
+            if (t.equals(ZType.SHORT)) return value instanceof Byte || value instanceof Short;
+            if (t.equals(ZType.INT)) return value instanceof Byte || value instanceof Short || value instanceof Integer;
+            if (t.equals(ZType.LONG)) return value instanceof Byte || value instanceof Short
+                    || value instanceof Integer || value instanceof Long;
+            return value instanceof Number;
+        }
+        if (t.isString()) return value instanceof z.runtime.ZString;
+        if (t.isArray()) return value instanceof ZArray;
+        if (t.isReference()) {
+            if (value == null) return true;
+            if (value instanceof ZObject) {
+                ZObject obj = (ZObject) value;
+                if (t.className.equals(obj.className) || t.className.endsWith("." + obj.className)) return true;
+                for (Ast.ClassDecl p = owner; p != null; p = parentOf(p)) {
+                    if (p.qualifiedName().equals(obj.className)) return true;
+                }
+                return false;
+            }
+            return true; // 包装类与内置值可赋给 Object/引用参数
+        }
+        return true;
+    }
+
     /** 按 Java 顺序执行父构造器 → 本类字段初始化 → 本类构造器体。 */
     private void runConstructor(Ast.ClassDecl cls, ZObject object, List<Object> args) {
         Ast.ClassDecl parent = parentOf(cls);
-        Ast.ConstructorDecl ctor = cls.constructor;
+        Ast.ConstructorDecl ctor = matchConstructor(cls, args);
         if (ctor == null && !args.isEmpty()) {
-            throw new IllegalStateException(cls.name + " 没有构造器，不能传参");
+            throw new IllegalStateException(cls.name + " 没有匹配的构造器");
+        }
+        Ast.ThisCall delegated = firstThisCall(ctor);
+        if (delegated != null) {
+            Env env = ctorEnv(cls, ctor, object, args);
+            activeEnvs.push(env);
+            try {
+                List<Object> delegatedArgs = new ArrayList<>();
+                for (Ast.Expr a : delegated.args) delegatedArgs.add(eval(a, env));
+                Ast.ConstructorDecl target = matchConstructor(cls, delegatedArgs);
+                if (target == null || target == ctor) {
+                    throw new IllegalStateException(cls.name + " 构造器 this(...) 委托目标无效");
+                }
+                runConstructor(cls, object, delegatedArgs);
+            } catch (ReturnSignal ignored) {
+                // 构造器中的 return 不返回值，直接结束初始化
+            } finally {
+                activeEnvs.pop();
+            }
+            return;
         }
         Ast.SuperCall explicit = firstSuperCall(ctor);
         if (parent != null && explicit == null) {
@@ -549,7 +624,7 @@ public final class Interpreter {
         if (stmt instanceof Ast.Throw) {
             throw new ZThrowSignal(eval(((Ast.Throw) stmt).value, env));
         }
-        if (stmt instanceof Ast.SuperCall) return;
+        if (stmt instanceof Ast.SuperCall || stmt instanceof Ast.ThisCall) return;
         if (stmt instanceof Ast.Break) throw new BreakSignal();
         if (stmt instanceof Ast.Continue) throw new ContinueSignal();
         if (stmt instanceof Ast.Return) {

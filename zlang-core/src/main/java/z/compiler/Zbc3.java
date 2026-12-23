@@ -28,7 +28,7 @@ public final class Zbc3 {
     private Zbc3() {}
 
     public static final String MAGIC = "ZBC3";
-    public static final int VERSION = 4;
+    public static final int VERSION = 5;
 
     private static final int TAG_NULL = 0;
     private static final int TAG_INT = 1;
@@ -66,6 +66,7 @@ public final class Zbc3 {
             out.writeInt(poolIndex.get(d.getKey()));
             writeOperand(out, d.getValue(), poolIndex);
         }
+        out.writeBoolean(cls.isAbstract);
         out.writeInt(cls.interfaces.size());
         for (String iface : cls.interfaces) writeUTF(out, iface);
         out.writeBoolean(cls.superClass != null);
@@ -91,8 +92,8 @@ public final class Zbc3 {
             writeUTF(out, entry.getKey());
             writeMethod(out, entry.getValue(), poolIndex);
         }
-        out.writeBoolean(cls.constructor != null);
-        if (cls.constructor != null) writeMethod(out, cls.constructor, poolIndex);
+        out.writeInt(cls.constructors.size());
+        for (Bytecode.MethodCode ctor : cls.constructors) writeMethod(out, ctor, poolIndex);
         out.writeBoolean(cls.staticInitializer != null);
         if (cls.staticInitializer != null) writeMethod(out, cls.staticInitializer, poolIndex);
         out.flush();
@@ -124,6 +125,7 @@ public final class Zbc3 {
                 String key = poolText(pool, in.readInt());
                 cls.annotationDefaults.put(key, readOperand(in, pool));
             }
+            if (version >= 5) cls.isAbstract = in.readBoolean();
         }
         int ifaceCount = in.readInt();
         for (int i = 0; i < ifaceCount; i++) cls.interfaces.add(readUTF(in));
@@ -155,7 +157,17 @@ public final class Zbc3 {
             String key = readUTF(in);
             cls.methods.put(key, readMethod(in, pool, version));
         }
-        if (in.readBoolean()) cls.constructor = readMethod(in, pool, version);
+        if (version >= 5) {
+            int ctorCount = in.readInt();
+            for (int i = 0; i < ctorCount; i++) {
+                Bytecode.MethodCode c = readMethod(in, pool, version);
+                cls.constructors.add(c);
+                if (cls.constructor == null) cls.constructor = c;
+            }
+        } else if (in.readBoolean()) {
+            cls.constructor = readMethod(in, pool, version);
+            cls.constructors.add(cls.constructor);
+        }
         if (version >= 2 && in.readBoolean()) cls.staticInitializer = readMethod(in, pool, version);
         return cls;
     }
@@ -218,18 +230,18 @@ public final class Zbc3 {
                     ? signatureValue(cls.annotationDefaults.get(m.name)) : null;
             methods.add(new Ast.MethodDecl(m.name, m.returnType, params, null,
                     m.isStatic, false, null, false, null, new ArrayList<String>(), m.isFinal,
-                    signatureAnnotations(m.annotations), defaultExpr));
+                    m.isAbstract, signatureAnnotations(m.annotations), defaultExpr));
         }
-        Ast.ConstructorDecl constructor = null;
-        if (cls.constructor != null) {
+        List<Ast.ConstructorDecl> constructors = new ArrayList<>();
+        for (Bytecode.MethodCode c : cls.constructors) {
             List<Ast.Param> params = new ArrayList<>();
-            for (int i = 0; i < cls.constructor.paramTypes.size(); i++) {
-                params.add(new Ast.Param(cls.constructor.params.get(i), cls.constructor.paramTypes.get(i)));
+            for (int i = 0; i < c.paramTypes.size(); i++) {
+                params.add(new Ast.Param(c.params.get(i), c.paramTypes.get(i)));
             }
-            constructor = new Ast.ConstructorDecl(params, null);
+            constructors.add(new Ast.ConstructorDecl(params, null));
         }
-        return new Ast.ClassDecl(simpleName(cls.name), cls.name, fields, methods, constructor,
-                cls.isInterface, cls.isFinal, cls.superClass, cls.interfaces, cls.typeParams,
+        return new Ast.ClassDecl(simpleName(cls.name), cls.name, fields, methods, constructors,
+                cls.isInterface, cls.isFinal, cls.isAbstract, cls.superClass, cls.interfaces, cls.typeParams,
                 signatureAnnotations(cls.annotations), cls.isAnnotation);
     }
 
@@ -283,7 +295,7 @@ public final class Zbc3 {
             collectAnnotationStrings(f.annotations, pool, index);
         }
         for (Bytecode.MethodCode m : cls.methods.values()) collectMethodStrings(m, pool, index);
-        if (cls.constructor != null) collectMethodStrings(cls.constructor, pool, index);
+        for (Bytecode.MethodCode c : cls.constructors) collectMethodStrings(c, pool, index);
         if (cls.staticInitializer != null) collectMethodStrings(cls.staticInitializer, pool, index);
     }
 
@@ -362,6 +374,7 @@ public final class Zbc3 {
             out.writeInt(poolIndex.get(e.getKey()));
             out.writeInt(poolIndex.get(e.getValue().persist()));
         }
+        out.writeBoolean(m.isAbstract);
     }
 
     private static void writeAnnotations(DataOutputStream out,
@@ -434,6 +447,7 @@ public final class Zbc3 {
                 ZType type = ZType.parse(poolText(pool, in.readInt()));
                 m.localTypes.put(name, type);
             }
+            if (version >= 5) m.isAbstract = in.readBoolean();
         }
         return m;
     }

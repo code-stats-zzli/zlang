@@ -367,6 +367,7 @@ public final class Sema {
             }
         }
         boolean hasStaticInit = false;
+        if (c.isAbstract && c.isFinal) throw typeError(null, c.name + " abstract 类不能同时声明 final");
         Set<String> methods = new HashSet<>();
         for (Ast.MethodDecl m : c.methods) {
             if ("<clinit>".equals(m.name)) {
@@ -375,9 +376,21 @@ public final class Sema {
                 hasStaticInit = true;
                 continue;
             }
+            boolean implicitAbstract = c.isInterface && !m.isStatic && !m.isExtern && m.body == null;
+            if (m.isAbstract || implicitAbstract) {
+                if (!c.isAbstract && !c.isInterface) {
+                    throw typeError(m.token, c.name + " 不是 abstract 类，不能声明抽象方法 " + m.name);
+                }
+                if (m.isStatic || m.isPrivate || m.isFinal || m.isExtern) {
+                    throw typeError(m.token, "抽象方法 " + m.name + " 不能是 static/private/final/extern");
+                }
+                if (m.body != null) throw typeError(m.token, "抽象方法 " + m.name + " 不能有方法体");
+            } else if (m.body == null && !m.isExtern) {
+                throw typeError(m.token, "方法 " + m.name + " 缺少方法体（请声明 abstract）");
+            }
             if (!methods.add(signature(m))) throw typeError(m.token, c.name + " 方法重复: " + signature(m));
             checkOverride(m, superCls, c);
-            if (!m.isExtern) checkMethod(m, c, m.isStatic);
+            if (!m.isAbstract && !m.isExtern) checkMethod(m, c, m.isStatic);
         }
         for (Ast.MethodDecl m : c.methods) {
             if ("<clinit>".equals(m.name)) {
@@ -404,15 +417,52 @@ public final class Sema {
                 }
             }
         }
-        if (c.constructor != null) {
+        // abstract 契约校验：非抽象类必须实现父类链与接口链上的全部抽象方法。
+        if (!c.isAbstract && !c.isInterface) {
+            Set<String> implemented = new HashSet<>();
+            for (Ast.ClassDecl p = c; p != null; ) {
+                for (Ast.MethodDecl pm : p.methods) {
+                    if (!pm.isAbstract && pm.body != null) implemented.add(signature(pm));
+                }
+                String next = p.superClass == null ? null : resolve(p.superClass);
+                p = next == null ? null : classes.get(next);
+            }
+            Set<String> required = new HashSet<>();
+            for (Ast.ClassDecl p = superCls; p != null; ) {
+                for (Ast.MethodDecl pm : p.methods) {
+                    if (pm.isAbstract) required.add(signature(pm));
+                }
+                String next = p.superClass == null ? null : resolve(p.superClass);
+                p = next == null ? null : classes.get(next);
+            }
+            for (String iface : c.interfaces) collectInterfaceAbstracts(resolve(iface), required);
+            for (String sig : required) {
+                if (!implemented.contains(sig)) {
+                    throw typeError(null, c.name + " 未实现抽象方法: " + sig);
+                }
+            }
+        }
+        for (Ast.ConstructorDecl ctor : c.constructors) {
             TypeEnv env = new TypeEnv(null);
             env.define("this", ZType.ref(c.qualifiedName()));
-            for (Ast.Param p : c.constructor.params) {
+            for (Ast.Param p : ctor.params) {
                 env.define(p.name, Generics.erase(p.type, c.typeParams), p.isFinal);
             }
-            inInitializer = true;
-            exec(c.constructor.body, env, c, false, ZType.VOID);
-            inInitializer = false;
+            Ast.ThisCall delegated = firstThisCall(ctor);
+            if (delegated != null) {
+                List<ZType> argTypes = new ArrayList<>();
+                for (Ast.Expr a : delegated.args) argTypes.add(typeOf(a, env, c, false));
+                if (findConstructor(c, argTypes) == null) {
+                    throw typeError(delegated.token, "没有匹配的构造器: " + c.name);
+                }
+                inInitializer = true;
+                for (Ast.Expr a : delegated.args) typeOf(a, env, c, false);
+                inInitializer = false;
+            } else {
+                inInitializer = true;
+                exec(ctor.body, env, c, false, ZType.VOID);
+                inInitializer = false;
+            }
         }
         } finally {
             currentOwner = prevOwner;
@@ -563,10 +613,21 @@ public final class Sema {
             if (parent == null) throw typeError(s.token, "父类未定义: " + owner.superClass);
             List<ZType> argTypes = new ArrayList<>();
             for (Ast.Expr a : s.args) argTypes.add(typeOf(a, env, owner, false));
-            if (parent.constructor == null) {
+            if (parent.constructors.isEmpty()) {
                 if (!argTypes.isEmpty()) throw typeError(s.token, parent.name + " 没有构造器");
             } else {
-                checkArgTypes(s.token, parent.constructor.params, argTypes);
+                Ast.ConstructorDecl target = findConstructor(parent, argTypes);
+                if (target == null) throw typeError(s.token, parent.name + " 没有匹配的构造器");
+            }
+            return;
+        }
+        if (stmt instanceof Ast.ThisCall) {
+            Ast.ThisCall s = (Ast.ThisCall) stmt;
+            if (owner == null || isStatic) throw typeError(s.token, "this(...) 只能在构造器中使用");
+            List<ZType> argTypes = new ArrayList<>();
+            for (Ast.Expr a : s.args) argTypes.add(typeOf(a, env, owner, false));
+            if (findConstructor(owner, argTypes) == null) {
+                throw typeError(s.token, owner.name + " 没有匹配的构造器");
             }
             return;
         }
@@ -715,15 +776,21 @@ public final class Sema {
             Ast.ClassDecl cls = full == null ? null : classes.get(full);
             if (cls == null) throw typeError(n.token, "未知类: " + n.className);
             if (cls.isInterface) throw typeError(n.token, "不能实例化接口: " + cls.name);
-            if (cls.constructor == null && !n.args.isEmpty()) throw typeError(n.token, cls.name + " 没有构造器");
+            if (cls.isAbstract) throw typeError(n.token, "不能实例化 abstract 类: " + cls.name);
             if (!n.typeArgs.isEmpty()) {
                 if (cls.typeParams.isEmpty() || n.typeArgs.size() != cls.typeParams.size()) {
                     throw typeError(n.token, cls.name + " 泛型实参数量不匹配: 期望 "
                             + cls.typeParams.size() + "，实际 " + n.typeArgs.size());
                 }
             }
-            if (cls.constructor != null) {
-                checkArgs(n.token, cls.constructor.params, n.args, env, owner, isStatic, cls.typeParams);
+            List<ZType> argTypes = new ArrayList<>();
+            for (Ast.Expr a : n.args) argTypes.add(typeOf(a, env, owner, isStatic));
+            if (cls.constructors.isEmpty()) {
+                if (!argTypes.isEmpty()) throw typeError(n.token, cls.name + " 没有构造器");
+            } else {
+                Ast.ConstructorDecl target = findConstructor(cls, argTypes);
+                if (target == null) throw typeError(n.token, cls.name + " 没有匹配的构造器");
+                checkArgs(n.token, target.params, n.args, env, owner, isStatic, cls.typeParams);
             }
             return n.typeArgs.isEmpty() ? ZType.ref(cls.qualifiedName())
                     : ZType.generic(cls.qualifiedName(), n.typeArgs);
@@ -1096,6 +1163,36 @@ public final class Sema {
     private static ZType requireNumeric(ZType type, Token token) {
         if (!type.isNumeric()) throw typeError(token, "需要数值类型，实际为 " + type);
         return type;
+    }
+
+    private static Ast.ThisCall firstThisCall(Ast.ConstructorDecl ctor) {
+        if (ctor == null || ctor.body == null || ctor.body.statements.isEmpty()) return null;
+        Ast.Stmt first = ctor.body.statements.get(0);
+        return first instanceof Ast.ThisCall ? (Ast.ThisCall) first : null;
+    }
+
+    private Ast.ConstructorDecl findConstructor(Ast.ClassDecl cls, List<ZType> argTypes) {
+        for (Ast.ConstructorDecl ctor : cls.constructors) {
+            if (ctor.params.size() != argTypes.size()) continue;
+            boolean match = true;
+            for (int i = 0; i < argTypes.size(); i++) {
+                ZType param = Generics.erase(ctor.params.get(i).type, cls.typeParams).erase();
+                if (!isAssignable(param, argTypes.get(i).erase(), null)) {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) return ctor;
+        }
+        return null;
+    }
+
+    private void collectInterfaceAbstracts(String full, Set<String> out) {
+        if (full == null) return;
+        Ast.ClassDecl iface = classes.get(full);
+        if (iface == null) return;
+        for (Ast.MethodDecl m : iface.methods) out.add(signature(m));
+        for (String parent : iface.interfaces) collectInterfaceAbstracts(resolve(parent), out);
     }
 
     private static String signature(Ast.MethodDecl m) {

@@ -66,9 +66,12 @@ public final class Ast {
         public final String qualifiedName;
         public final List<FieldDecl> fields;
         public final List<MethodDecl> methods;
+        /** 兼容字段：首个构造器；完整重载列表见 constructors。 */
         public final ConstructorDecl constructor;
+        public final List<ConstructorDecl> constructors;
         public final boolean isInterface;
         public final boolean isFinal;
+        public final boolean isAbstract;
         public final String superClass;
         public final List<String> interfaces;
         public final List<String> typeParams;
@@ -100,13 +103,25 @@ public final class Ast {
                          ConstructorDecl constructor, boolean isInterface, boolean isFinal,
                          String superClass, List<String> interfaces, List<String> typeParams,
                          List<Annotation> annotations, boolean isAnnotation) {
+            this(name, qualifiedName, fields, methods,
+                    constructor == null ? new ArrayList<ConstructorDecl>()
+                            : new ArrayList<>(Collections.singletonList(constructor)),
+                    isInterface, isFinal, false, superClass, interfaces, typeParams,
+                    annotations, isAnnotation);
+        }
+        public ClassDecl(String name, String qualifiedName, List<FieldDecl> fields, List<MethodDecl> methods,
+                         List<ConstructorDecl> constructors, boolean isInterface, boolean isFinal,
+                         boolean isAbstract, String superClass, List<String> interfaces, List<String> typeParams,
+                         List<Annotation> annotations, boolean isAnnotation) {
             this.name = name;
             this.qualifiedName = qualifiedName == null || qualifiedName.isEmpty() ? name : qualifiedName;
             this.fields = fields;
             this.methods = methods;
-            this.constructor = constructor;
+            this.constructors = constructors == null ? new ArrayList<ConstructorDecl>() : constructors;
+            this.constructor = this.constructors.isEmpty() ? null : this.constructors.get(0);
             this.isInterface = isInterface;
             this.isFinal = isFinal;
+            this.isAbstract = isAbstract;
             this.superClass = superClass;
             this.interfaces = interfaces;
             this.typeParams = typeParams;
@@ -186,6 +201,7 @@ public final class Ast {
         public final String nativeName;
         public final List<String> throwsTypes;
         public final boolean isFinal;
+        public final boolean isAbstract;
         public final List<Annotation> annotations;
         public final Expr annotationDefault;
 
@@ -211,6 +227,14 @@ public final class Ast {
                           boolean isStatic, boolean isPrivate, Token token,
                           boolean isExtern, String nativeName, List<String> throwsTypes,
                           boolean isFinal, List<Annotation> annotations, Expr annotationDefault) {
+            this(name, returnType, params, body, isStatic, isPrivate, token,
+                    isExtern, nativeName, throwsTypes, isFinal, false, annotations, annotationDefault);
+        }
+        public MethodDecl(String name, ZType returnType, List<Param> params, Block body,
+                          boolean isStatic, boolean isPrivate, Token token,
+                          boolean isExtern, String nativeName, List<String> throwsTypes,
+                          boolean isFinal, boolean isAbstract, List<Annotation> annotations,
+                          Expr annotationDefault) {
             this.name = name;
             this.returnType = returnType;
             this.params = params;
@@ -222,6 +246,7 @@ public final class Ast {
             this.nativeName = nativeName;
             this.throwsTypes = throwsTypes;
             this.isFinal = isFinal;
+            this.isAbstract = isAbstract;
             this.annotations = annotations == null ? new ArrayList<Annotation>() : annotations;
             this.annotationDefault = annotationDefault;
         }
@@ -230,9 +255,14 @@ public final class Ast {
     public static final class ConstructorDecl {
         public final List<Param> params;
         public final Block body;
+        public final Token token;
         public ConstructorDecl(List<Param> params, Block body) {
+            this(params, body, null);
+        }
+        public ConstructorDecl(List<Param> params, Block body, Token token) {
             this.params = params;
             this.body = body;
+            this.token = token;
         }
     }
 
@@ -345,6 +375,12 @@ public final class Ast {
     public static final class SuperCall extends Stmt {
         public final List<Expr> args;
         public SuperCall(Token token, List<Expr> args) { super(token); this.args = args; }
+    }
+
+    /** 构造器首句 this(...) 委托调用本类另一构造器。 */
+    public static final class ThisCall extends Stmt {
+        public final List<Expr> args;
+        public ThisCall(Token token, List<Expr> args) { super(token); this.args = args; }
     }
 
     public abstract static class Expr {

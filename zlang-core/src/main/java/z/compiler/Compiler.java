@@ -138,6 +138,7 @@ public final class Compiler {
         cc.isInterface = cls.isInterface;
         cc.isFinal = cls.isFinal;
         cc.isAnnotation = cls.isAnnotation;
+        cc.isAbstract = cls.isAbstract;
         cc.annotations.putAll(annotationData(cls.annotations));
         if (cls.isAnnotation) {
             for (Ast.MethodDecl m : cls.methods) {
@@ -160,11 +161,12 @@ public final class Compiler {
         }
         for (Ast.MethodDecl m : cls.methods) {
             if (m.isExtern || m.body == null) {
-                // 接口抽象方法不产生字节码体，但必须写入签名供无源码类库调用方做类型检查。
-                if (cls.isInterface && !m.isExtern) {
+                // 接口与 abstract 类的抽象方法不产生字节码体，但仍写入签名供无源码调用方做类型检查。
+                if ((cls.isInterface || m.isAbstract) && !m.isExtern) {
                     Bytecode.MethodCode sig = new Bytecode.MethodCode(m.name);
                     sig.owner = cls.qualifiedName();
                     sig.isStatic = m.isStatic;
+                    sig.isAbstract = true;
                     sig.returnType = m.returnType.erase();
                     sig.annotations.putAll(annotationData(m.annotations));
                     for (Ast.Param p : m.params) {
@@ -183,9 +185,9 @@ public final class Compiler {
             for (Ast.Param p : m.params) paramTypes.add(p.type.erase());
             cc.methods.put(Bytecode.methodKey(m.name, paramTypes), compileMethod(m, cls.qualifiedName()));
         }
-        if (cls.constructor != null || hasInitializer(cls)
+        if (!cls.constructors.isEmpty() || hasInitializer(cls)
                 || superNames.containsKey(cls.qualifiedName())) {
-            cc.constructor = compileConstructor(cls);
+            compileConstructors(cls, cc);
         }
         out.classes.put(cls.qualifiedName(), cc);
     }
@@ -195,7 +197,18 @@ public final class Compiler {
         return false;
     }
 
-    private Bytecode.MethodCode compileConstructor(Ast.ClassDecl cls) {
+    private void compileConstructors(Ast.ClassDecl cls, Bytecode.ClassCode cc) {
+        List<Ast.ConstructorDecl> ctors = cls.constructors.isEmpty()
+                ? java.util.Collections.singletonList(new Ast.ConstructorDecl(new ArrayList<Ast.Param>(), null))
+                : cls.constructors;
+        for (Ast.ConstructorDecl ctor : ctors) {
+            Bytecode.MethodCode mc = compileConstructor(cls, ctor);
+            cc.constructors.add(mc);
+            if (cc.constructor == null) cc.constructor = mc;
+        }
+    }
+
+    private Bytecode.MethodCode compileConstructor(Ast.ClassDecl cls, Ast.ConstructorDecl ctor) {
         Bytecode.MethodCode mc = new Bytecode.MethodCode("<init>");
         mc.owner = cls.qualifiedName();
         mc.returnType = ZType.VOID;
@@ -203,31 +216,39 @@ public final class Compiler {
         e.ownerClass = cls.qualifiedName();
         e.ownerStaticFields = staticFieldNames.getOrDefault(e.ownerClass, java.util.Collections.emptySet());
         e.locals.add("$this");
-        if (cls.constructor != null) {
-            for (Ast.Param p : cls.constructor.params) {
+        if (ctor != null) {
+            for (Ast.Param p : ctor.params) {
                 mc.params.add(p.name);
                 mc.paramTypes.add(p.type.erase());
                 e.locals.add(p.name);
+                e.localTypes.put(p.name, p.type.erase());
             }
         }
-        Ast.SuperCall explicit = firstSuperCall(cls.constructor);
+        Ast.SuperCall explicit = firstSuperCall(ctor);
+        Ast.ThisCall delegated = firstThisCall(ctor);
         String parent = superNames.get(cls.qualifiedName());
-        if (parent != null) {
-            if (explicit != null) {
-                for (Ast.Expr arg : explicit.args) e.expr(arg);
-                e.emit(Bytecode.Instr.of(Bytecode.Op.CALL_SUPER, parent, explicit.args.size()));
-            } else {
-                e.emit(Bytecode.Instr.of(Bytecode.Op.CALL_SUPER, parent, 0));
+        if (delegated != null) {
+            // this(...) 委托：由目标构造器完成 super 调用与字段初始化，避免重复执行。
+            for (Ast.Expr arg : delegated.args) e.expr(arg);
+            e.emit(Bytecode.Instr.of(Bytecode.Op.INVOKE_THIS, delegated.args.size()));
+        } else {
+            if (parent != null) {
+                if (explicit != null) {
+                    for (Ast.Expr arg : explicit.args) e.expr(arg);
+                    e.emit(Bytecode.Instr.of(Bytecode.Op.CALL_SUPER, parent, explicit.args.size()));
+                } else {
+                    e.emit(Bytecode.Instr.of(Bytecode.Op.CALL_SUPER, parent, 0));
+                }
             }
-        }
-        for (Ast.FieldDecl f : cls.fields) {
-            if (f.initializer == null || f.isStatic) continue;
-            e.emit(Bytecode.Instr.of(Bytecode.Op.LOAD, "$this"));
-            e.expr(f.initializer);
-            e.emit(Bytecode.Instr.of(Bytecode.Op.STORE_FIELD, f.name), Bytecode.Instr.of(Bytecode.Op.POP));
-        }
-        if (cls.constructor != null) {
-            e.execSkipSuper(cls.constructor.body, explicit);
+            for (Ast.FieldDecl f : cls.fields) {
+                if (f.initializer == null || f.isStatic) continue;
+                e.emit(Bytecode.Instr.of(Bytecode.Op.LOAD, "$this"));
+                e.expr(f.initializer);
+                e.emit(Bytecode.Instr.of(Bytecode.Op.STORE_FIELD, f.name), Bytecode.Instr.of(Bytecode.Op.POP));
+            }
+            if (ctor != null && ctor.body != null) {
+                e.execSkipSuper(ctor.body, explicit);
+            }
         }
         e.emit(Bytecode.Instr.of(Bytecode.Op.RETURN));
         mc.code.addAll(e.finish());
@@ -240,6 +261,12 @@ public final class Compiler {
         if (ctor == null || ctor.body == null || ctor.body.statements.isEmpty()) return null;
         Ast.Stmt first = ctor.body.statements.get(0);
         return first instanceof Ast.SuperCall ? (Ast.SuperCall) first : null;
+    }
+
+    private static Ast.ThisCall firstThisCall(Ast.ConstructorDecl ctor) {
+        if (ctor == null || ctor.body == null || ctor.body.statements.isEmpty()) return null;
+        Ast.Stmt first = ctor.body.statements.get(0);
+        return first instanceof Ast.ThisCall ? (Ast.ThisCall) first : null;
     }
 
     private Bytecode.MethodCode compileMethod(Ast.MethodDecl m, String owner) {
@@ -683,7 +710,7 @@ public final class Compiler {
             throw new IllegalStateException("非法赋值目标");
         }
 
-        void execSkipSuper(Ast.Stmt stmt, Ast.SuperCall skip) {
+        void execSkipSuper(Ast.Stmt stmt, Ast.Stmt skip) {
             if (stmt instanceof Ast.Block) {
                 locals.add("$block:" + System.identityHashCode(stmt));
                 for (Ast.Stmt s : ((Ast.Block) stmt).statements) {
