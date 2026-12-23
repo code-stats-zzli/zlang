@@ -42,7 +42,7 @@ class EmbeddedStdlibTest {
         assertEquals(157, library.size(), "jar 应内嵌全部 157 个标准类");
         assertEquals("z.stdlib", library.manifest().name);
         assertEquals("3.5.0", library.manifest().version);
-        assertEquals(6, library.manifest().minZbcVersion);
+        assertEquals(7, library.manifest().minZbcVersion);
         assertTrue(library.contains("std.util.ArrayList"));
         assertTrue(library.contains("std.test.Assert"));
         assertTrue(library.contains("std.reflect.Class"));
