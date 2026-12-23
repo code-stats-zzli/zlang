@@ -1,0 +1,6 @@
+package std.util.function;
+
+/** 消费者：接收一个值并执行副作用。 */
+public interface Consumer {
+    void accept(Object value);
+}

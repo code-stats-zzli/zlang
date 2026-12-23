@@ -1,0 +1,59 @@
+package std.util;
+
+import std.util.function.BiFunction;
+import std.util.function.Consumer;
+import std.util.function.Function;
+import std.util.function.Predicate;
+
+/** 基于函数式接口的顺序流：filter / map / forEach / reduce / collect。 */
+public class Stream {
+    private Object[] items;
+
+    public Stream(Object[] items) {
+        this.items = items;
+    }
+
+    public static Stream of(Object[] items) {
+        return new Stream(items);
+    }
+
+    public static Stream of(ArrayList list) {
+        return new Stream(list.toArray());
+    }
+
+    public Stream filter(Predicate p) {
+        ArrayList kept = new ArrayList();
+        for (int i = 0; i < this.items.length; i++) {
+            if (p.test(this.items[i])) kept.add(this.items[i]);
+        }
+        return new Stream(kept.toArray());
+    }
+
+    public Stream map(Function f) {
+        Object[] mapped = new Object[this.items.length];
+        for (int i = 0; i < this.items.length; i++) {
+            mapped[i] = f.apply(this.items[i]);
+        }
+        return new Stream(mapped);
+    }
+
+    public void forEach(Consumer c) {
+        for (int i = 0; i < this.items.length; i++) c.accept(this.items[i]);
+    }
+
+    public Object reduce(Object identity, BiFunction f) {
+        Object acc = identity;
+        for (int i = 0; i < this.items.length; i++) acc = f.apply(acc, this.items[i]);
+        return acc;
+    }
+
+    public ArrayList collect() {
+        ArrayList out = new ArrayList();
+        for (int i = 0; i < this.items.length; i++) out.add(this.items[i]);
+        return out;
+    }
+
+    public int count() {
+        return this.items.length;
+    }
+}

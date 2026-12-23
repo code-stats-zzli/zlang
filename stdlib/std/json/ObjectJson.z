@@ -91,10 +91,10 @@ public class ObjectJson {
         JsonValue v = node.field("v");
         if (type.equals("String")) return v.asString();
         if (type.equals("boolean")) return v.asBool();
-        if (type.equals("byte")) return (byte) v.asInt();
-        if (type.equals("short")) return (short) v.asInt();
+        if (type.equals("byte")) return (byte) Integer.parseInt(v.asString());
+        if (type.equals("short")) return (short) Integer.parseInt(v.asString());
         if (type.equals("char")) return str.charAt(v.asString(), 0);
-        if (type.equals("int")) return v.asInt();
+        if (type.equals("int")) return Integer.parseInt(v.asString());
         if (type.equals("long")) return str.parseLong(v.asString());
         if (type.equals("float")) return (float) str.parseDouble(v.asString());
         if (type.equals("double")) return str.parseDouble(v.asString());

@@ -1,0 +1,6 @@
+package std.util.function;
+
+/** 二元函数：接收两个值并返回一个结果。 */
+public interface BiFunction {
+    Object apply(Object a, Object b);
+}

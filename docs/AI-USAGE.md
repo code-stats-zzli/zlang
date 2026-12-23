@@ -443,13 +443,13 @@ Diagnostic(code, severity, position, message)
 **标准目录**：标准类库源码与构建工具统一放在仓库根 `stdlib/`，按 package 分目录（`stdlib/std/<pkg>/<Class>.z`），
 每个源文件恰好一个顶层类，可带顶层 `extern` 声明；禁止把标准库源码放进 `examples/`。
 `bash stdlib/build.sh [输出目录]` 逐文件编译为 ZBC3 `.zbc`（默认 `build/stdlib/lib/<pkg>/<Class>.zbc`）。
-当前 `z.stdlib` 版本 `3.1.0`（`minZbcVersion = 5`），共 107 个 Z 源码类，按包分目录：
+当前 `z.stdlib` 版本 `3.2.0`（`minZbcVersion = 5`），共 130 个 Z 源码类，按包分目录：
 `std.concurrent.{Mutex,AtomicInt,Thread}`、
 `std.codec.{Base64,Charsets,Hex,UrlCodec}`、
-`std.io.{AutoCloseable,InputStream,OutputStream,Reader,Writer,ByteArrayInputStream,ByteArrayOutputStream,FileInputStream,FileOutputStream,FileReader,FileWriter,BufferedReader,BufferedWriter,PrintStream,File,Path,Files,Stdio,Console}`、
-`std.json.{Json,JsonValue,JsonParser}`、`std.log.Logger`、
+`std.io.{AutoCloseable,InputStream,OutputStream,Reader,Writer,ByteArrayInputStream,ByteArrayOutputStream,FileInputStream,FileOutputStream,FileReader,FileWriter,BufferedReader,BufferedWriter,PrintStream,StdoutStream,StderrStream,File,Path,Files,Stdio,Console,ObjectSerializer}`、
+`std.json.{Json,JsonValue,JsonParser,ObjectJson}`、`std.log.Logger`、
 `std.net.{HttpClient,Socket,Uri}`、`std.regex.{Pattern,Matcher,Regex}`、
-`std.lang`（8 个包装类、`StringBuilder`、23 个标准异常/错误类）、
+`std.lang`（8 个包装类、`StringBuilder`、`System`、41 个标准异常/错误类）、
 `std.math.{Math,MathExt}`、`std.reflect.Annotations`、`std.text.Strings`、
 `std.time.{Clock,Time,Duration,Instant,LocalDate,LocalDateTime,DateTimeFormatter}`、
 `std.util.{List,ArrayList,Map,HashMap,Set,HashSet,Objects,Optional,Arrays,ArrayUtil,Counter,IntList,Pair,StringList,Iterator,Iterable,Comparator,Queue,Deque,ArrayListIterator,HashSetIterator,ArrayIterator,Collections,LinkedList,ArrayDeque,LinkedHashMap,TreeMap,TreeSet}`；
@@ -514,6 +514,17 @@ Web 演示台通过 `/api/library` 与 `/api/library/load` 挂载白名单类库
 | `Iterable` 与增强 for | `Ast.ForEach`、`Parser.lowerEnhancedFor`、`Compiler.execForEach`、`stdlib/std/util/{Iterator,Iterable,Comparator,Queue,Deque,ArrayListIterator,HashSetIterator,ArrayIterator,Collections,LinkedList,ArrayDeque,LinkedHashMap,TreeMap,TreeSet}.z` | `for (T x : array)` 降级为缓存数组 + 下标循环；`for (T x : iterable)` 降级为 `iterator()/hasNext()/next()`；迭代器对底层容器取快照数组，避免容器内修改导致的循环依赖 |
 | 类库回调源码对象 | `Vm.MethodCallback`、`EngineKernel` 的 `libraryVm` 回派 | 类库 VM 遇到未定义类（即源码类）时回派 `Interpreter.callMethod`，使 `Comparator` 等回调接口可由 Z 源码实现；`Values.cast` 向 `Object` 转型保留装箱对象，避免拆箱后引用赋值失败 |
 | 双模式一致性 | `AbstractAndConstructorOverloadTest`、`CollectionsAndIterableTest`、`StdlibLibraryTest` | 源码直跑与 `.zbc` 编译执行共享 `ObjectTable`/`StaticStore`/`NativeRegistry`，输出逐行一致 |
+
+### 14F. System 门面、异常谱系与对象序列化契约（M4，已实现）
+
+| 能力 | 实现落点 | 约定 |
+|---|---|---|
+| `System` 门面 | `stdlib/std/lang/System.z`、`stdlib/std/io/{StdoutStream,StderrStream}.z`、`NativeRegistry` 的 `system.arraycopy` | `System.out/err` 为行缓冲 `PrintStream`（`io.print`/`io.err` 白名单）；`currentTimeMillis/nanoTime/lineSeparator/getProperty/setProperty/println/readLine/args/arraycopy/gc`；`System.exit(int)` 抛受控 `RuntimeException`，不终止宿主进程 |
+| 标准异常谱系 | `stdlib/std/lang/*.z`（41 个异常/错误类） | 补齐 `ArrayIndexOutOfBoundsException`/`ArrayStoreException`/`IllegalMonitorStateException`/`ConcurrentModificationException`、`ClassNotFoundException`/`IllegalAccessException`/`InstantiationException`/`NoSuchMethodException`/`NoSuchFieldException`、`EOFException`、`VirtualMachineError`/`OutOfMemoryError`/`StackOverflowError`/`LinkageError`/`NoClassDefFoundError`、`TimeoutException`/`CancellationException`/`ExecutionException`；全部继承 `Throwable` 层级 |
+| 包装类 Java 风格别名 | `stdlib/std/lang/{Integer,Long,Double,Float,Boolean,Byte,Short}.z` | 补充 `parseInt/parseLong/parseDouble/parseFloat/parseBoolean/parseByte/parseShort`、`compare`、`hashCode` |
+| 字段与数组白名单 | `NativeRegistry` 的 `object.{unbox,typeOf,fieldNames,fieldType,getField,setField,alloc}`、`array.{length,elementType,get,set,allocate}`、`setTypeFields/typeFieldsOf` | 仅能读写已加载 Z 类声明的实例字段与 `ZArray`；`object.alloc` 只允许白名单类名并填充字段零值，禁止构造任意宿主 Java 类；`EngineKernel` 与 `z.vm.Main` 从源码 AST + `.zbc` 签名注入字段声明 |
+| 对象序列化 | `stdlib/std/json/ObjectJson.z`、`stdlib/std/io/ObjectSerializer.z` | JSON 使用 `{"t":类型,"v":值,"e":数组元素类型}` 类型标签无损往返；二进制使用 `0x5A534552` 魔数 + 版本 + 类型标签 + 长度前缀 UTF-8 文本，支持 `write/read` 授权文件；仅支持有向无环图（深度 ≤ 64） |
+| 一致性验证 | `SystemAndSerializationTest`、`stdlib/tests/system_serialization.z` | 源码直跑与 `.zbc` 编译执行输出逐行一致；未知类反序列化被拒绝 |
 
 ---
 

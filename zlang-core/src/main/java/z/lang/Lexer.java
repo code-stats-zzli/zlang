@@ -12,6 +12,7 @@ public final class Lexer {
 
     static {
         TWO_OPS.put("->", TokenType.ARROW);
+        TWO_OPS.put("::", TokenType.DOUBLE_COLON);
         TWO_OPS.put("==", TokenType.EQ);
         TWO_OPS.put("!=", TokenType.NE);
         TWO_OPS.put("<=", TokenType.LE);

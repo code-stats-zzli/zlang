@@ -30,6 +30,8 @@ public final class Compiler {
     private final Map<String, String> superNames = new HashMap<>();
     private final Map<String, Set<String>> staticFieldNames = new HashMap<>();
     private final NativeRegistry natives;
+    private final List<Ast.Lambda> lambdas = new ArrayList<>();
+    private final AtomicInteger LAMBDA_SEQ = new AtomicInteger();
 
     private Compiler(Ast.Program program, NativeRegistry natives,
                      List<Ast.ClassDecl> externalSignatures) {
@@ -135,6 +137,27 @@ public final class Compiler {
     private void compileAll() {
         for (Ast.ClassDecl c : program.classes) compileClass(c);
         for (Ast.MethodDecl f : program.functions) out.functions.put(f.name, compileFunction(f));
+        for (Ast.Lambda lambda : lambdas) out.functions.put(lambda.functionName, compileLambda(lambda));
+    }
+
+    private Bytecode.MethodCode compileLambda(Ast.Lambda lambda) {
+        Token kw = lambda.token;
+        List<Ast.Param> params = new ArrayList<>();
+        for (int i = 0; i < lambda.captured.size(); i++) {
+            ZType capturedType = i < lambda.capturedTypes.size() ? lambda.capturedTypes.get(i) : ZType.OBJECT;
+            params.add(new Ast.Param(lambda.captured.get(i), capturedType));
+        }
+        for (int i = 0; i < lambda.params.size(); i++) {
+            Ast.Param p = lambda.params.get(i);
+            ZType type = ZType.OBJECT.equals(p.type) && i < lambda.samParamTypes.size()
+                    ? lambda.samParamTypes.get(i) : p.type;
+            params.add(new Ast.Param(p.name, type));
+        }
+        Ast.Block body = lambda.block != null ? lambda.block
+                : new Ast.Block(kw, java.util.Collections.singletonList(new Ast.Return(kw, lambda.body)));
+        Ast.MethodDecl synthetic = new Ast.MethodDecl(lambda.functionName, lambda.returnType,
+                params, body, true, false, kw);
+        return compileFunction(synthetic);
     }
 
     private void compileClass(Ast.ClassDecl cls) {
@@ -534,6 +557,20 @@ public final class Compiler {
                 Ast.Cast c = (Ast.Cast) expr;
                 expr(c.value);
                 emit(Bytecode.Instr.of(Bytecode.Op.CONVERT, c.type));
+                return;
+            }
+            if (expr instanceof Ast.Lambda) {
+                Ast.Lambda lambda = (Ast.Lambda) expr;
+                lambda.functionName = "$$lambda" + LAMBDA_SEQ.incrementAndGet();
+                lambda.captured = new ArrayList<>(locals);
+                lambda.capturedTypes = new ArrayList<>();
+                for (String name : lambda.captured) {
+                    emit(Bytecode.Instr.of(Bytecode.Op.LOAD, name));
+                    lambda.capturedTypes.add(localTypes.getOrDefault(name, ZType.OBJECT));
+                }
+                emit(Bytecode.Instr.of(Bytecode.Op.CLOSURE,
+                        lambda.interfaceName + "#" + lambda.functionName, lambda.captured));
+                lambdas.add(lambda);
                 return;
             }
             if (expr instanceof Ast.New) {

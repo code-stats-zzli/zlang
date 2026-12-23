@@ -521,4 +521,26 @@ public final class Ast {
         public final Expr target;
         public ArrayLength(Token token, Expr target) { super(token); this.target = target; }
     }
+
+    /** Lambda 表达式：由目标函数式接口在 Sema 中补全 SAM 签名与捕获变量。 */
+    public static final class Lambda extends Expr {
+        public final List<Param> params;
+        public final Expr body;
+        public final Block block;
+        // 以下字段由 Sema / Compiler 填充
+        public String interfaceName;
+        public String samName;
+        public List<String> captured = new ArrayList<>();
+        public List<ZType> capturedTypes = new ArrayList<>();
+        public List<ZType> samParamTypes = new ArrayList<>();
+        public ZType returnType = ZType.OBJECT;
+        public String functionName;
+
+        public Lambda(Token token, List<Param> params, Expr body, Block block) {
+            super(token);
+            this.params = params;
+            this.body = body;
+            this.block = block;
+        }
+    }
 }

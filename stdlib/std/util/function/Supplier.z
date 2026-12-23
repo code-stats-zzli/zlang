@@ -1,0 +1,6 @@
+package std.util.function;
+
+/** 供给者：无参返回一个值。 */
+public interface Supplier {
+    Object get();
+}

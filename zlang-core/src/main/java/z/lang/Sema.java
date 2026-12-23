@@ -24,6 +24,7 @@ public final class Sema {
     private Ast.ClassDecl currentOwner;
     private boolean currentStatic;
     private boolean inInitializer;
+    private TypeEnv currentEnv = new TypeEnv(null);
 
     private Sema(Ast.Program program, List<Ast.ClassDecl> externalClasses, NativeRegistry natives) {
         this.program = program;
@@ -371,8 +372,12 @@ public final class Sema {
         for (Ast.FieldDecl f : c.fields) {
             if (!fields.add(f.name)) throw typeError(null, c.name + " 字段重复: " + f.name);
             if (f.initializer != null) {
-                ZType actual = typeOf(f.initializer, new TypeEnv(null), c, f.isStatic);
-                requireAssignable(Generics.erase(f.type, c.typeParams), actual, null, "字段 " + f.name);
+                currentEnv = new TypeEnv(null);
+                currentOwner = c;
+                currentStatic = f.isStatic;
+                ZType actual = typeOf(f.initializer, currentEnv, c, f.isStatic);
+                requireAssignable(Generics.erase(f.type, c.typeParams), actual, null,
+                        "字段 " + f.name, f.initializer);
             }
         }
         boolean hasStaticInit = false;
@@ -545,6 +550,9 @@ public final class Sema {
     }
 
     private void exec(Ast.Stmt stmt, TypeEnv env, Ast.ClassDecl owner, boolean isStatic, ZType returnType) {
+        this.currentEnv = env;
+        this.currentOwner = owner;
+        this.currentStatic = isStatic;
         if (stmt instanceof Ast.Block) {
             TypeEnv block = new TypeEnv(env);
             for (Ast.Stmt s : ((Ast.Block) stmt).statements) exec(s, block, owner, isStatic, returnType);
@@ -554,9 +562,7 @@ public final class Sema {
             Ast.VarDecl v = (Ast.VarDecl) stmt;
             if (v.initializer != null) {
                 ZType actual = typeOf(v.initializer, env, owner, isStatic);
-                if (!isAssignable(v.type, actual, v.initializer)) {
-                    throw typeError(v.token, "变量 " + v.name + " 类型不匹配: 期望 " + v.type + "，实际 " + actual);
-                }
+                requireAssignable(v.type, actual, v.token, "变量 " + v.name, v.initializer);
             }
             env.define(v.name, v.type, v.isFinal);
             return;
@@ -693,6 +699,7 @@ public final class Sema {
     }
 
     private ZType typeOf(Ast.Expr expr, TypeEnv env, Ast.ClassDecl owner, boolean isStatic) {
+        if (expr instanceof Ast.Lambda) return ZType.OBJECT;
         if (expr instanceof Ast.Literal) return ((Ast.Literal) expr).type;
         if (expr instanceof Ast.Var) {
             String name = ((Ast.Var) expr).name;
@@ -1184,12 +1191,75 @@ public final class Sema {
         return false;
     }
 
+    /** 函数式接口判定：继承闭包内恰有一个非静态、非默认抽象方法。 */
+    private Ast.MethodDecl functionalMethod(ZType target) {
+        if (target.kind != ZType.Kind.REF || target.className == null) return null;
+        Ast.ClassDecl cls = classes.get(target.className);
+        if (cls == null || !cls.isInterface) return null;
+        List<Ast.MethodDecl> found = new ArrayList<>();
+        Set<String> seenClasses = new HashSet<>();
+        Set<String> seenSignatures = new HashSet<>();
+        java.util.ArrayDeque<String> queue = new java.util.ArrayDeque<>();
+        queue.add(target.className);
+        while (!queue.isEmpty()) {
+            String full = queue.poll();
+            if (!seenClasses.add(full)) continue;
+            Ast.ClassDecl c = classes.get(full);
+            if (c == null) continue;
+            if (c.isInterface) queue.addAll(c.interfaces);
+            for (Ast.MethodDecl m : c.methods) {
+                if (m.isStatic || m.isExtern || m.body != null || "<clinit>".equals(m.name)) continue;
+                StringBuilder key = new StringBuilder(m.name).append('(');
+                for (Ast.Param p : m.params) key.append(p.type.erase().descriptor()).append(',');
+                if (seenSignatures.add(key.toString())) found.add(m);
+            }
+        }
+        return found.size() == 1 ? found.get(0) : null;
+    }
+
+    private void resolveLambda(Ast.Lambda lambda, ZType target, Token token, String context) {
+        Ast.MethodDecl sam = functionalMethod(target);
+        if (sam == null) throw typeError(token, context + " 需要函数式接口，实际为 " + target);
+        if (lambda.params.size() != sam.params.size()) {
+            throw typeError(token, "Lambda 参数数量不匹配: 期望 " + sam.params.size()
+                    + "，实际 " + lambda.params.size());
+        }
+        List<ZType> samParams = new ArrayList<>();
+        TypeEnv bodyEnv = new TypeEnv(currentEnv);
+        for (int i = 0; i < sam.params.size(); i++) {
+            ZType expected = genericsErase(sam.params.get(i).type, null);
+            samParams.add(expected);
+            ZType declared = genericsErase(lambda.params.get(i).type, null);
+            ZType paramType = ZType.OBJECT.equals(declared) ? expected : declared;
+            bodyEnv.define(lambda.params.get(i).name, paramType, false);
+        }
+        ZType samReturn = genericsErase(sam.returnType, null);
+        lambda.interfaceName = target.className;
+        lambda.samName = sam.name;
+        lambda.samParamTypes = samParams;
+        lambda.returnType = samReturn;
+        if (lambda.body != null) {
+            ZType actual = typeOf(lambda.body, bodyEnv, currentOwner, currentStatic);
+            requireAssignable(samReturn, actual, lambda.token, "Lambda 返回值", lambda.body);
+        } else {
+            exec(lambda.block, bodyEnv, currentOwner, currentStatic, samReturn);
+        }
+    }
+
+    private ZType genericsErase(ZType type, List<String> typeParams) {
+        return Generics.erase(type, typeParams == null ? Collections.emptyList() : typeParams);
+    }
+
     private void requireAssignable(ZType target, ZType source, Token token, String context) {
         requireAssignable(target, source, token, context, null);
     }
 
     /** null 字面量可赋值给任意引用类型；其余按赋值兼容规则检查。 */
     private void requireAssignable(ZType target, ZType source, Token token, String context, Ast.Expr expr) {
+        if (expr instanceof Ast.Lambda) {
+            resolveLambda((Ast.Lambda) expr, target, token, context);
+            return;
+        }
         if (expr instanceof Ast.Literal && ((Ast.Literal) expr).value == null && target.isReference()) return;
         if (target.equals(source)) return;
         if (target.isNumeric() && source.isNumeric() && target.rank() >= source.rank()) return;

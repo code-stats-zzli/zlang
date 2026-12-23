@@ -877,6 +877,7 @@ public final class Parser {
             advance();
             return new Ast.Unary(op, parseUnary());
         }
+        if (isLambdaAhead()) return parseLambda();
         if (isCastAhead()) {
             advance();
             ZType type = parseType();
@@ -884,6 +885,49 @@ public final class Parser {
             return new Ast.Cast(op, type, parseUnary());
         }
         return parsePostfix();
+    }
+
+    /** 判断当前位置是否为 Lambda：x -> ... 或 (params) -> ... */
+    private boolean isLambdaAhead() {
+        if (is(TokenType.IDENT) && peek(1).type == TokenType.ARROW) return true;
+        if (!is(TokenType.LPAREN)) return false;
+        int depth = 0;
+        for (int i = pos; i < tokens.size(); i++) {
+            TokenType tt = tokens.get(i).type;
+            if (tt == TokenType.LPAREN) depth++;
+            else if (tt == TokenType.RPAREN) {
+                depth--;
+                if (depth == 0) return i + 1 < tokens.size() && tokens.get(i + 1).type == TokenType.ARROW;
+            }
+        }
+        return false;
+    }
+
+    private Ast.Expr parseLambda() {
+        Token start = peek();
+        List<Ast.Param> params = new ArrayList<>();
+        if (is(TokenType.IDENT)) {
+            Token name = advance();
+            params.add(new Ast.Param(name.text, ZType.OBJECT));
+        } else {
+            expect(TokenType.LPAREN);
+            if (!is(TokenType.RPAREN)) {
+                do {
+                    Token first = peek();
+                    ZType type = ZType.OBJECT;
+                    if (isPrimitiveType(first.type)
+                            || (first.type == TokenType.IDENT && peek(1).type == TokenType.IDENT)) {
+                        type = parseType();
+                    }
+                    Token name = expect(TokenType.IDENT);
+                    params.add(new Ast.Param(name.text, type));
+                } while (match(TokenType.COMMA));
+            }
+            expect(TokenType.RPAREN);
+        }
+        expect(TokenType.ARROW);
+        if (is(TokenType.LBRACE)) return new Ast.Lambda(start, params, null, parseBlock());
+        return new Ast.Lambda(start, params, parseExpression(), null);
     }
 
     private boolean isCastAhead() {
@@ -909,7 +953,18 @@ public final class Parser {
     private Ast.Expr parsePostfix() {
         Ast.Expr expr = parsePrimary();
         while (true) {
-            if (match(TokenType.DOT)) {
+            if (match(TokenType.DOUBLE_COLON)) {
+                Token name = expectMemberName();
+                Token argName = new Token(TokenType.IDENT, "$$mr", null, name.line, name.column);
+                Ast.Var arg = new Ast.Var(argName, "$$mr");
+                Ast.Expr target = new Ast.FieldAccess(expr, name.text, name);
+                List<Ast.Expr> args = new ArrayList<>();
+                args.add(arg);
+                Ast.Call call = new Ast.Call(target, name, args);
+                List<Ast.Param> params = new ArrayList<>();
+                params.add(new Ast.Param("$$mr", ZType.OBJECT));
+                expr = new Ast.Lambda(name, params, call, null);
+            } else if (match(TokenType.DOT)) {
                 Token name = expectMemberName();
                 expr = new Ast.FieldAccess(expr, name.text, name);
             } else if (is(TokenType.LPAREN)) {

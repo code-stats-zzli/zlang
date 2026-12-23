@@ -1,0 +1,6 @@
+package std.util.function;
+
+/** int 断言：避免拆箱歧义的强类型谓词。 */
+public interface IntPredicate {
+    boolean test(int value);
+}

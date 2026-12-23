@@ -42,7 +42,9 @@ public final class ZArray implements Serializable {
 
     public void set(int index, Object value) {
         if (index < 0 || index >= data.length) throw new IndexOutOfBoundsException("数组下标越界: " + index);
-        data[index] = Values.convert(value, elementType);
+        Object item = elementType.kind == ZType.Kind.REF || elementType.kind == ZType.Kind.ARRAY
+                ? value : Values.unbox(value);
+        data[index] = Values.convert(item, elementType);
     }
 
     /** GC 遍历用的元素引用视图。 */

@@ -669,12 +669,22 @@ public final class NativeRegistry {
         if (declared != null) {
             ZType type = declared.get(field);
             if (type == null) throw new IllegalArgumentException("未知字段: " + obj.className + "." + field);
-            target = Values.convertWithTable(raw, type, c.table);
+            target = convertForField(raw, type, c.table);
         } else if (obj.fields.containsKey(field)) {
             ZType inferred = inferType(obj.fields.get(field));
-            if (inferred != null) target = Values.convertWithTable(raw, inferred, c.table);
+            if (inferred != null) target = convertForField(raw, inferred, c.table);
         }
         obj.fields.put(field, target);
+    }
+
+    private static Object convertForField(Object raw, ZType type, ObjectTable table) {
+        if (type.kind == ZType.Kind.REF && Values.primitiveOfWrapper(type.className) != null) {
+            return Values.convertWithTable(raw, type, table);
+        }
+        if (type.kind == ZType.Kind.REF || type.kind == ZType.Kind.ARRAY) {
+            return Values.convert(raw, type);
+        }
+        return Values.convertWithTable(Values.unbox(raw), type, table);
     }
 
     private static ZType inferType(Object value) {

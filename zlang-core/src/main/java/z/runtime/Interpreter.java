@@ -315,8 +315,26 @@ public final class Interpreter {
         return call(method, null, args);
     }
 
+    private Object callClosure(ZClosure closure, List<Object> args) {
+        Ast.Lambda lambda = closure.lambda;
+        Env bodyEnv = new Env(closure.capturedEnv);
+        for (int i = 0; i < lambda.params.size(); i++) {
+            ZType expected = i < closure.paramTypes.size() ? closure.paramTypes.get(i) : ZType.OBJECT;
+            bodyEnv.define(lambda.params.get(i).name,
+                    Values.convertWithTable(args.get(i), expected, table()));
+        }
+        if (lambda.body != null) return eval(lambda.body, bodyEnv);
+        try {
+            exec(lambda.block, bodyEnv);
+        } catch (ReturnSignal r) {
+            return r.value;
+        }
+        return null;
+    }
+
     public Object callMethod(ZObject object, String name, List<Object> args) {
         if (object instanceof ZString) return StringMethods.invoke(table(), (ZString) object, name, args);
+        if (object instanceof ZClosure) return callClosure((ZClosure) object, args);
         if (bridge != null && bridge.hasClass(object.className)) {
             return bridge.callMethod(object, name, args);
         }
@@ -755,6 +773,15 @@ public final class Interpreter {
             return new ZArray(elem, values);
         }
         if (expr instanceof Ast.Call) return evalCall((Ast.Call) expr, env);
+        if (expr instanceof Ast.Lambda) {
+            Ast.Lambda lambda = (Ast.Lambda) expr;
+            long oid = heap != null ? heap.alloc(lambda.interfaceName,
+                    java.util.Collections.singletonList(lambda.interfaceName)).oid
+                    : (table() == null ? 0 : table().allocateOid());
+            ZClosure closure = new ZClosure(oid, lambda.interfaceName, lambda, env);
+            if (heap == null && table() != null) table().put(closure);
+            return closure;
+        }
         if (expr instanceof Ast.New) {
             Ast.New n = (Ast.New) expr;
             List<Object> args = new ArrayList<>();
@@ -855,6 +882,7 @@ public final class Interpreter {
             if (object instanceof ZString) {
                 return StringMethods.invoke(table(), (ZString) object, f.name, args);
             }
+            if (object instanceof ZClosure) return callClosure((ZClosure) object, args);
             if (bridge != null && bridge.hasClass(object.className)) {
                 return bridge.callMethod(object, f.name, args);
             }
@@ -1039,7 +1067,7 @@ public final class Interpreter {
         }
     }
 
-    private static final class Env {
+    static final class Env {
         private final Map<String, Object> values = new HashMap<>();
         private final Map<String, ZType> types = new HashMap<>();
         private final Env parent;

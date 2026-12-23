@@ -12,6 +12,7 @@ import z.runtime.StringMethods;
 import z.runtime.TypeHierarchy;
 import z.runtime.Values;
 import z.runtime.ZArray;
+import z.runtime.ZClosure;
 import z.runtime.ZObject;
 import z.runtime.ZString;
 import z.runtime.ZThrowSignal;
@@ -171,8 +172,22 @@ public final class Vm {
         return invoke(method, args, null);
     }
 
+    private Object invokeClosure(ZClosure closure, List<Object> args) {
+        Bytecode.MethodCode fn = program.functions.get(closure.functionName);
+        if (fn == null) throw new IllegalStateException("未定义 Lambda 函数: " + closure.functionName);
+        List<Object> all = new ArrayList<>(closure.capturedValues);
+        int captured = closure.capturedValues.size();
+        int offset = Math.max(0, fn.paramTypes.size() - captured);
+        for (int i = 0; i < args.size() && i < offset; i++) {
+            ZType target = captured + i < fn.paramTypes.size() ? fn.paramTypes.get(captured + i) : ZType.OBJECT;
+            all.add(coerce(args.get(i), target));
+        }
+        return invoke(fn, all, null);
+    }
+
     public Object callMethod(ZObject object, String name, List<Object> args) {
         if (object instanceof ZString) return StringMethods.invoke(table(), (ZString) object, name, args);
+        if (object instanceof ZClosure) return invokeClosure((ZClosure) object, args);
         Bytecode.ClassCode cls = classCode(object.className);
         if (cls == null) {
             if (callback != null) return callback.call(object, name, args);
@@ -414,6 +429,10 @@ public final class Vm {
                         frame.stack.add(StringMethods.invoke(table(), (ZString) object, (String) ins.a, args));
                         break;
                     }
+                    if (object instanceof ZClosure) {
+                        frame.stack.add(invokeClosure((ZClosure) object, args));
+                        break;
+                    }
                     Bytecode.ClassCode cls = classCode(object.className);
                     if (cls == null) {
                         if (callback != null) {
@@ -536,6 +555,23 @@ public final class Vm {
                     Object next = Values.binary(delta > 0 ? TokenType.PLUS : TokenType.MINUS, old, Math.abs(delta));
                     array.set(index, coerce(next, array.elementType));
                     frame.stack.add(Boolean.TRUE.equals(ins.b) ? next : old);
+                    break;
+                }
+                case CLOSURE: {
+                    String payload = (String) ins.a;
+                    int sep = payload.indexOf('#');
+                    String iface = payload.substring(0, sep);
+                    String fnName = payload.substring(sep + 1);
+                    @SuppressWarnings("unchecked")
+                    List<String> captured = (List<String>) ins.b;
+                    List<Object> values = new ArrayList<>();
+                    for (int i = 0; i < captured.size(); i++) values.add(0, pop(frame));
+                    ObjectTable t = table();
+                    long oid = t == null ? 0 : t.allocateOid();
+                    ZClosure closure = new ZClosure(oid, iface, fnName, values,
+                            Collections.emptyList(), Collections.emptyList(), ZType.OBJECT);
+                    if (t != null) t.put(closure);
+                    frame.stack.add(closure);
                     break;
                 }
                 case EXTERN: {
