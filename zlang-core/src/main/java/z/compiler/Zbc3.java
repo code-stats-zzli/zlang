@@ -28,7 +28,7 @@ public final class Zbc3 {
     private Zbc3() {}
 
     public static final String MAGIC = "ZBC3";
-    public static final int VERSION = 6;
+    public static final int VERSION = 7;
 
     private static final int TAG_NULL = 0;
     private static final int TAG_INT = 1;
@@ -236,11 +236,14 @@ public final class Zbc3 {
             if ("<clinit>".equals(m.name)) continue;
             List<Ast.Param> params = new ArrayList<>();
             for (int i = 0; i < m.paramTypes.size(); i++) {
-                params.add(new Ast.Param(m.params.get(i), m.paramTypes.get(i)));
+                // 优先用未擦除的泛型签名（含类型变量 T），否则回退擦除类型。
+                ZType pt = i < m.genericParamTypes.size() ? m.genericParamTypes.get(i) : m.paramTypes.get(i);
+                params.add(new Ast.Param(m.params.get(i), pt));
             }
+            ZType rt = m.genericReturnType != null ? m.genericReturnType : m.returnType;
             Ast.Expr defaultExpr = cls.annotationDefaults.containsKey(m.name)
                     ? signatureValue(cls.annotationDefaults.get(m.name)) : null;
-            methods.add(new Ast.MethodDecl(m.name, m.returnType, params, null,
+            methods.add(new Ast.MethodDecl(m.name, rt, params, null,
                     m.isStatic, false, null, false, null, new ArrayList<String>(), m.isFinal,
                     m.isAbstract, signatureAnnotations(m.annotations), defaultExpr,
                     m.typeParams, m.typeBounds));
@@ -395,6 +398,14 @@ public final class Zbc3 {
             out.writeInt(poolIndex.get(e.getValue().persist()));
         }
         out.writeBoolean(m.isAbstract);
+        // v7：持久化未擦除的泛型签名（含类型变量 T），供无源码符号表还原。
+        boolean hasGeneric = m.genericReturnType != null && !m.genericParamTypes.isEmpty();
+        out.writeBoolean(hasGeneric);
+        if (hasGeneric) {
+            writeUTF(out, m.genericReturnType.persist());
+            out.writeInt(m.genericParamTypes.size());
+            for (ZType t : m.genericParamTypes) writeUTF(out, t.persist());
+        }
     }
 
     private static void writeAnnotations(DataOutputStream out,
@@ -477,6 +488,11 @@ public final class Zbc3 {
                 m.localTypes.put(name, type);
             }
             if (version >= 5) m.isAbstract = in.readBoolean();
+        }
+        if (version >= 7 && in.readBoolean()) {
+            m.genericReturnType = ZType.parse(readUTF(in));
+            int gc = in.readInt();
+            for (int i = 0; i < gc; i++) m.genericParamTypes.add(ZType.parse(readUTF(in)));
         }
         return m;
     }
