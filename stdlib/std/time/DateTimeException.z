@@ -1,0 +1,10 @@
+package std.time;
+
+import std.lang.RuntimeException;
+
+/** 日期时间非法值或解析失败异常（Java 8 java.time.DateTimeException）。 */
+public class DateTimeException extends RuntimeException {
+    public DateTimeException(String message) {
+        super(message);
+    }
+}
