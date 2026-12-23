@@ -11,5 +11,5 @@ public interface List<T> extends Iterable<T> {
     int indexOf(T value);
     void remove(int index);
     void clear();
-    T[] toArray();
+    Object[] toArray();
 }

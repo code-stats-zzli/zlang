@@ -1,0 +1,17 @@
+package std.util;
+import std.util.Comparator;
+import std.util.Map;
+extern boolean object.equals(Object a, Object b);
+public class TreeMap<K, V> implements Map<K, V> {
+    private HashMap<K, V> data;
+    private ArrayList<K> order;
+    public TreeMap() {
+        this.data = new HashMap<K, V>();
+        this.order = new ArrayList<K>();
+    }
+    public V get(K key) { return this.data.get(key); }
+    public V put(K key, V value) { return this.data.put(key, value); }
+    public int size() { return this.data.size(); }
+    public boolean isEmpty() { return this.data.isEmpty(); }
+    public void clear() { this.data.clear(); this.order.clear(); }
+}
