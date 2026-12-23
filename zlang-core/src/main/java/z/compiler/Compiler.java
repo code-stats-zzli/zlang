@@ -629,56 +629,66 @@ public final class Compiler {
             }
             if (expr instanceof Ast.Call) {
                 Ast.Call call = (Ast.Call) expr;
+                List<Ast.Expr> args = packVarargsArgs(call);
                 if (call.callee instanceof Ast.Var) {
                     String name = ((Ast.Var) call.callee).name;
                     // count(ClassName)：类名标识符作为操作数，不当作变量求值。
-                    if (name.equals("count") && call.args.size() == 1) {
-                        String className = Sema.qualifiedNameOf(call.args.get(0));
+                    if (name.equals("count") && args.size() == 1) {
+                        String className = Sema.qualifiedNameOf(args.get(0));
                         if (className != null) {
                             emit(Bytecode.Instr.of(Bytecode.Op.INSTANCES, className));
                             return;
                         }
                     }
-                    for (Ast.Expr a : call.args) expr(a);
+                    for (Ast.Expr a : args) expr(a);
                     if (name.equals("print")) {
                         emit(Bytecode.Instr.of(Bytecode.Op.PRINT));
                     } else if (natives != null && natives.contains(name)) {
                         // 语法降级可能生成带点号的原生调用（如 instanceof -> object.instanceOf）。
-                        emit(Bytecode.Instr.of(Bytecode.Op.EXTERN, name, call.args.size()));
+                        emit(Bytecode.Instr.of(Bytecode.Op.EXTERN, name, args.size()));
                     } else {
-                        emit(Bytecode.Instr.of(Bytecode.Op.CALL, name, call.args.size()));
+                        emit(Bytecode.Instr.of(Bytecode.Op.CALL, name, args.size()));
                     }
                     return;
                 }
                 String nativeName = Sema.qualifiedNameOf(call.callee);
                 if (nativeName != null && natives != null && natives.contains(nativeName)) {
-                    for (Ast.Expr a : call.args) expr(a);
-                    emit(Bytecode.Instr.of(Bytecode.Op.EXTERN, nativeName, call.args.size()));
+                    for (Ast.Expr a : args) expr(a);
+                    emit(Bytecode.Instr.of(Bytecode.Op.EXTERN, nativeName, args.size()));
                     return;
                 }
                 if (call.callee instanceof Ast.FieldAccess) {
                     Ast.FieldAccess f = (Ast.FieldAccess) call.callee;
                     if (f.object instanceof Ast.Super) {
-                        for (Ast.Expr a : call.args) expr(a);
+                        for (Ast.Expr a : args) expr(a);
                         emit(Bytecode.Instr.of(Bytecode.Op.INVOKE_SUPER,
-                                ownerClass + "." + f.name, call.args.size()));
+                                ownerClass + "." + f.name, args.size()));
                         return;
                     }
                     String owner = "String".equals(Sema.qualifiedNameOf(f.object))
                             ? "String" : resolveClassName(f.object);
                     if (owner != null) {
-                        for (Ast.Expr a : call.args) expr(a);
-                        emit(Bytecode.Instr.of(Bytecode.Op.CALL_STATIC, owner + "." + f.name, call.args.size()));
+                        for (Ast.Expr a : args) expr(a);
+                        emit(Bytecode.Instr.of(Bytecode.Op.CALL_STATIC, owner + "." + f.name, args.size()));
                         return;
                     }
                     expr(f.object);
-                    for (Ast.Expr a : call.args) expr(a);
-                    emit(Bytecode.Instr.of(Bytecode.Op.CALL_VIRTUAL, f.name, call.args.size()));
+                    for (Ast.Expr a : args) expr(a);
+                    emit(Bytecode.Instr.of(Bytecode.Op.CALL_VIRTUAL, f.name, args.size()));
                     return;
                 }
                 throw new IllegalStateException("不支持的调用表达式");
             }
             throw new IllegalStateException("不支持的表达式: " + expr);
+        }
+
+        private List<Ast.Expr> packVarargsArgs(Ast.Call call) {
+            if (!call.varargsPack) return call.args;
+            int fixed = call.varargsFixed;
+            List<Ast.Expr> out = new ArrayList<>(call.args.subList(0, fixed));
+            out.add(new Ast.ArrayInit(call.token, call.varargsElemType,
+                    new ArrayList<>(call.args.subList(fixed, call.args.size()))));
+            return out;
         }
 
         private void emitIncrement(Ast.Expr target, Bytecode.Op op, boolean prefix) {
@@ -948,7 +958,9 @@ public final class Compiler {
                 mark(tryEnd);
                 for (Ast.Catch c : s.catches) {
                     Bytecode.Label handler = label();
-                    pendingHandlers.add(new PendingHandler(tryStart, tryEnd, handler, c.type.className));
+                    for (ZType ct : c.types) {
+                        pendingHandlers.add(new PendingHandler(tryStart, tryEnd, handler, ct.className));
+                    }
                     mark(handler);
                     locals.add(c.name);
                     emit(Bytecode.Instr.of(Bytecode.Op.STORE, c.name));
@@ -985,6 +997,13 @@ public final class Compiler {
             if (stmt instanceof Ast.Throw) {
                 expr(((Ast.Throw) stmt).value);
                 emit(Bytecode.Instr.of(Bytecode.Op.THROW));
+                return;
+            }
+            if (stmt instanceof Ast.Assert) {
+                Ast.Assert s = (Ast.Assert) stmt;
+                expr(s.message == null ? new Ast.Literal(s.token, "Assertion failed", ZType.STRING) : s.message);
+                expr(s.condition);
+                emit(Bytecode.Instr.of(Bytecode.Op.ASSERT));
                 return;
             }
             if (stmt instanceof Ast.Break) {

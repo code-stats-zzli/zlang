@@ -646,9 +646,16 @@ public final class Interpreter {
             }
             if (pending) {
                 for (Ast.Catch c : s.catches) {
-                    Ast.ClassDecl catchCls = c.type.className == null ? null : classDecl(c.type.className);
-                    String target = catchCls == null ? c.type.className : catchCls.qualifiedName();
-                    if (thrown instanceof ZObject && ((ZObject) thrown).isInstanceOf(target)) {
+                    boolean matched = false;
+                    for (ZType ct : c.types) {
+                        Ast.ClassDecl catchCls = ct.className == null ? null : classDecl(ct.className);
+                        String target = catchCls == null ? ct.className : catchCls.qualifiedName();
+                        if (thrown instanceof ZObject && ((ZObject) thrown).isInstanceOf(target)) {
+                            matched = true;
+                            break;
+                        }
+                    }
+                    if (matched) {
                         Env catchEnv = new Env(env);
                         catchEnv.define(c.name, thrown);
                         try {
@@ -677,6 +684,17 @@ public final class Interpreter {
         }
         if (stmt instanceof Ast.Throw) {
             throw new ZThrowSignal(eval(((Ast.Throw) stmt).value, env));
+        }
+        if (stmt instanceof Ast.Assert) {
+            Ast.Assert s = (Ast.Assert) stmt;
+            if (Assertions.enabled() && !truthy(eval(s.condition, env))) {
+                Ast.Expr msg = s.message == null
+                        ? new Ast.Literal(s.token, "Assertion failed", ZType.STRING) : s.message;
+                Ast.New err = new Ast.New("std.lang.AssertionError",
+                        Collections.singletonList(msg), s.token, false);
+                throw new ZThrowSignal(eval(err, env));
+            }
+            return;
         }
         if (stmt instanceof Ast.ForEach) {
             Ast.ForEach f = (Ast.ForEach) stmt;
@@ -858,6 +876,12 @@ public final class Interpreter {
         }
         List<Object> args = new ArrayList<>();
         for (Ast.Expr a : call.args) args.add(eval(a, env));
+        if (call.varargsPack) {
+            int fixed = call.varargsFixed;
+            List<Object> packed = new ArrayList<>(args.subList(0, fixed));
+            packed.add(new ZArray(call.varargsElemType, args.subList(fixed, args.size())));
+            args = packed;
+        }
 
         if (call.callee instanceof Ast.Var) {
             String name = ((Ast.Var) call.callee).name;
@@ -867,21 +891,23 @@ public final class Interpreter {
                 return null;
             }
             if (env.contains(name)) throw new IllegalStateException("变量 " + name + " 不可调用");
-            if (functions.containsKey(name)) return callFunction(name, args);
+            if (functions.containsKey(name)) {
+                return callFunction(name, packVarargs(functions.get(name), null, args));
+            }
 
             Object self = env.get("$this");
             if (self != null) {
                 Ast.ClassDecl cls = classDecl(((ZObject) self).className);
                 if (cls != null) {
                     Ast.MethodDecl m = selectMethod(cls, name, args, false);
-                    if (m != null) return call(m, (ZObject) self, args);
+                    if (m != null) return call(m, (ZObject) self, packVarargs(m, cls, args));
                 }
             }
             String className = (String) env.get("$class");
             Ast.ClassDecl current = className == null ? null : classDecl(className);
             if (current != null) {
                 Ast.MethodDecl m = selectMethod(current, name, args, true);
-                if (m != null) return call(m, null, current.qualifiedName(), args);
+                if (m != null) return call(m, null, current.qualifiedName(), packVarargs(m, current, args));
             }
             throw new IllegalStateException("未定义函数或方法: " + name);
         }
@@ -900,7 +926,7 @@ public final class Interpreter {
                         ensureInitialized(ref.name);
                         Ast.MethodDecl m = selectMethod(ref, f.name, args, true);
                         if (m == null) throw new IllegalStateException(ref.name + " 没有匹配的静态方法 " + f.name);
-                        return call(m, null, ref.qualifiedName(), args);
+                        return call(m, null, ref.qualifiedName(), packVarargs(m, ref, args));
                     }
                 }
             }
@@ -911,7 +937,7 @@ public final class Interpreter {
                 Ast.ClassDecl parent = parentOf(classDecl(lexicalClass));
                 Ast.MethodDecl m = parent == null ? null : selectMethod(parent, f.name, args, false);
                 if (m == null) throw new IllegalStateException("父类没有匹配的方法 " + f.name);
-                return call(m, self, parent.qualifiedName(), args);
+                return call(m, self, parent.qualifiedName(), packVarargs(m, parent, args));
             }
             ZObject object = asObject(eval(f.object, env));
             if (object instanceof ZString) {
@@ -925,7 +951,7 @@ public final class Interpreter {
             if (cls == null) throw new IllegalStateException("未定义类: " + object.className);
             Ast.MethodDecl m = selectMethod(cls, f.name, args, false);
             if (m == null) throw new IllegalStateException(cls.name + " 没有匹配的方法 " + f.name);
-            return call(m, object, args);
+            return call(m, object, packVarargs(m, cls, args));
         }
 
         throw new IllegalStateException("不支持的调用目标: " + call.callee);
@@ -950,17 +976,40 @@ public final class Interpreter {
         for (Ast.MethodDecl m : candidates) {
             if (!m.name.equals(name)) continue;
             if (requireStatic && !m.isStatic) continue;
-            if (m.params.size() != args.size()) continue;
+            boolean isVarargs = !m.params.isEmpty() && m.params.get(m.params.size() - 1).isVarargs;
+            int fixed = m.params.size() - (isVarargs ? 1 : 0);
+            if (args.size() < fixed || (!isVarargs && args.size() != m.params.size())) continue;
+            boolean directArray = false;
+            if (isVarargs) {
+                directArray = args.size() == fixed + 1
+                        && matchesParam(eraseGen(m.params.get(fixed).type, cls, m), args.get(fixed));
+            }
             boolean ok = true;
             int rank = 0;
             for (int i = 0; i < args.size(); i++) {
-                ZType expected = eraseGen(m.params.get(i).type, cls, m);
+                ZType paramType = (isVarargs && i >= fixed && !directArray)
+                        ? m.params.get(fixed).type.elementType
+                        : m.params.get(Math.min(i, fixed)).type;
+                if (paramType == null) { ok = false; break; }
+                ZType expected = eraseGen(paramType, cls, m);
                 if (!matchesParam(expected, args.get(i))) { ok = false; break; }
                 rank += Math.max(0, expected.rank());
             }
             if (ok && rank < bestRank) { best = m; bestRank = rank; }
         }
         return best;
+    }
+
+    /** 把可变参数调用的尾部实参打包为数组；直接传数组或普通参数时原样返回。 */
+    private List<Object> packVarargs(Ast.MethodDecl m, Ast.ClassDecl cls, List<Object> args) {
+        if (m == null || m.params.isEmpty() || !m.params.get(m.params.size() - 1).isVarargs) return args;
+        int fixed = m.params.size() - 1;
+        if (args.size() < fixed) return args;
+        ZType arrayType = eraseGen(m.params.get(fixed).type, cls, m).erase();
+        if (args.size() == fixed + 1 && matchesParam(arrayType, args.get(fixed))) return args;
+        List<Object> out = new ArrayList<>(args.subList(0, fixed));
+        out.add(new ZArray(arrayType.elementType, args.subList(fixed, args.size())));
+        return out;
     }
 
     private static boolean matchesParam(ZType type, Object value) {

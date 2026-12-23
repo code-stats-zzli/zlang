@@ -29,7 +29,8 @@ public final class Bytecode {
         CALL_SUPER, INVOKE_SUPER,
         MONITOR_ENTER, MONITOR_EXIT,
         INVOKE_THIS,
-        CLOSURE
+        CLOSURE,
+        ASSERT
     }
 
     /** 方法表键：方法名 + 参数类型列表（重载按签名区分，不含返回类型）。 */

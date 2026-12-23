@@ -3,6 +3,7 @@ package z.vm;
 import z.compiler.Bytecode;
 import z.lang.TokenType;
 import z.lang.ZType;
+import z.runtime.Assertions;
 import z.runtime.NativeRegistry;
 import z.runtime.Generics;
 import z.runtime.Monitors;
@@ -629,6 +630,18 @@ public final class Vm {
                     int value = instanceCount != null ? instanceCount.applyAsInt(className)
                             : countInTable(className);
                     frame.stack.add(value);
+                    break;
+                }
+                case ASSERT: {
+                    Object cond = pop(frame);
+                    Object msg = pop(frame);
+                    if (Assertions.enabled() && !(cond instanceof Boolean)) {
+                        throw new IllegalStateException("assert 条件必须是 boolean");
+                    }
+                    if (Assertions.enabled() && !((Boolean) cond)) {
+                        throw new ZThrowSignal(newObject("std.lang.AssertionError",
+                                Collections.singletonList(msg == null ? "Assertion failed" : msg)));
+                    }
                     break;
                 }
                 case THROW:

@@ -32,6 +32,9 @@ public final class Sema {
     private Map<String, ZType> lastInferredTypes = Collections.emptyMap();
     /** 最近一次方法匹配时，接收者类级类型变量 → 具体实参的替换（如 T -> String）。 */
     private Map<String, ZType> lastReceiverSubst = Collections.emptyMap();
+    /** 最近一次 varargs 调用匹配结果：是否需要打包尾部实参及其元素类型。 */
+    private boolean lastVarargsPack;
+    private ZType lastVarargsElemType;
 
     private Sema(Ast.Program program, List<Ast.ClassDecl> externalClasses, NativeRegistry natives) {
         this.program = program;
@@ -635,9 +638,11 @@ public final class Sema {
             Ast.Try s = (Ast.Try) stmt;
             exec(s.body, new TypeEnv(env), owner, isStatic, returnType);
             for (Ast.Catch c : s.catches) {
-                if (resolve(c.type.className) == null) throw typeError(c.token, "catch 类型未定义: " + c.type);
+                for (ZType ct : c.types) {
+                    if (resolve(ct.className) == null) throw typeError(c.token, "catch 类型未定义: " + ct);
+                }
                 TypeEnv catchEnv = new TypeEnv(env);
-                catchEnv.define(c.name, c.type);
+                catchEnv.define(c.name, commonCatchType(c.types), true);
                 exec(c.body, catchEnv, owner, isStatic, returnType);
             }
             if (s.finallyBlock != null) exec(s.finallyBlock, new TypeEnv(env), owner, isStatic, returnType);
@@ -656,6 +661,17 @@ public final class Sema {
             Ast.Throw s = (Ast.Throw) stmt;
             ZType value = typeOf(s.value, env, owner, isStatic);
             if (!value.isReference()) throw typeError(s.token, "throw 需要引用类型或异常对象");
+            return;
+        }
+        if (stmt instanceof Ast.Assert) {
+            Ast.Assert s = (Ast.Assert) stmt;
+            requireBoolean(typeOf(s.condition, env, owner, isStatic), s.token);
+            if (s.message != null) {
+                ZType msg = typeOf(s.message, env, owner, isStatic);
+                if (!msg.isString() && !msg.isReference()) {
+                    throw typeError(s.token, "assert 消息必须是 String 或引用类型");
+                }
+            }
             return;
         }
         if (stmt instanceof Ast.SuperCall) {
@@ -998,7 +1014,26 @@ public final class Sema {
         }
     }
 
+    private boolean isVarargsPackCall(List<Ast.Param> params, List<ZType> argTypes, Token token) {
+        if (params.isEmpty() || !params.get(params.size() - 1).isVarargs) return false;
+        int fixed = params.size() - 1;
+        if (argTypes.size() < fixed) return false;
+        ZType arrType = Generics.erase(params.get(fixed).type,
+                currentOwner == null ? Collections.emptyList() : currentOwner.typeParams,
+                currentOwner == null ? Collections.emptyMap() : currentOwner.typeBounds).erase();
+        return !(argTypes.size() == fixed + 1
+                && isAssignable(arrType, argTypes.get(fixed).erase(), null));
+    }
+
+    private void annotateVarargs(Ast.Call call, int fixedParams) {
+        call.varargsPack = lastVarargsPack;
+        call.varargsElemType = lastVarargsElemType == null ? null : lastVarargsElemType.erase();
+        call.varargsFixed = fixedParams;
+    }
+
     private ZType typeCall(Ast.Call call, TypeEnv env, Ast.ClassDecl owner, boolean isStatic) {
+        call.varargsPack = false;
+        call.varargsElemType = null;
         if (call.callee instanceof Ast.Var
                 && "count".equals(((Ast.Var) call.callee).name)) {
             // 内置 count(ClassName)：参数是类名标识符或全限定名，返回该类当前实例数。
@@ -1050,12 +1085,17 @@ public final class Sema {
                 lastGenericReturn = fn.typeParams.isEmpty() ? null
                         : Generics.substitute(fn.returnType, inferred);
                 lastInferredTypes = inferred;
+                lastVarargsPack = isVarargsPackCall(fn.params, argTypes, call.token);
+                lastVarargsElemType = lastVarargsPack
+                        ? fn.params.get(fn.params.size() - 1).type.elementType : null;
+                annotateVarargs(call, fn.params.size() - 1);
                 checkArgExprs(call.token, fn.params, call.args, env, owner, isStatic);
                 return resolvedReturn(fn.returnType);
             }
             if (owner != null) {
                 Ast.MethodDecl m = findMethodInClass(owner, name, argTypes, isStatic, call.token,
                         owner.typeParams, call.args, call.typeArgs);
+                annotateVarargs(call, m.params.size() - 1);
                 checkArgExprs(call.token, m.params, call.args, env, owner, isStatic);
                 return resolvedReturn(m.returnType);
             }
@@ -1077,6 +1117,9 @@ public final class Sema {
                     throw typeError(f.token, "父类 " + parent.name + " 没有匹配的方法 " + f.name);
                 }
                 if (m.isPrivate) throw typeError(f.token, "不能访问父类私有方法 " + parent.name + "." + f.name);
+                lastVarargsPack = isVarargsPackCall(m.params, erased, call.token);
+                lastVarargsElemType = lastVarargsPack ? m.params.get(m.params.size() - 1).type.elementType : null;
+                annotateVarargs(call, m.params.size() - 1);
                 checkArgExprs(call.token, m.params, call.args, env, owner, isStatic);
                 return resolvedReturn(m.returnType);
             }
@@ -1087,6 +1130,7 @@ public final class Sema {
                 if (m.isPrivate && owner != null && !owner.qualifiedName().equals(ref.qualifiedName())) {
                     throw typeError(f.token, "不能访问私有方法 " + ref.name + "." + f.name);
                 }
+                annotateVarargs(call, m.params.size() - 1);
                 checkArgExprs(call.token, m.params, call.args, env, owner, isStatic, ref);
                 return resolvedReturn(substitute(m.returnType, ref, ZType.ref(ref.qualifiedName())));
             }
@@ -1098,6 +1142,7 @@ public final class Sema {
             if (m.isPrivate && owner != null && !owner.qualifiedName().equals(cls.qualifiedName())) {
                 throw typeError(f.token, "不能访问私有方法 " + cls.name + "." + f.name);
             }
+            annotateVarargs(call, m.params.size() - 1);
             checkArgExprs(call.token, m.params, call.args, env, owner, isStatic, cls);
             return resolvedReturn(substitute(m.returnType, cls, objectType));
         }
@@ -1179,6 +1224,8 @@ public final class Sema {
         lastGenericReturn = null;
         lastInferredTypes = Collections.emptyMap();
         lastReceiverSubst = Collections.emptyMap();
+        lastVarargsPack = false;
+        lastVarargsElemType = null;
         Map<String, ZType> receiverSubst = new java.util.LinkedHashMap<>();
         if (receiver != null && !receiver.typeArgs.isEmpty()) {
             Ast.ClassDecl rc = classOf(receiver);
@@ -1194,17 +1241,32 @@ public final class Sema {
         ZType bestReturn = null;
         Map<String, ZType> bestInferred = Collections.emptyMap();
         Map<String, ZType> bestReceiverSubst = receiverSubst;
+        boolean bestVarargsPack = false;
+        ZType bestVarargsElemType = null;
         for (Ast.MethodDecl m : methods) {
             if (!m.name.equals(name)) continue;
             if (requireStatic && !m.isStatic) continue;
-            if (m.params.size() != argTypes.size()) continue;
+            boolean isVarargs = !m.params.isEmpty() && m.params.get(m.params.size() - 1).isVarargs;
+            int fixed = m.params.size() - (isVarargs ? 1 : 0);
+            if (argTypes.size() < fixed || (!isVarargs && argTypes.size() != m.params.size())) continue;
             if (explicitTypeArgs != null && !explicitTypeArgs.isEmpty()
                     && m.typeParams.size() != explicitTypeArgs.size()) continue;
             Map<String, ZType> inferred = inferMethodTypes(m, argTypes, callArgs, explicitTypeArgs, token);
             if (inferred == null) continue;
+            boolean directArray = false;
+            if (isVarargs) {
+                ZType arrType = Generics.erase(Generics.substitute(
+                        Generics.substitute(m.params.get(fixed).type, receiverSubst), inferred), typeParams).erase();
+                directArray = argTypes.size() == fixed + 1
+                        && isAssignable(arrType, argTypes.get(fixed).erase(), null);
+            }
             boolean match = true;
             for (int i = 0; i < argTypes.size(); i++) {
-                ZType substituted = Generics.substitute(m.params.get(i).type, receiverSubst);
+                ZType paramType = (isVarargs && i >= fixed && !directArray)
+                        ? m.params.get(fixed).type.elementType
+                        : m.params.get(Math.min(i, fixed)).type;
+                if (paramType == null) { match = false; break; }
+                ZType substituted = Generics.substitute(paramType, receiverSubst);
                 ZType expected = Generics.substitute(
                         Generics.erase(substituted, typeParams), inferred).erase();
                 if (callArgs != null && callArgs.get(i) instanceof Ast.Lambda) {
@@ -1226,6 +1288,8 @@ public final class Sema {
                 bestReturn = returnType;
                 bestInferred = inferred;
                 bestReceiverSubst = receiverSubst;
+                bestVarargsPack = isVarargs && !directArray;
+                bestVarargsElemType = isVarargs ? m.params.get(fixed).type.elementType : null;
             }
         }
         if (best == null) {
@@ -1236,6 +1300,8 @@ public final class Sema {
             lastInferredTypes = bestInferred;
         }
         lastReceiverSubst = bestReceiverSubst;
+        lastVarargsPack = bestVarargsPack;
+        lastVarargsElemType = bestVarargsElemType;
         return best;
     }
 
@@ -1346,16 +1412,25 @@ public final class Sema {
     private void checkArgExprs(Token token, List<Ast.Param> params, List<Ast.Expr> args,
                                TypeEnv env, Ast.ClassDecl owner, boolean isStatic,
                                Ast.ClassDecl declaring) {
-        if (params.size() != args.size()) throw typeError(token, "参数数量不匹配");
-        for (int i = 0; i < params.size(); i++) {
+        boolean isVarargs = !params.isEmpty() && params.get(params.size() - 1).isVarargs;
+        int fixed = params.size() - (isVarargs ? 1 : 0);
+        if (args.size() < fixed || (!isVarargs && args.size() != params.size())) {
+            throw typeError(token, "参数数量不匹配");
+        }
+        for (int i = 0; i < args.size(); i++) {
             Ast.Expr arg = args.get(i);
+            Ast.Param p = params.get(Math.min(i, fixed));
             ZType actual = typeOf(arg, env, owner, isStatic);
-            ZType substituted = Generics.substitute(params.get(i).type, lastReceiverSubst);
+            ZType substituted = Generics.substitute(p.type, lastReceiverSubst);
             ZType declared = Generics.erase(substituted,
                     declaring == null ? Collections.emptyList() : declaring.typeParams,
                     declaring == null ? Collections.emptyMap() : declaring.typeBounds);
             ZType expected = Generics.substitute(declared, lastInferredTypes);
-            requireAssignable(expected, actual, token, "参数 " + params.get(i).name, arg);
+            if (isVarargs && i >= fixed
+                    && !(args.size() == fixed + 1 && isAssignable(expected, actual.erase(), null))) {
+                expected = expected.elementType;
+            }
+            requireAssignable(expected, actual, token, "参数 " + p.name, arg);
         }
     }
 
@@ -1457,6 +1532,23 @@ public final class Sema {
     }
 
     /** 8 个包装类与基本类型之间的自动装箱/拆箱兼容。 */
+    /** multi-catch 变量类型：各捕获类型的最近公共父类。 */
+    private ZType commonCatchType(List<ZType> types) {
+        if (types == null || types.isEmpty()) return ZType.OBJECT;
+        if (types.size() == 1) return types.get(0);
+        List<String> common = null;
+        for (ZType t : types) {
+            String full = resolve(t.className);
+            if (full == null) return ZType.OBJECT;
+            List<String> chain = new ArrayList<>();
+            chain.add(full);
+            chain.addAll(TypeHierarchy.collect(parentMap, full));
+            if (common == null) common = chain;
+            else common.retainAll(chain);
+        }
+        return common == null || common.isEmpty() ? ZType.OBJECT : ZType.ref(common.get(0));
+    }
+
     private boolean isBoxingCompatible(ZType target, ZType source) {
         ZType tp = target.kind == ZType.Kind.REF && target.typeArgs.isEmpty()
                 ? primitiveOfWrapper(target.className) : null;

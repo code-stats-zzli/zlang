@@ -563,7 +563,8 @@ public final class Parser {
         Ast.Expr init = match(TokenType.ASSIGN) ? parseExpression() : null;
         expect(TokenType.SEMI);
         return new Ast.FieldDecl(name.text, type, init, (modifiers & MOD_PRIVATE) != 0,
-                false, false, annotations);
+                false, false, annotations,
+                (modifiers & MOD_VOLATILE) != 0, (modifiers & MOD_TRANSIENT) != 0);
     }
 
     /** var name: type [= init];（语句级） */
@@ -658,8 +659,13 @@ public final class Parser {
             do {
                 int paramMods = parseModifiers();
                 ZType type = parseType();
+                boolean varargs = match(TokenType.ELLIPSIS);
                 Token name = expect(TokenType.IDENT);
-                params.add(new Ast.Param(name.text, type, (paramMods & MOD_FINAL) != 0));
+                params.add(new Ast.Param(name.text, varargs ? ZType.array(type) : type,
+                        (paramMods & MOD_FINAL) != 0, varargs));
+                if (varargs && !is(TokenType.RPAREN)) {
+                    throw error(peek(), "可变参数必须是最后一个参数");
+                }
             } while (match(TokenType.COMMA));
         }
         expect(TokenType.RPAREN);
@@ -718,10 +724,13 @@ public final class Parser {
             List<Ast.Catch> catches = new ArrayList<>();
             while (match(TokenType.CATCH)) {
                 expect(TokenType.LPAREN);
-                ZType type = parseType();
+                ZType first = parseType();
+                List<ZType> types = new ArrayList<>();
+                types.add(first);
+                while (match(TokenType.BIT_OR)) types.add(parseType());
                 Token name = expect(TokenType.IDENT);
                 expect(TokenType.RPAREN);
-                catches.add(new Ast.Catch(name, type, name.text, parseBlock()));
+                catches.add(new Ast.Catch(name, first, types, name.text, parseBlock()));
             }
             Ast.Block finallyBlock = match(TokenType.FINALLY) ? parseBlock() : null;
             if (resources.isEmpty() && catches.isEmpty() && finallyBlock == null) {
@@ -751,6 +760,12 @@ public final class Parser {
             Ast.Expr value = parseExpression();
             expect(TokenType.SEMI);
             return new Ast.Throw(t, value);
+        }
+        if (match(TokenType.ASSERT)) {
+            Ast.Expr cond = parseExpression();
+            Ast.Expr msg = match(TokenType.COLON) ? parseExpression() : null;
+            expect(TokenType.SEMI);
+            return new Ast.Assert(t, cond, msg);
         }
         if (is(TokenType.SUPER) && peek(1).type == TokenType.LPAREN) {
             advance();
@@ -1235,6 +1250,8 @@ public final class Parser {
             else if (match(TokenType.STATIC)) mods |= MOD_STATIC;
             else if (match(TokenType.FINAL)) mods |= MOD_FINAL;
             else if (match(TokenType.ABSTRACT)) mods |= MOD_ABSTRACT;
+            else if (match(TokenType.VOLATILE)) mods |= MOD_VOLATILE;
+            else if (match(TokenType.TRANSIENT)) mods |= MOD_TRANSIENT;
             else return mods;
         }
     }
@@ -1245,6 +1262,8 @@ public final class Parser {
     private static final int MOD_STATIC = 8;
     private static final int MOD_FINAL = 16;
     private static final int MOD_ABSTRACT = 32;
+    private static final int MOD_VOLATILE = 64;
+    private static final int MOD_TRANSIENT = 128;
 
     private boolean isTypeStart(Token t) {
         return isPrimitiveType(t.type) || t.type == TokenType.IDENT;

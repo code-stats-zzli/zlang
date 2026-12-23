@@ -183,6 +183,8 @@ public final class Ast {
         public final boolean isPrivate;
         public final boolean isStatic;
         public final boolean isFinal;
+        public final boolean isVolatile;
+        public final boolean isTransient;
         public final List<Annotation> annotations;
         public FieldDecl(String name, ZType type, Expr initializer, boolean isPrivate) {
             this(name, type, initializer, isPrivate, false, false);
@@ -193,12 +195,19 @@ public final class Ast {
         }
         public FieldDecl(String name, ZType type, Expr initializer, boolean isPrivate,
                          boolean isStatic, boolean isFinal, List<Annotation> annotations) {
+            this(name, type, initializer, isPrivate, isStatic, isFinal, annotations, false, false);
+        }
+        public FieldDecl(String name, ZType type, Expr initializer, boolean isPrivate,
+                         boolean isStatic, boolean isFinal, List<Annotation> annotations,
+                         boolean isVolatile, boolean isTransient) {
             this.name = name;
             this.type = type;
             this.initializer = initializer;
             this.isPrivate = isPrivate;
             this.isStatic = isStatic;
             this.isFinal = isFinal;
+            this.isVolatile = isVolatile;
+            this.isTransient = isTransient;
             this.annotations = annotations == null ? new ArrayList<Annotation>() : annotations;
         }
     }
@@ -207,13 +216,18 @@ public final class Ast {
         public final String name;
         public final ZType type;
         public final boolean isFinal;
+        public final boolean isVarargs;
         public Param(String name, ZType type) {
-            this(name, type, false);
+            this(name, type, false, false);
         }
         public Param(String name, ZType type, boolean isFinal) {
+            this(name, type, isFinal, false);
+        }
+        public Param(String name, ZType type, boolean isFinal, boolean isVarargs) {
             this.name = name;
             this.type = type;
             this.isFinal = isFinal;
+            this.isVarargs = isVarargs;
         }
     }
 
@@ -385,10 +399,26 @@ public final class Ast {
 
     public static final class Catch extends Stmt {
         public final ZType type;
+        public final List<ZType> types;
         public final String name;
         public final Block body;
         public Catch(Token token, ZType type, String name, Block body) {
-            super(token); this.type = type; this.name = name; this.body = body;
+            this(token, type, Collections.singletonList(type), name, body);
+        }
+        public Catch(Token token, ZType type, List<ZType> types, String name, Block body) {
+            super(token);
+            this.type = type;
+            this.types = types == null || types.isEmpty() ? Collections.singletonList(type) : types;
+            this.name = name;
+            this.body = body;
+        }
+    }
+
+    public static final class Assert extends Stmt {
+        public final Expr condition;
+        public final Expr message;
+        public Assert(Token token, Expr condition, Expr message) {
+            super(token); this.condition = condition; this.message = message;
         }
     }
 
@@ -494,6 +524,12 @@ public final class Ast {
         public final List<Expr> args;
         /** 显式泛型方法类型实参，如 Collections.<Integer>emptyList()。 */
         public final List<ZType> typeArgs;
+        /** Sema 标注：该调用需要将尾部实参打包为 varargs 数组。 */
+        public boolean varargsPack;
+        /** Sema 标注：varargs 数组的元素类型（已擦除）。 */
+        public ZType varargsElemType;
+        /** Sema 标注：varargs 固定参数个数。 */
+        public int varargsFixed;
         public Call(Expr callee, Token token, List<Expr> args) {
             this(callee, token, args, new ArrayList<ZType>());
         }

@@ -66,6 +66,9 @@ public final class Lexer {
         KEYWORDS.put("static", TokenType.STATIC);
         KEYWORDS.put("final", TokenType.FINAL);
         KEYWORDS.put("abstract", TokenType.ABSTRACT);
+        KEYWORDS.put("volatile", TokenType.VOLATILE);
+        KEYWORDS.put("transient", TokenType.TRANSIENT);
+        KEYWORDS.put("assert", TokenType.ASSERT);
         KEYWORDS.put("instanceof", TokenType.INSTANCEOF);
         KEYWORDS.put("package", TokenType.PACKAGE);
         KEYWORDS.put("import", TokenType.IMPORT);
@@ -172,13 +175,13 @@ public final class Lexer {
         if (peek() == '0' && pos + 1 < src.length() && (src.charAt(pos + 1) == 'x' || src.charAt(pos + 1) == 'X')) {
             advance();
             advance();
-            while (pos < src.length() && isHex(peek())) advance();
+            while (pos < src.length() && (isHex(peek()) || peek() == '_')) advance();
             String text = src.substring(start, pos);
             if (pos < src.length() && (peek() == 'L' || peek() == 'l')) {
                 advance();
                 isLong = true;
             }
-            long value = Long.parseLong(text.substring(2), 16);
+            long value = Long.parseLong(stripUnderscores(text, sl, sc).substring(2), 16);
             return new Token(isLong ? TokenType.LONG_LIT : TokenType.INT_LIT,
                     src.substring(start, pos), isLong ? value : (int) value, sl, sc);
         }
@@ -186,28 +189,44 @@ public final class Lexer {
         if (peek() == '0' && pos + 1 < src.length() && (src.charAt(pos + 1) == 'b' || src.charAt(pos + 1) == 'B')) {
             advance();
             advance();
-            while (pos < src.length() && (peek() == '0' || peek() == '1')) advance();
+            while (pos < src.length() && (peek() == '0' || peek() == '1' || peek() == '_')) advance();
             String text = src.substring(start, pos);
             if (pos < src.length() && (peek() == 'L' || peek() == 'l')) {
                 advance();
                 isLong = true;
             }
-            long value = Long.parseLong(text.substring(2), 2);
+            long value = Long.parseLong(stripUnderscores(text, sl, sc).substring(2), 2);
             return new Token(isLong ? TokenType.LONG_LIT : TokenType.INT_LIT,
                     src.substring(start, pos), isLong ? value : (int) value, sl, sc);
         }
 
-        while (pos < src.length() && Character.isDigit(peek())) advance();
+        if (peek() == '0' && pos + 1 < src.length() && (Character.isDigit(src.charAt(pos + 1)) || src.charAt(pos + 1) == '_')) {
+            advance();
+            while (pos < src.length() && ((peek() >= '0' && peek() <= '7') || peek() == '_')) advance();
+            String text = src.substring(start, pos);
+            if (pos < src.length() && (peek() == '8' || peek() == '9')) {
+                throw error("非法八进制数字: " + peek(), sl, sc);
+            }
+            if (pos < src.length() && (peek() == 'L' || peek() == 'l')) {
+                advance();
+                isLong = true;
+            }
+            long value = Long.parseLong(stripUnderscores(text, sl, sc).substring(1), 8);
+            return new Token(isLong ? TokenType.LONG_LIT : TokenType.INT_LIT,
+                    src.substring(start, pos), isLong ? value : (int) value, sl, sc);
+        }
+
+        while (pos < src.length() && (Character.isDigit(peek()) || peek() == '_')) advance();
         if (pos < src.length() && peek() == '.') {
             isDouble = true;
             advance();
-            while (pos < src.length() && Character.isDigit(peek())) advance();
+            while (pos < src.length() && (Character.isDigit(peek()) || peek() == '_')) advance();
         }
         if (pos < src.length() && (peek() == 'e' || peek() == 'E')) {
             isDouble = true;
             advance();
             if (pos < src.length() && (peek() == '+' || peek() == '-')) advance();
-            while (pos < src.length() && Character.isDigit(peek())) advance();
+            while (pos < src.length() && (Character.isDigit(peek()) || peek() == '_')) advance();
         }
         if (pos < src.length() && (peek() == 'f' || peek() == 'F')) {
             advance();
@@ -227,6 +246,7 @@ public final class Lexer {
                 || numeric.endsWith("l") || numeric.endsWith("L")) {
             numeric = numeric.substring(0, numeric.length() - 1);
         }
+        numeric = stripUnderscores(numeric, sl, sc);
         if (isFloat) {
             return new Token(TokenType.FLOAT_LIT, text, Float.parseFloat(numeric), sl, sc);
         }
@@ -237,6 +257,27 @@ public final class Lexer {
             return new Token(TokenType.LONG_LIT, text, Long.parseLong(numeric), sl, sc);
         }
         return new Token(TokenType.INT_LIT, text, Integer.parseInt(numeric), sl, sc);
+    }
+
+    /** 校验并移除数字字面量中的下划线（Java 规则：只能位于数字之间，不可连续）。 */
+    private static String stripUnderscores(String s, int sl, int sc) {
+        if (s.indexOf('_') < 0) return s;
+        StringBuilder out = new StringBuilder(s.length());
+        boolean prevUnderscore = false;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '_') {
+                if (i == 0 || i == s.length() - 1 || prevUnderscore
+                        || !Character.isDigit(s.charAt(i - 1)) || !Character.isDigit(s.charAt(i + 1))) {
+                    throw new IllegalArgumentException("LEX " + sl + ":" + sc + " 非法的数字下划线: " + s);
+                }
+                prevUnderscore = true;
+            } else {
+                out.append(c);
+                prevUnderscore = false;
+            }
+        }
+        return out.toString();
     }
 
     private Token readChar(int sl, int sc) {
@@ -301,6 +342,7 @@ public final class Lexer {
 
     private Token readOperator(int sl, int sc) {
         String three = pos + 3 <= src.length() ? src.substring(pos, pos + 3) : "";
+        if (three.equals("...")) return op(three, TokenType.ELLIPSIS, sl, sc, 3);
         if (three.equals(">>>=")) return op(three, TokenType.USHR_ASSIGN, sl, sc, 4);
         if (three.equals(">>>")) return op(three, TokenType.USHR, sl, sc, 3);
 
