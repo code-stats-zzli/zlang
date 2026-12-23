@@ -23,6 +23,8 @@ public final class Sema {
     private final NativeRegistry natives;
     private Ast.ClassDecl currentOwner;
     private boolean currentStatic;
+    /** 当前作用域可见的类型变量上界（类级 + 方法级），用于把类型变量解析到上界类。 */
+    private Map<String, ZType> currentTypeBounds = Collections.emptyMap();
     private boolean inInitializer;
     private TypeEnv currentEnv = new TypeEnv(null);
     /** 最近一次泛型方法调用解析出的返回类型与类型变量推断结果。 */
@@ -228,6 +230,9 @@ public final class Sema {
 
     private Ast.ClassDecl classOf(ZType type) {
         if (type == null || type.className == null) return null;
+        ZType bound = currentTypeBounds.get(type.className);
+        if (bound != null) return classOf(bound);
+        if (currentTypeBounds.containsKey(type.className)) return classes.get(resolve("Object"));
         return classes.get(resolve(type.className));
     }
 
@@ -502,6 +507,7 @@ public final class Sema {
     private void checkMethod(Ast.MethodDecl m, Ast.ClassDecl owner, boolean isStatic) {
         Ast.ClassDecl prevOwner = currentOwner;
         boolean prevStatic = currentStatic;
+        Map<String, ZType> prevTypeBounds = currentTypeBounds;
         currentOwner = owner;
         currentStatic = isStatic;
         try {
@@ -511,6 +517,7 @@ public final class Sema {
         if (owner != null) { typeParams.addAll(owner.typeParams); typeBounds.putAll(owner.typeBounds); }
         typeParams.addAll(m.typeParams);
         typeBounds.putAll(m.typeBounds);
+        currentTypeBounds = typeBounds;
         for (String tp : m.typeParams) {
             ZType bound = m.typeBounds.get(tp);
             if (bound != null && resolve(bound.className) == null) {
@@ -531,6 +538,7 @@ public final class Sema {
         } finally {
             currentOwner = prevOwner;
             currentStatic = prevStatic;
+            currentTypeBounds = prevTypeBounds;
         }
     }
 
@@ -745,14 +753,23 @@ public final class Sema {
         }
         if (expr instanceof Ast.Binary) {
             Ast.Binary b = (Ast.Binary) expr;
-            ZType left = unboxType(typeOf(b.left, env, owner, isStatic));
-            ZType right = unboxType(typeOf(b.right, env, owner, isStatic));
+            ZType rawLeft = typeOf(b.left, env, owner, isStatic);
+            ZType rawRight = typeOf(b.right, env, owner, isStatic);
+            ZType left = unboxType(rawLeft);
+            ZType right = unboxType(rawRight);
             if (b.op.type == TokenType.AND_AND || b.op.type == TokenType.OR_OR) {
                 requireBoolean(left, b.op);
                 requireBoolean(right, b.op);
                 return ZType.BOOLEAN;
             }
             if (b.op.type == TokenType.EQ || b.op.type == TokenType.NE) {
+                if (rawLeft == ZType.NULL || rawRight == ZType.NULL) {
+                    ZType other = rawLeft == ZType.NULL ? rawRight : rawLeft;
+                    if (!other.isReference()) {
+                        throw typeError(b.op, "不可比较的类型: " + rawLeft + " 与 " + rawRight);
+                    }
+                    return ZType.BOOLEAN;
+                }
                 if (!compatibleForEquality(left, right)) throw typeError(b.op, "不可比较的类型: " + left + " 与 " + right);
                 return ZType.BOOLEAN;
             }
