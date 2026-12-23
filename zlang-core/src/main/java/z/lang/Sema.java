@@ -468,9 +468,9 @@ public final class Sema {
         }
         for (Ast.ConstructorDecl ctor : c.constructors) {
             TypeEnv env = new TypeEnv(null);
-            env.define("this", ZType.ref(c.qualifiedName()));
+            env.define("this", thisType(c));
             for (Ast.Param p : ctor.params) {
-                env.define(p.name, Generics.erase(p.type, c.typeParams, c.typeBounds), p.isFinal);
+                env.define(p.name, p.type, p.isFinal);
             }
             Ast.ThisCall delegated = firstThisCall(ctor);
             if (delegated != null) {
@@ -899,7 +899,11 @@ public final class Sema {
             requireBoolean(typeOf(t.condition, env, owner, isStatic), t.token);
             ZType a = typeOf(t.thenExpr, env, owner, isStatic);
             ZType b = typeOf(t.elseExpr, env, owner, isStatic);
-            return a.isNumeric() && b.isNumeric() ? promote(a, b) : a;
+            if (a.isNumeric() && b.isNumeric()) return promote(a, b);
+            // Java 三元语义：null 与引用类型分支的公共类型是另一分支。
+            if (a == ZType.NULL) return b;
+            if (b == ZType.NULL) return a;
+            return a;
         }
         if (expr instanceof Ast.Call) return typeCall((Ast.Call) expr, env, owner, isStatic);
         throw typeError(expr.token, "未知表达式");
@@ -1432,8 +1436,8 @@ public final class Sema {
         ZType sp = source.kind == ZType.Kind.REF && source.typeArgs.isEmpty()
                 ? primitiveOfWrapper(source.className) : null;
         if (tp != null && sp != null) return (tp.isNumeric() && sp.isNumeric()) || tp.equals(sp);
-        if (tp != null && source.isNumeric()) return tp.isNumeric() || tp.equals(source);
-        if (sp != null && target.isNumeric()) return sp.isNumeric() || sp.equals(target);
+        if (tp != null && !source.isReference()) return (tp.isNumeric() && source.isNumeric()) || tp.equals(source);
+        if (sp != null && !target.isReference()) return (sp.isNumeric() && target.isNumeric()) || sp.equals(target);
         return false;
     }
 
@@ -1529,6 +1533,7 @@ public final class Sema {
             return;
         }
         if (expr instanceof Ast.Literal && ((Ast.Literal) expr).value == null && target.isReference()) return;
+        if (source == ZType.NULL && target.isReference()) return;
         if (target.equals(source)) return;
         if (target.isNumeric() && source.isNumeric() && target.rank() >= source.rank()) return;
         if (target.isReference() && source.kind == ZType.Kind.REF && target.className == null) return;

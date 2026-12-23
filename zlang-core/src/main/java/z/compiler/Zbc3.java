@@ -399,7 +399,7 @@ public final class Zbc3 {
         }
         out.writeBoolean(m.isAbstract);
         // v7：持久化未擦除的泛型签名（含类型变量 T），供无源码符号表还原。
-        boolean hasGeneric = m.genericReturnType != null && !m.genericParamTypes.isEmpty();
+        boolean hasGeneric = m.genericReturnType != null || !m.genericParamTypes.isEmpty();
         out.writeBoolean(hasGeneric);
         if (hasGeneric) {
             writeUTF(out, m.genericReturnType.persist());
