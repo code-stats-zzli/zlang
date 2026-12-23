@@ -22,6 +22,15 @@ public class Short {
         return (short) Integer.parse(text);
     }
 
+    public static short parseShort(String text) {
+        return parse(text);
+    }
+
+    public static int compare(short a, short b) {
+        if (a == b) return 0;
+        return a > b ? 1 : -1;
+    }
+
     public short shortValue() {
         return this.value;
     }

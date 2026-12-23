@@ -1,0 +1,8 @@
+package std.lang;
+
+/** 操作等待超时。 */
+public class TimeoutException extends Exception {
+    public TimeoutException(String message) {
+        super(message);
+    }
+}

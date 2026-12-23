@@ -23,6 +23,15 @@ public class Boolean {
         return new Boolean(str.parseBoolean(text));
     }
 
+    public static boolean parseBoolean(String text) {
+        return str.parseBoolean(text);
+    }
+
+    public static int compare(boolean a, boolean b) {
+        if (a == b) return 0;
+        return a ? 1 : -1;
+    }
+
     public boolean booleanValue() {
         return this.value;
     }

@@ -236,6 +236,8 @@ public final class NativeRegistry {
         r.register("object", "instanceOf", Arrays.asList(ZType.OBJECT, ZType.STRING), ZType.BOOLEAN,
                 (a, c) -> instanceOf(a.get(0), stringArg(a, 1)));
         // 序列化/反序列化白名单：仅读写 Z 对象的实例字段，不触碰任何宿主 Java 对象
+        r.register("object", "unbox", ZType.OBJECT, ZType.OBJECT,
+                (a, c) -> Values.unbox(a.get(0)));
         r.register("object", "typeOf", ZType.OBJECT, ZType.STRING,
                 (a, c) -> newString(c, typeTag(a.get(0))));
         r.register("object", "fieldNames", ZType.OBJECT, stringArray,
@@ -251,6 +253,24 @@ public final class NativeRegistry {
                 });
         r.register("object", "alloc", ZType.STRING, ZType.OBJECT,
                 (a, c) -> allocZObject(stringArg(a, 0), c));
+        r.register("array", "length", ZType.OBJECT, ZType.INT,
+                (a, c) -> ((ZArray) a.get(0)).length());
+        r.register("array", "elementType", ZType.OBJECT, ZType.STRING,
+                (a, c) -> newString(c, descriptorOf(((ZArray) a.get(0)).elementType)));
+        r.register("array", "get", Arrays.asList(ZType.OBJECT, ZType.INT), ZType.OBJECT,
+                (a, c) -> ((ZArray) a.get(0)).get(intArg(a, 1)));
+        r.register("array", "set", Arrays.asList(ZType.OBJECT, ZType.INT, ZType.OBJECT), ZType.VOID,
+                (a, c) -> {
+                    ((ZArray) a.get(0)).set(intArg(a, 1), a.get(2));
+                    return null;
+                });
+        r.register("array", "allocate", Arrays.asList(ZType.STRING, ZType.INT), ZType.OBJECT,
+                (a, c) -> {
+                    ZType elem = ZType.parse(stringArg(a, 0));
+                    int len = intArg(a, 1);
+                    if (len < 0 || len > 1_000_000) throw new IllegalArgumentException("非法数组长度: " + len);
+                    return new ZArray(elem, len);
+                });
         r.register("system", "arraycopy",
                 Arrays.asList(ZType.OBJECT, ZType.INT, ZType.OBJECT, ZType.INT, ZType.INT), ZType.VOID,
                 (a, c) -> {
@@ -588,6 +608,8 @@ public final class NativeRegistry {
     /** 运行期精确类型标签：null / 基本类型 / String / T[] / Z 类名。 */
     private static String typeTag(Object value) {
         if (value == null) return "null";
+        Object unwrapped = Values.unbox(value);
+        if (unwrapped != value) return typeTag(unwrapped);
         if (value instanceof ZString) return "String";
         if (value instanceof ZArray) return ((ZArray) value).elementType.descriptor() + "[]";
         if (value instanceof ZObject) return ((ZObject) value).className;

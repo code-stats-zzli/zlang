@@ -1,0 +1,8 @@
+package std.lang;
+
+/** 异步任务被取消。 */
+public class CancellationException extends RuntimeException {
+    public CancellationException(String message) {
+        super(message);
+    }
+}

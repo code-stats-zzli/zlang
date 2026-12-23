@@ -22,6 +22,15 @@ public class Byte {
         return (byte) Integer.parse(text);
     }
 
+    public static byte parseByte(String text) {
+        return parse(text);
+    }
+
+    public static int compare(byte a, byte b) {
+        if (a == b) return 0;
+        return a > b ? 1 : -1;
+    }
+
     public byte byteValue() {
         return this.value;
     }

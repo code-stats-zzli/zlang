@@ -1,0 +1,100 @@
+import std.lang.System;
+import std.lang.ArrayIndexOutOfBoundsException;
+import std.lang.ClassNotFoundException;
+import std.lang.OutOfMemoryError;
+import std.lang.RuntimeException;
+import std.json.ObjectJson;
+import std.io.ObjectSerializer;
+import std.io.Files;
+
+public class Sample {
+    public int id;
+    public String name;
+    public boolean active;
+    public double score;
+    public int[] nums;
+
+    public Sample() {
+        this.id = 0;
+        this.name = "";
+        this.active = false;
+        this.score = 0.0;
+        this.nums = new int[0];
+    }
+
+    public Sample(int id, String name, boolean active, double score, int[] nums) {
+        this.id = id;
+        this.name = name;
+        this.active = active;
+        this.score = score;
+        this.nums = nums;
+    }
+}
+
+public static void testSystemFacade() {
+    if (System.currentTimeMillis() <= 0L) throw new AssertionError("currentTimeMillis");
+    if (System.nanoTime() <= 0L) throw new AssertionError("nanoTime");
+    if (System.lineSeparator().equals("\n") == false) throw new AssertionError("lineSeparator");
+    if (System.getProperty("z.version").equals("3.2.0") == false) throw new AssertionError("z.version");
+    String before = System.setProperty("z.test", "ok");
+    if (before != null) throw new AssertionError("setProperty first");
+    if (System.getProperty("z.test").equals("ok") == false) throw new AssertionError("getProperty");
+    if (System.setProperty("z.test", "v2").equals("ok") == false) throw new AssertionError("setProperty previous");
+
+    int[] src = new int[]{1, 2, 3, 4};
+    int[] dst = new int[4];
+    System.arraycopy(src, 1, dst, 2, 2);
+    if (dst[0] != 0 || dst[1] != 0 || dst[2] != 2 || dst[3] != 3) throw new AssertionError("arraycopy");
+
+    boolean caught = false;
+    try {
+        System.exit(0);
+    } catch (RuntimeException e) {
+        caught = true;
+    }
+    if (caught == false) throw new AssertionError("System.exit 应抛受控异常");
+    System.out.println("system ok");
+}
+
+public static void testExceptionHierarchy() {
+    ArrayIndexOutOfBoundsException aioobe = new ArrayIndexOutOfBoundsException("idx");
+    if ((aioobe instanceof IndexOutOfBoundsException) == false) throw new AssertionError("ArrayIndexOutOfBoundsException");
+    ClassNotFoundException cnfe = new ClassNotFoundException("Missing");
+    if ((cnfe instanceof ReflectiveOperationException) == false) throw new AssertionError("ClassNotFoundException");
+    OutOfMemoryError oome = new OutOfMemoryError("heap");
+    if ((oome instanceof VirtualMachineError) == false) throw new AssertionError("OutOfMemoryError");
+    if ((oome instanceof Error) == false) throw new AssertionError("VirtualMachineError");
+}
+
+public static void testObjectJsonRoundTrip() {
+    int[] nums = new int[]{3, 1, 2};
+    Sample original = new Sample(7, "Ada", true, 9.5, nums);
+    String json = ObjectJson.toJson(original);
+    Object restored = ObjectJson.fromJson(json);
+    Sample copy = (Sample) restored;
+    if (copy.id != 7 || copy.name.equals("Ada") == false || copy.active == false) {
+        throw new AssertionError("ObjectJson 字段往返失败: " + json);
+    }
+    if (copy.score != 9.5 || copy.nums.length != 3 || copy.nums[0] != 3 || copy.nums[2] != 2) {
+        throw new AssertionError("ObjectJson 数组/双精度往返失败: " + json);
+    }
+}
+
+public static void testObjectSerializerRoundTrip() {
+    int[] nums = new int[]{10, 20};
+    Sample original = new Sample(42, "中文", true, 3.25, nums);
+    byte[] bytes = ObjectSerializer.toBytes(original);
+    Object restored = ObjectSerializer.fromBytes(bytes);
+    Sample copy = (Sample) restored;
+    if (copy.id != 42 || copy.name.equals("中文") == false || copy.active == false) {
+        throw new AssertionError("ObjectSerializer 字段往返失败");
+    }
+    if (copy.score != 3.25 || copy.nums.length != 2 || copy.nums[1] != 20) {
+        throw new AssertionError("ObjectSerializer 数组往返失败");
+    }
+    String path = "m4_sample.bin";
+    ObjectSerializer.write(original, path);
+    Sample fromFile = (Sample) ObjectSerializer.read(path);
+    if (fromFile.id != 42 || fromFile.name.equals("中文") == false) throw new AssertionError("文件序列化往返失败");
+    Files.delete(path);
+}

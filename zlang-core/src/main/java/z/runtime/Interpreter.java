@@ -243,7 +243,9 @@ public final class Interpreter {
             }
         }
         if (bridge != null) {
-            String full = bridge.hasClass(raw) ? raw : resolveClassName(raw);
+            String full = bridge.hasClass(raw)
+                    ? bridge.resolveClassName(raw, program.packageName, program.imports)
+                    : resolveClassName(raw);
             if (full != null && bridge.hasStaticField(full, fieldName)) return full;
         }
         return null;

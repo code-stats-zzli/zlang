@@ -21,7 +21,7 @@ public class System {
     static {
         properties.put("line.separator", "\n");
         properties.put("file.separator", "/");
-        properties.put("z.version", "3.1.0");
+        properties.put("z.version", "3.2.0");
     }
 
     public static long currentTimeMillis() {
@@ -47,10 +47,6 @@ public class System {
         properties.put(key, value);
         if (previous == null) return null;
         return (String) previous;
-    }
-
-    public static void print(String text) {
-        out.writeString(text);
     }
 
     public static void println(String text) {

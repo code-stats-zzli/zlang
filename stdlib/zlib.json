@@ -1,7 +1,7 @@
 {
   "name": "z.stdlib",
-  "version": "3.1.0",
-  "description": "Z2 标准类库：math / lang / util / text / time / io / net / codec / regex / log / json / concurrent / reflect / collections / exceptions / iterable",
+  "version": "3.2.0",
+  "description": "Z2 标准类库：math / lang / util / text / time / io / net / codec / regex / log / json / concurrent / reflect / collections / exceptions / iterable / system / serialization",
   "minZbcVersion": 5,
   "natives": [
     "math.abs", "math.min", "math.max", "math.sqrt", "math.pow", "math.sin", "math.cos", "math.random",
@@ -21,6 +21,10 @@
     "str.compareTo", "str.repeat", "str.split", "str.join", "str.format", "str.fromChars",
     "str.trim", "str.toUpper", "str.toLower", "str.replace",
     "object.hash", "object.equals", "object.toString", "object.instanceOf",
+    "object.unbox", "object.typeOf", "object.fieldNames", "object.fieldType", "object.getField",
+    "object.setField", "object.alloc",
+    "array.length", "array.elementType", "array.get", "array.set", "array.allocate",
+    "system.arraycopy",
     "codec.base64Encode", "codec.base64EncodeBytes", "codec.base64Decode",
     "codec.hexEncode", "codec.hexDecode", "codec.urlEncode", "codec.urlDecode",
     "codec.encode", "codec.decode",

@@ -1,0 +1,116 @@
+package std.json;
+
+import std.util.ArrayList;
+
+extern Object object.unbox(Object value);
+extern String object.typeOf(Object value);
+extern String[] object.fieldNames(Object value);
+extern Object object.getField(Object value, String name);
+extern void object.setField(Object value, String name, Object fieldValue);
+extern Object object.alloc(String className);
+extern int array.length(Object arrayValue);
+extern Object array.get(Object arrayValue, int index);
+extern void array.set(Object arrayValue, int index, Object item);
+extern Object array.allocate(String elementType, int length);
+extern String str.valueOf(int v);
+extern String str.valueOfLong(long v);
+extern String str.valueOfBoolean(boolean v);
+extern String str.valueOfChar(char v);
+extern String str.fromDouble(double v);
+extern long str.parseLong(String text);
+extern double str.parseDouble(String text);
+extern boolean str.parseBoolean(String text);
+extern char str.charAt(String text, int index);
+extern String str.substring(String text, int from, int to);
+
+/**
+ * 任意 Z 对象 ↔ JSON 的无损编解码：每个值携带精确类型标签 t，
+ * 数组额外记录元素类型 e，对象按字段名递归编解码。
+ * 仅支持有向无环对象图（深度超过 64 拒绝），不支持循环引用。
+ */
+public class ObjectJson {
+    public static String toJson(Object value) {
+        return Json.stringify(encode(value, 0));
+    }
+
+    public static Object fromJson(String text) {
+        return decode(Json.parse(text), 0);
+    }
+
+    private static void checkDepth(int depth) {
+        if (depth > 64) throw new IllegalStateException("对象图嵌套过深或存在循环引用");
+    }
+
+    private static JsonValue encode(Object value, int depth) {
+        checkDepth(depth);
+        value = object.unbox(value);
+        String type = object.typeOf(value);
+        if (type.equals("null")) return JsonValue.ofNull();
+        JsonValue env = JsonValue.newObject();
+        env.putField("t", JsonValue.ofString(type));
+        if (type.equals("String")) {
+            env.putField("v", JsonValue.ofString((String) value));
+        } else if (type.equals("boolean")) {
+            env.putField("v", JsonValue.ofBool(((Boolean) value).booleanValue()));
+        } else if (type.equals("byte")) {
+            env.putField("v", JsonValue.ofString(str.valueOf((int) ((Byte) value).byteValue())));
+        } else if (type.equals("short")) {
+            env.putField("v", JsonValue.ofString(str.valueOf((int) ((Short) value).shortValue())));
+        } else if (type.equals("char")) {
+            env.putField("v", JsonValue.ofString(str.valueOfChar(((Character) value).charValue())));
+        } else if (type.equals("int")) {
+            env.putField("v", JsonValue.ofString(str.valueOf(((Integer) value).intValue())));
+        } else if (type.equals("long")) {
+            env.putField("v", JsonValue.ofString(str.valueOfLong(((Long) value).longValue())));
+        } else if (type.equals("float")) {
+            env.putField("v", JsonValue.ofString(str.fromDouble((double) ((Float) value).floatValue())));
+        } else if (type.equals("double")) {
+            env.putField("v", JsonValue.ofString(str.fromDouble(((Double) value).doubleValue())));
+        } else if (type.endsWith("[]")) {
+            String elemType = str.substring(type, 0, type.length() - 2);
+            env.putField("e", JsonValue.ofString(elemType));
+            ArrayList items = new ArrayList();
+            int n = array.length(value);
+            for (int i = 0; i < n; i++) items.add(encode(array.get(value, i), depth + 1));
+            env.putField("v", JsonValue.ofArray(items));
+        } else {
+            JsonValue fields = JsonValue.newObject();
+            String[] names = object.fieldNames(value);
+            for (int i = 0; i < names.length; i++) {
+                fields.putField(names[i], encode(object.getField(value, names[i]), depth + 1));
+            }
+            env.putField("v", fields);
+        }
+        return env;
+    }
+
+    private static Object decode(JsonValue node, int depth) {
+        checkDepth(depth);
+        if (node.isNull()) return null;
+        String type = node.field("t").asString();
+        JsonValue v = node.field("v");
+        if (type.equals("String")) return v.asString();
+        if (type.equals("boolean")) return v.asBool();
+        if (type.equals("byte")) return (byte) v.asInt();
+        if (type.equals("short")) return (short) v.asInt();
+        if (type.equals("char")) return str.charAt(v.asString(), 0);
+        if (type.equals("int")) return v.asInt();
+        if (type.equals("long")) return str.parseLong(v.asString());
+        if (type.equals("float")) return (float) str.parseDouble(v.asString());
+        if (type.equals("double")) return str.parseDouble(v.asString());
+        if (type.endsWith("[]")) {
+            String elemType = node.field("e").asString();
+            int n = v.size();
+            Object arr = array.allocate(elemType, n);
+            for (int i = 0; i < n; i++) array.set(arr, i, decode(v.item(i), depth + 1));
+            return arr;
+        }
+        Object obj = object.alloc(type);
+        ArrayList names = v.fieldOrder();
+        for (int i = 0; i < names.size(); i++) {
+            String key = (String) names.get(i);
+            object.setField(obj, key, decode(v.field(key), depth + 1));
+        }
+        return obj;
+    }
+}

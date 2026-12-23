@@ -1,0 +1,201 @@
+package std.io;
+
+extern Object object.unbox(Object value);
+extern String object.typeOf(Object value);
+extern String[] object.fieldNames(Object value);
+extern Object object.getField(Object value, String name);
+extern void object.setField(Object value, String name, Object fieldValue);
+extern Object object.alloc(String className);
+extern int array.length(Object arrayValue);
+extern Object array.get(Object arrayValue, int index);
+extern void array.set(Object arrayValue, int index, Object item);
+extern Object array.allocate(String elementType, int length);
+extern byte[] codec.encode(String text, String charset);
+extern String codec.decode(byte[] data, String charset);
+extern String str.valueOf(int v);
+extern String str.valueOfLong(long v);
+extern String str.valueOfBoolean(boolean v);
+extern String str.valueOfChar(char v);
+extern String str.fromDouble(double v);
+extern long str.parseLong(String text);
+extern double str.parseDouble(String text);
+extern boolean str.parseBoolean(String text);
+extern char str.charAt(String text, int index);
+extern String str.substring(String text, int from, int to);
+
+/** 长度前缀二进制对象序列化：类型标签 + UTF-8 文本值，支持基本类型、数组与 Z 对象图。 */
+public class ObjectSerializer {
+    private static final int MAGIC = 0x5A534552;
+    private static final int VERSION = 1;
+    private static final int TAG_NULL = 0;
+    private static final int TAG_STRING = 1;
+    private static final int TAG_BOOLEAN = 2;
+    private static final int TAG_BYTE = 3;
+    private static final int TAG_SHORT = 4;
+    private static final int TAG_CHAR = 5;
+    private static final int TAG_INT = 6;
+    private static final int TAG_LONG = 7;
+    private static final int TAG_FLOAT = 8;
+    private static final int TAG_DOUBLE = 9;
+    private static final int TAG_ARRAY = 10;
+    private static final int TAG_OBJECT = 11;
+
+    public static byte[] toBytes(Object value) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        writeInt(out, MAGIC);
+        writeInt(out, VERSION);
+        writeValue(out, value, 0);
+        return out.toByteArray();
+    }
+
+    public static Object fromBytes(byte[] data) {
+        ByteArrayInputStream in = new ByteArrayInputStream(data);
+        if (readInt(in) != MAGIC) throw new IllegalArgumentException("非法序列化魔数");
+        if (readInt(in) != VERSION) throw new IllegalArgumentException("不支持的序列化版本");
+        return readValue(in, 0);
+    }
+
+    public static void write(Object value, String path) {
+        Files.writeAllBytes(path, toBytes(value));
+    }
+
+    public static Object read(String path) {
+        return fromBytes(Files.readAllBytes(path));
+    }
+
+    private static void checkDepth(int depth) {
+        if (depth > 64) throw new IllegalStateException("对象图嵌套过深或存在循环引用");
+    }
+
+    private static int tagOf(String type) {
+        if (type.equals("null")) return TAG_NULL;
+        if (type.equals("String")) return TAG_STRING;
+        if (type.equals("boolean")) return TAG_BOOLEAN;
+        if (type.equals("byte")) return TAG_BYTE;
+        if (type.equals("short")) return TAG_SHORT;
+        if (type.equals("char")) return TAG_CHAR;
+        if (type.equals("int")) return TAG_INT;
+        if (type.equals("long")) return TAG_LONG;
+        if (type.equals("float")) return TAG_FLOAT;
+        if (type.equals("double")) return TAG_DOUBLE;
+        if (type.endsWith("[]")) return TAG_ARRAY;
+        return TAG_OBJECT;
+    }
+
+    private static String scalarText(String type, Object value) {
+        if (type.equals("String")) return (String) value;
+        if (type.equals("boolean")) return str.valueOfBoolean(((Boolean) value).booleanValue());
+        if (type.equals("byte")) return str.valueOf((int) ((Byte) value).byteValue());
+        if (type.equals("short")) return str.valueOf((int) ((Short) value).shortValue());
+        if (type.equals("char")) return str.valueOfChar(((Character) value).charValue());
+        if (type.equals("int")) return str.valueOf(((Integer) value).intValue());
+        if (type.equals("long")) return str.valueOfLong(((Long) value).longValue());
+        if (type.equals("float")) return str.fromDouble((double) ((Float) value).floatValue());
+        if (type.equals("double")) return str.fromDouble(((Double) value).doubleValue());
+        throw new IllegalArgumentException("未知标量类型: " + type);
+    }
+
+    private static Object scalarValue(int tag, String text) {
+        if (tag == TAG_STRING) return text;
+        if (tag == TAG_BOOLEAN) return str.parseBoolean(text);
+        if (tag == TAG_BYTE) return (byte) Integer.parseInt(text);
+        if (tag == TAG_SHORT) return (short) Integer.parseInt(text);
+        if (tag == TAG_CHAR) return str.charAt(text, 0);
+        if (tag == TAG_INT) return Integer.parseInt(text);
+        if (tag == TAG_LONG) return str.parseLong(text);
+        if (tag == TAG_FLOAT) return (float) str.parseDouble(text);
+        if (tag == TAG_DOUBLE) return str.parseDouble(text);
+        throw new IllegalArgumentException("未知标量标签: " + tag);
+    }
+
+    private static void writeInt(ByteArrayOutputStream out, int value) {
+        out.write((value >> 24) & 255);
+        out.write((value >> 16) & 255);
+        out.write((value >> 8) & 255);
+        out.write(value & 255);
+    }
+
+    private static int readInt(ByteArrayInputStream in) {
+        int value = 0;
+        for (int i = 0; i < 4; i++) {
+            int b = in.read();
+            if (b < 0) throw new IllegalArgumentException("序列化数据提前结束");
+            value = (value << 8) | b;
+        }
+        return value;
+    }
+
+    private static void writeText(ByteArrayOutputStream out, String text) {
+        byte[] bytes = codec.encode(text, "UTF-8");
+        writeInt(out, bytes.length);
+        out.write(bytes);
+    }
+
+    private static String readText(ByteArrayInputStream in) {
+        int n = readInt(in);
+        if (n < 0 || n > 1 << 20) throw new IllegalArgumentException("非法文本长度: " + n);
+        byte[] bytes = new byte[n];
+        for (int i = 0; i < n; i++) {
+            int b = in.read();
+            if (b < 0) throw new IllegalArgumentException("序列化数据提前结束");
+            bytes[i] = (byte) b;
+        }
+        return codec.decode(bytes, "UTF-8");
+    }
+
+    private static void writeValue(ByteArrayOutputStream out, Object value, int depth) {
+        checkDepth(depth);
+        value = object.unbox(value);
+        String type = object.typeOf(value);
+        int tag = tagOf(type);
+        out.write(tag);
+        if (tag == TAG_NULL) return;
+        if (tag <= TAG_DOUBLE) {
+            writeText(out, scalarText(type, value));
+            return;
+        }
+        if (tag == TAG_ARRAY) {
+            String elemType = str.substring(type, 0, type.length() - 2);
+            writeText(out, elemType);
+            int n = array.length(value);
+            writeInt(out, n);
+            for (int i = 0; i < n; i++) writeValue(out, array.get(value, i), depth + 1);
+            return;
+        }
+        writeText(out, type);
+        String[] names = object.fieldNames(value);
+        writeInt(out, names.length);
+        for (int i = 0; i < names.length; i++) {
+            writeText(out, names[i]);
+            writeValue(out, object.getField(value, names[i]), depth + 1);
+        }
+    }
+
+    private static Object readValue(ByteArrayInputStream in, int depth) {
+        checkDepth(depth);
+        int tag = in.read();
+        if (tag < 0) throw new IllegalArgumentException("序列化数据提前结束");
+        if (tag == TAG_NULL) return null;
+        if (tag <= TAG_DOUBLE) return scalarValue(tag, readText(in));
+        if (tag == TAG_ARRAY) {
+            String elemType = readText(in);
+            int n = readInt(in);
+            if (n < 0 || n > 1 << 20) throw new IllegalArgumentException("非法数组长度: " + n);
+            Object arr = array.allocate(elemType, n);
+            for (int i = 0; i < n; i++) array.set(arr, i, readValue(in, depth + 1));
+            return arr;
+        }
+        if (tag == TAG_OBJECT) {
+            String className = readText(in);
+            Object obj = object.alloc(className);
+            int n = readInt(in);
+            if (n < 0 || n > 1 << 20) throw new IllegalArgumentException("非法字段数量: " + n);
+            for (int i = 0; i < n; i++) {
+                String name = readText(in);
+                object.setField(obj, name, readValue(in, depth + 1));
+            }
+            return obj;
+        }
+        throw new IllegalArgumentException("未知序列化标签: " + tag);
+    }
+}
