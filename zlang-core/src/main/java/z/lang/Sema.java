@@ -363,9 +363,11 @@ public final class Sema {
         Ast.ClassDecl prevOwner = currentOwner;
         boolean prevStatic = currentStatic;
         boolean prevInit = inInitializer;
+        Map<String, ZType> prevTypeBounds = currentTypeBounds;
         currentOwner = c;
         currentStatic = false;
         inInitializer = false;
+        currentTypeBounds = c.typeBounds;
         try {
         Ast.ClassDecl superCls = null;
         if (c.superClass != null) {
@@ -501,6 +503,7 @@ public final class Sema {
             currentOwner = prevOwner;
             currentStatic = prevStatic;
             inInitializer = prevInit;
+            currentTypeBounds = prevTypeBounds;
         }
     }
 
