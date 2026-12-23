@@ -66,6 +66,15 @@ public final class Sema {
             }
             registerClass(c);
         }
+        // 统一把继承/实现关系中的短名解析为全限定名，保证类型层级闭包一致。
+        for (Map.Entry<String, List<String>> entry : parentMap.entrySet()) {
+            List<String> canonical = new ArrayList<>();
+            for (String parent : entry.getValue()) {
+                String full = resolve(parent);
+                canonical.add(full == null ? parent : full);
+            }
+            entry.setValue(canonical);
+        }
         for (Ast.MethodDecl f : program.functions) {
             if (functions.put(f.name, f) != null) throw typeError(f.token, "函数重复定义: " + f.name);
         }
@@ -1209,7 +1218,11 @@ public final class Sema {
     }
 
     private Ast.MethodDecl findAnyMethod(String clsFull, String name, int arity) {
-        for (String cur : TypeHierarchy.collect(parentMap, clsFull)) {
+        if (clsFull == null) return null;
+        List<String> chain = new ArrayList<>();
+        chain.add(clsFull);
+        chain.addAll(TypeHierarchy.collect(parentMap, clsFull));
+        for (String cur : chain) {
             Ast.ClassDecl cls = classes.get(cur);
             if (cls == null) continue;
             for (Ast.MethodDecl m : cls.methods) {
