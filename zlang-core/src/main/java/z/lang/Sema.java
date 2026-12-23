@@ -517,15 +517,16 @@ public final class Sema {
                 throw typeError(m.token, "泛型上界未定义: " + bound);
             }
         }
-        if (!isStatic && owner != null) env.define("this", ZType.ref(owner.qualifiedName()));
+        if (!isStatic && owner != null) env.define("this", thisType(owner));
         for (Ast.Param p : m.params) {
-            env.define(p.name, Generics.erase(p.type, typeParams, typeBounds), p.isFinal);
+            // 方法体内保留类型变量（T/E），仅编译器在生成字节码时擦除，以支持泛型类型流动。
+            env.define(p.name, p.type, p.isFinal);
         }
         for (String thrown : m.throwsTypes) {
             if (resolve(thrown) == null) throw typeError(m.token, "throws 类型未定义: " + thrown);
         }
         if (m.body != null) {
-            exec(m.body, env, owner, isStatic, Generics.erase(m.returnType, typeParams, typeBounds));
+            exec(m.body, env, owner, isStatic, m.returnType);
         }
         } finally {
             currentOwner = prevOwner;
@@ -580,12 +581,11 @@ public final class Sema {
         }
         if (stmt instanceof Ast.VarDecl) {
             Ast.VarDecl v = (Ast.VarDecl) stmt;
-            ZType declared = eraseOwnTypeVars(v.type, owner);
             if (v.initializer != null) {
                 ZType actual = typeOf(v.initializer, env, owner, isStatic);
-                requireAssignable(declared, actual, v.token, "变量 " + v.name, v.initializer);
+                requireAssignable(v.type, actual, v.token, "变量 " + v.name, v.initializer);
             }
-            env.define(v.name, declared, v.isFinal);
+            env.define(v.name, v.type, v.isFinal);
             return;
         }
         if (stmt instanceof Ast.ExprStmt) {
@@ -741,7 +741,7 @@ public final class Sema {
         }
         if (expr instanceof Ast.This) {
             if (isStatic || owner == null) throw typeError(expr.token, "static 上下文不能使用 this");
-            return ZType.ref(owner.qualifiedName());
+            return thisType(owner);
         }
         if (expr instanceof Ast.Binary) {
             Ast.Binary b = (Ast.Binary) expr;
@@ -1500,6 +1500,16 @@ public final class Sema {
 
     private ZType genericsErase(ZType type, List<String> typeParams) {
         return Generics.erase(type, typeParams == null ? Collections.emptyList() : typeParams);
+    }
+
+    /** this 的类型：泛型类带其类型变量（ArrayDeque<T>），非泛型类为裸引用。 */
+    private static ZType thisType(Ast.ClassDecl owner) {
+        if (owner == null || owner.typeParams.isEmpty()) {
+            return ZType.ref(owner == null ? null : owner.qualifiedName());
+        }
+        List<ZType> args = new ArrayList<>();
+        for (String tp : owner.typeParams) args.add(ZType.ref(tp));
+        return ZType.generic(owner.qualifiedName(), args);
     }
 
     /** 擦除当前类的方法级/类级类型变量（如局部变量 T x、V old 声明）。 */
