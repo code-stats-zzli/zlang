@@ -1,0 +1,134 @@
+package std.time;
+
+extern String str.valueOf(int v);
+extern int str.length(String s);
+extern long time.now();
+
+/** 不含时区与日期的本地时间，精度为纳秒（Java 8 LocalTime）。 */
+public class LocalTime {
+    public static final LocalTime MIN = new LocalTime(0, 0, 0, 0);
+    public static final LocalTime MAX = new LocalTime(23, 59, 59, 999999999);
+    public static final LocalTime MIDNIGHT = MIN;
+    public static final LocalTime NOON = new LocalTime(12, 0, 0, 0);
+
+    private final int hour;
+    private final int minute;
+    private final int second;
+    private final int nano;
+
+    public LocalTime(int hour, int minute, int second, int nano) {
+        if (hour < 0 || hour > 23 || minute < 0 || minute > 59
+                || second < 0 || second > 59 || nano < 0 || nano > 999999999) {
+            throw new DateTimeException("非法 LocalTime 字段");
+        }
+        this.hour = hour;
+        this.minute = minute;
+        this.second = second;
+        this.nano = nano;
+    }
+
+    public static LocalTime of(int hour, int minute) {
+        return new LocalTime(hour, minute, 0, 0);
+    }
+
+    public static LocalTime of(int hour, int minute, int second) {
+        return new LocalTime(hour, minute, second, 0);
+    }
+
+    public static LocalTime of(int hour, int minute, int second, int nanoOfSecond) {
+        return new LocalTime(hour, minute, second, nanoOfSecond);
+    }
+
+    public static LocalTime ofNanoOfDay(long nanoOfDay) {
+        if (nanoOfDay < 0L || nanoOfDay >= 86400000000000L) {
+            throw new DateTimeException("nanoOfDay 越界: " + str.valueOfLong(nanoOfDay));
+        }
+        long sec = nanoOfDay / 1000000000L;
+        int hour = (int) (sec / 3600L);
+        int minute = (int) ((sec % 3600L) / 60L);
+        int second = (int) (sec % 60L);
+        int nano = (int) (nanoOfDay % 1000000000L);
+        return new LocalTime(hour, minute, second, nano);
+    }
+
+    public static LocalTime ofSecondOfDay(long secondOfDay) {
+        return ofNanoOfDay(secondOfDay * 1000000000L);
+    }
+
+    public static LocalTime fromMillisOfDay(long millisOfDay) {
+        return ofNanoOfDay(millisOfDay * 1000000L);
+    }
+
+    public static LocalTime now() {
+        long millis = time.now();
+        long ofDay = millis % 86400000L;
+        if (ofDay < 0L) ofDay = ofDay + 86400000L;
+        return fromMillisOfDay(ofDay);
+    }
+
+    public int getHour() { return this.hour; }
+    public int getMinute() { return this.minute; }
+    public int getSecond() { return this.second; }
+    public int getNano() { return this.nano; }
+
+    public long toNanoOfDay() {
+        return ((long) this.hour * 3600L + (long) this.minute * 60L + (long) this.second) * 1000000000L
+                + (long) this.nano;
+    }
+
+    public long toSecondOfDay() {
+        return (long) this.hour * 3600L + (long) this.minute * 60L + (long) this.second;
+    }
+
+    public LocalTime plusHours(long hours) {
+        return plusNanos(hours * 3600000000000L);
+    }
+
+    public LocalTime plusMinutes(long minutes) {
+        return plusNanos(minutes * 60000000000L);
+    }
+
+    public LocalTime plusSeconds(long seconds) {
+        return plusNanos(seconds * 1000000000L);
+    }
+
+    public LocalTime plusNanos(long nanos) {
+        long day = 86400000000000L;
+        long v = (toNanoOfDay() + nanos) % day;
+        if (v < 0L) v = v + day;
+        return ofNanoOfDay(v);
+    }
+
+    public LocalTime minusHours(long hours) { return plusHours(-hours); }
+    public LocalTime minusMinutes(long minutes) { return plusMinutes(-minutes); }
+    public LocalTime minusSeconds(long seconds) { return plusSeconds(-seconds); }
+    public LocalTime minusNanos(long nanos) { return plusNanos(-nanos); }
+
+    public LocalTime withHour(int hour) { return of(hour, this.minute, this.second, this.nano); }
+    public LocalTime withMinute(int minute) { return of(this.hour, minute, this.second, this.nano); }
+    public LocalTime withSecond(int second) { return of(this.hour, this.minute, second, this.nano); }
+    public LocalTime withNano(int nano) { return of(this.hour, this.minute, this.second, nano); }
+
+    public boolean isAfter(LocalTime other) { return toNanoOfDay() > other.toNanoOfDay(); }
+    public boolean isBefore(LocalTime other) { return toNanoOfDay() < other.toNanoOfDay(); }
+
+    public boolean equals(Object other) {
+        if (!(other instanceof LocalTime)) return false;
+        return toNanoOfDay() == ((LocalTime) other).toNanoOfDay();
+    }
+
+    public String toString() {
+        String out = two(this.hour) + ":" + two(this.minute) + ":" + two(this.second);
+        if (this.nano != 0) {
+            String frac = str.valueOf(this.nano);
+            while (str.length(frac) < 9) frac = "0" + frac;
+            out = out + "." + frac;
+        }
+        return out;
+    }
+
+    private static String two(int v) {
+        if (v < 10) return "0" + str.valueOf(v);
+        return str.valueOf(v);
+    }
+}

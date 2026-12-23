@@ -1,0 +1,64 @@
+package std.time;
+
+import std.math.Math;
+
+extern String str.valueOf(int v);
+extern String str.valueOfLong(long v);
+
+/** 与 UTC 的固定偏移量，精度为秒（Java 8 ZoneOffset）。 */
+public class ZoneOffset {
+    public static final ZoneOffset UTC = new ZoneOffset(0);
+    public static final ZoneOffset MAX = new ZoneOffset(64800L);
+    public static final ZoneOffset MIN = new ZoneOffset(-64800L);
+
+    private final int totalSeconds;
+
+    public ZoneOffset(int totalSeconds) {
+        if (totalSeconds < -64800 || totalSeconds > 64800) {
+            throw new DateTimeException("ZoneOffset 超出 ±18 小时: " + str.valueOf(totalSeconds));
+        }
+        this.totalSeconds = totalSeconds;
+    }
+
+    public static ZoneOffset ofTotalSeconds(int totalSeconds) {
+        return new ZoneOffset(totalSeconds);
+    }
+
+    public static ZoneOffset ofHours(int hours) {
+        return new ZoneOffset(hours * 3600);
+    }
+
+    public static ZoneOffset ofHoursMinutes(int hours, int minutes) {
+        int sign = hours < 0 || minutes < 0 ? -1 : 1;
+        return new ZoneOffset(sign * (Math.abs(hours) * 3600 + Math.abs(minutes) * 60));
+    }
+
+    public int getTotalSeconds() {
+        return this.totalSeconds;
+    }
+
+    public long getTotalSecondsAsLong() {
+        return (long) this.totalSeconds;
+    }
+
+    public String getId() {
+        if (this.totalSeconds == 0) return "Z";
+        String sign = this.totalSeconds < 0 ? "-" : "+";
+        int abs = Math.abs(this.totalSeconds);
+        int hours = abs / 3600;
+        int minutes = (abs % 3600) / 60;
+        int seconds = abs % 60;
+        String id = sign + two(hours) + ":" + two(minutes);
+        if (seconds != 0) id = id + ":" + two(seconds);
+        return id;
+    }
+
+    public String toString() {
+        return getId();
+    }
+
+    private static String two(int v) {
+        if (v < 10) return "0" + str.valueOf(v);
+        return str.valueOf(v);
+    }
+}
