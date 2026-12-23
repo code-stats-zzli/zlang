@@ -39,7 +39,7 @@ public class HashSet<T> implements Set<T> {
         this.map.clear();
     }
 
-    public T[] toArray() {
+    public Object[] toArray() {
         return this.map.keys();
     }
 

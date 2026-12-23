@@ -117,7 +117,7 @@ public class HashMap<K, V> implements Map<K, V> {
         this.size = 0;
     }
 
-    public K[] keys() {
+    public Object[] keys() {
         Object[] out = new Object[this.size];
         int n = 0;
         for (int i = 0; i < this.keys.length; i++) {
@@ -126,10 +126,10 @@ public class HashMap<K, V> implements Map<K, V> {
                 n = n + 1;
             }
         }
-        return (K[]) out;
+        return out;
     }
 
-    public V[] values() {
+    public Object[] values() {
         Object[] out = new Object[this.size];
         int n = 0;
         for (int i = 0; i < this.values.length; i++) {
@@ -138,6 +138,6 @@ public class HashMap<K, V> implements Map<K, V> {
                 n = n + 1;
             }
         }
-        return (V[]) out;
+        return out;
     }
 }

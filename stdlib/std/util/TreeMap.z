@@ -84,14 +84,14 @@ public class TreeMap<K, V> implements Map<K, V> {
         this.order.clear();
     }
 
-    public K[] keys() {
+    public Object[] keys() {
         return this.order.toArray();
     }
 
-    public V[] values() {
+    public Object[] values() {
         Object[] out = new Object[this.order.size()];
         for (int i = 0; i < out.length; i++) out[i] = this.data.get(this.order.get(i));
-        return (V[]) out;
+        return out;
     }
 
     public K firstKey() {

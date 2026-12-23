@@ -49,7 +49,7 @@ public class TreeSet<T> implements Set<T> {
         return this.map.lastKey();
     }
 
-    public T[] toArray() {
+    public Object[] toArray() {
         return this.map.keys();
     }
 
