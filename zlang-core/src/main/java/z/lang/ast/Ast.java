@@ -383,6 +383,22 @@ public final class Ast {
         public ThisCall(Token token, List<Expr> args) { super(token); this.args = args; }
     }
 
+    /** 增强 for：Sema 判定源为数组或 Iterable 后填充 arraySource，双模式按同一语义执行。 */
+    public static final class ForEach extends Stmt {
+        public final String name;
+        public final ZType elemType;
+        public final Expr source;
+        public final Stmt body;
+        public boolean arraySource;
+        public ForEach(Token token, String name, ZType elemType, Expr source, Stmt body) {
+            super(token);
+            this.name = name;
+            this.elemType = elemType;
+            this.source = source;
+            this.body = body;
+        }
+    }
+
     public abstract static class Expr {
         public final Token token;
         protected Expr(Token token) { this.token = token; }

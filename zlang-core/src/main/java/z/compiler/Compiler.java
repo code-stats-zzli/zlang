@@ -2,6 +2,7 @@ package z.compiler;
 
 import z.lang.Parser;
 import z.lang.Sema;
+import z.lang.Token;
 import z.lang.TokenType;
 import z.lang.ZType;
 import z.lang.ast.Ast;
@@ -10,6 +11,7 @@ import z.runtime.NativeRegistry;
 import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -17,8 +19,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public final class Compiler {
+    private static final AtomicInteger FOR_EACH_SEQ = new AtomicInteger();
     private final Ast.Program program;
     private final Bytecode.ProgramCode out = new Bytecode.ProgramCode();
     private final Set<String> functionNames = new HashSet<>();
@@ -721,7 +725,50 @@ public final class Compiler {
             exec(stmt);
         }
 
+        /** 由 Sema 判定的数组 / Iterable 源分别降级为下标循环或 iterator 循环。 */
+        private void execForEach(Ast.ForEach f) {
+            int seq = FOR_EACH_SEQ.incrementAndGet();
+            Token kw = f.token;
+            ZType elem = f.elemType.erase();
+            if (f.arraySource) {
+                String arrName = "zfe_arr" + seq;
+                String idxName = "zfe_idx" + seq;
+                Ast.Var idx = new Ast.Var(kw, idxName);
+                Ast.Expr cond = new Ast.Binary(idx,
+                        new Token(TokenType.LT, "<", null, kw.line, kw.column),
+                        new Ast.FieldAccess(new Ast.Var(kw, arrName), "length", kw));
+                Ast.Expr update = new Ast.Postfix(idx,
+                        new Token(TokenType.INCREMENT, "++", null, kw.line, kw.column));
+                Ast.Stmt loopBody = new Ast.Block(kw, Arrays.asList(
+                        new Ast.VarDecl(kw, f.name, elem,
+                                new Ast.Index(kw, new Ast.Var(kw, arrName), idx)),
+                        f.body));
+                exec(new Ast.VarDecl(kw, arrName, ZType.array(elem), f.source));
+                exec(new Ast.For(kw,
+                        new Ast.VarDecl(kw, idxName, ZType.INT, new Ast.Literal(kw, 0, ZType.INT)),
+                        cond, update, loopBody));
+            } else {
+                String itName = "zfe_it" + seq;
+                Ast.Var itVar = new Ast.Var(kw, itName);
+                Ast.Expr iteratorCall = new Ast.Call(
+                        new Ast.FieldAccess(f.source, "iterator", kw), kw, new ArrayList<Ast.Expr>());
+                Ast.Expr cond = new Ast.Call(
+                        new Ast.FieldAccess(itVar, "hasNext", kw), kw, new ArrayList<Ast.Expr>());
+                Ast.Expr nextCall = new Ast.Call(
+                        new Ast.FieldAccess(itVar, "next", kw), kw, new ArrayList<Ast.Expr>());
+                Ast.Stmt loopBody = new Ast.Block(kw, Arrays.asList(
+                        new Ast.VarDecl(kw, f.name, elem, new Ast.Cast(kw, elem, nextCall)),
+                        f.body));
+                exec(new Ast.VarDecl(kw, itName, ZType.ref("std.util.Iterator"), iteratorCall));
+                exec(new Ast.While(kw, cond, loopBody));
+            }
+        }
+
         void exec(Ast.Stmt stmt) {
+            if (stmt instanceof Ast.ForEach) {
+                execForEach((Ast.ForEach) stmt);
+                return;
+            }
             if (stmt instanceof Ast.Block) {
                 locals.add("$block:" + System.identityHashCode(stmt));
                 for (Ast.Stmt s : ((Ast.Block) stmt).statements) exec(s);

@@ -624,6 +624,28 @@ public final class Interpreter {
         if (stmt instanceof Ast.Throw) {
             throw new ZThrowSignal(eval(((Ast.Throw) stmt).value, env));
         }
+        if (stmt instanceof Ast.ForEach) {
+            Ast.ForEach f = (Ast.ForEach) stmt;
+            Object source = eval(f.source, env);
+            ZType elem = f.elemType.erase();
+            if (f.arraySource) {
+                ZArray arr = (ZArray) source;
+                for (Object item : arr.data) {
+                    Env loop = new Env(env);
+                    loop.define(f.name, coerce(item, elem), elem);
+                    exec(f.body, loop);
+                }
+            } else {
+                ZObject iterator = asObject(callMethod(asObject(source), "iterator", Collections.emptyList()));
+                while (Boolean.TRUE.equals(coerce(callMethod(iterator, "hasNext", Collections.emptyList()), ZType.BOOLEAN))) {
+                    Object item = callMethod(iterator, "next", Collections.emptyList());
+                    Env loop = new Env(env);
+                    loop.define(f.name, coerce(item, elem), elem);
+                    exec(f.body, loop);
+                }
+            }
+            return;
+        }
         if (stmt instanceof Ast.SuperCall || stmt instanceof Ast.ThisCall) return;
         if (stmt instanceof Ast.Break) throw new BreakSignal();
         if (stmt instanceof Ast.Continue) throw new ContinueSignal();

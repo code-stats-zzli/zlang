@@ -11,7 +11,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 public final class Parser {
     private static final AtomicInteger SWITCH_SEQ = new AtomicInteger();
-    private static final AtomicInteger FOR_EACH_SEQ = new AtomicInteger();
     private final List<Token> tokens;
     private int pos = 0;
 
@@ -359,8 +358,13 @@ public final class Parser {
         String superClass = null;
         List<String> interfaces = new ArrayList<>();
         if (match(TokenType.EXTENDS)) {
-            superClass = parseQualifiedName();
-            if (match(TokenType.COMMA)) throw error(peek(), "只能继承一个父类");
+            if (isInterface) {
+                interfaces.add(parseQualifiedName());
+                while (match(TokenType.COMMA)) interfaces.add(parseQualifiedName());
+            } else {
+                superClass = parseQualifiedName();
+                if (match(TokenType.COMMA)) throw error(peek(), "只能继承一个父类");
+            }
         }
         if (match(TokenType.IMPLEMENTS)) {
             interfaces.add(parseQualifiedName());
@@ -745,7 +749,7 @@ public final class Parser {
                 if (match(TokenType.COLON)) {
                     Ast.Expr source = parseExpression();
                     expect(TokenType.RPAREN);
-                    return lowerEnhancedFor(t, typeToken, elemType, name, source, parseStatement());
+                    return new Ast.ForEach(t, name.text, elemType, source, parseStatement());
                 }
                 Ast.Expr initExpr = null;
                 if (match(TokenType.ASSIGN)) initExpr = parseExpression();
@@ -790,31 +794,6 @@ public final class Parser {
         Ast.Expr expr = parseExpression();
         expect(TokenType.SEMI);
         return new Ast.ExprStmt(t, expr);
-    }
-
-    /** 增强 for 降级为缓存数组 + 下标循环，保持源码直跑与编译执行一致。 */
-    private Ast.Stmt lowerEnhancedFor(Token kw, Token typeToken, ZType elemType,
-                                      Token name, Ast.Expr source, Ast.Stmt body) {
-        int seq = FOR_EACH_SEQ.incrementAndGet();
-        String arrName = "zfe_arr" + seq;
-        String idxName = "zfe_idx" + seq;
-        Ast.Var idx = new Ast.Var(kw, idxName);
-        Ast.Expr cond = new Ast.Binary(idx,
-                new Token(TokenType.LT, "<", null, kw.line, kw.column),
-                new Ast.FieldAccess(new Ast.Var(kw, arrName), "length", kw));
-        Ast.Expr update = new Ast.Postfix(idx,
-                new Token(TokenType.INCREMENT, "++", null, kw.line, kw.column));
-        Ast.VarDecl item = new Ast.VarDecl(typeToken, name.text, elemType,
-                new Ast.Index(kw, new Ast.Var(kw, arrName), idx));
-        List<Ast.Stmt> loopBody = new ArrayList<>();
-        loopBody.add(item);
-        loopBody.add(body);
-        List<Ast.Stmt> outer = new ArrayList<>();
-        outer.add(new Ast.VarDecl(kw, arrName, ZType.array(elemType), source));
-        outer.add(new Ast.For(kw,
-                new Ast.VarDecl(kw, idxName, ZType.INT, new Ast.Literal(kw, 0, ZType.INT)),
-                cond, update, new Ast.Block(kw, loopBody)));
-        return new Ast.Block(kw, outer);
     }
 
     private Ast.VarDecl parseVarDecl() {

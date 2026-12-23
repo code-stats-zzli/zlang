@@ -411,9 +411,13 @@ public final class Sema {
             Ast.ClassDecl target = full == null ? null : classes.get(full);
             if (target == null) throw typeError(null, c.name + " 的接口未定义: " + iface);
             if (!target.isInterface) throw typeError(null, iface + " 不是接口");
-            for (Ast.MethodDecl im : target.methods) {
-                if (!inheritedMethods.contains(signature(im))) {
-                    throw typeError(null, c.name + " 未实现接口 " + iface + " 的方法 " + signature(im));
+        }
+        if (!c.isInterface) {
+            Set<String> ifaceMethods = new HashSet<>();
+            for (String iface : c.interfaces) collectInterfaceAbstracts(resolve(iface), ifaceMethods);
+            for (String sig : ifaceMethods) {
+                if (!inheritedMethods.contains(sig)) {
+                    throw typeError(null, c.name + " 未实现接口方法 " + sig);
                 }
             }
         }
@@ -625,6 +629,35 @@ public final class Sema {
             }
             return;
         }
+        if (stmt instanceof Ast.ForEach) {
+            Ast.ForEach f = (Ast.ForEach) stmt;
+            ZType src = typeOf(f.source, env, owner, isStatic);
+            if (src.isArray()) {
+                f.arraySource = true;
+                if (!isAssignable(f.elemType, src.elementType.erase(), null)) {
+                    throw typeError(f.token, "增强 for 元素类型不匹配: " + src.elementType + " -> " + f.elemType);
+                }
+            } else if (src.isReference()) {
+                f.arraySource = false;
+                String full = resolve(src.className);
+                Ast.MethodDecl iterator = full == null ? null : findAnyMethod(full, "iterator", 0);
+                if (iterator == null) {
+                    throw typeError(f.token, "增强 for 需要数组或实现 Iterable（缺少 iterator()）: " + src);
+                }
+                String iterFull = resolve(iterator.returnType.className);
+                Ast.MethodDecl hasNext = iterFull == null ? null : findAnyMethod(iterFull, "hasNext", 0);
+                Ast.MethodDecl next = iterFull == null ? null : findAnyMethod(iterFull, "next", 0);
+                if (hasNext == null || next == null) {
+                    throw typeError(f.token, "iterator() 返回值缺少 hasNext()/next(): " + iterator.returnType);
+                }
+            } else {
+                throw typeError(f.token, "增强 for 需要数组或 Iterable，实际类型: " + src);
+            }
+            TypeEnv loop = new TypeEnv(env);
+            loop.define(f.name, f.elemType, true);
+            exec(f.body, loop, owner, isStatic, returnType);
+            return;
+        }
         if (stmt instanceof Ast.ThisCall) {
             Ast.ThisCall s = (Ast.ThisCall) stmt;
             if (owner == null || isStatic) throw typeError(s.token, "this(...) 只能在构造器中使用");
@@ -804,7 +837,12 @@ public final class Sema {
             ZType source = typeOf(c.value, env, owner, isStatic);
             if (!c.type.isNumeric() || !source.isNumeric()) {
                 if (!c.type.equals(source) && !(c.type.isReference() && source.isReference())) {
-                    throw typeError(c.token, "非法强转: " + source + " -> " + c.type);
+                    // Object 拆箱强转：供泛型与增强 for 的 iterator().next() 使用。
+                    boolean unboxFromObject = source.equals(ZType.OBJECT)
+                            && (c.type.isNumeric() || c.type.equals(ZType.BOOLEAN));
+                    if (!unboxFromObject) {
+                        throw typeError(c.token, "非法强转: " + source + " -> " + c.type);
+                    }
                 }
             }
             return c.type;
@@ -1167,6 +1205,17 @@ public final class Sema {
     private static ZType requireNumeric(ZType type, Token token) {
         if (!type.isNumeric()) throw typeError(token, "需要数值类型，实际为 " + type);
         return type;
+    }
+
+    private Ast.MethodDecl findAnyMethod(String clsFull, String name, int arity) {
+        for (String cur : TypeHierarchy.collect(parentMap, clsFull)) {
+            Ast.ClassDecl cls = classes.get(cur);
+            if (cls == null) continue;
+            for (Ast.MethodDecl m : cls.methods) {
+                if (m.name.equals(name) && m.params.size() == arity) return m;
+            }
+        }
+        return null;
     }
 
     private static Ast.ThisCall firstThisCall(Ast.ConstructorDecl ctor) {
