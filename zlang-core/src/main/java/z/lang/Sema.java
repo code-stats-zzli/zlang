@@ -1842,56 +1842,91 @@ public final class Sema {
         return false;
     }
 
-    /** 函数式接口判定：继承闭包内恰有一个非静态、非默认抽象方法。 */
-    private Ast.MethodDecl functionalMethod(ZType target) {
+    /** 函数式接口的 SAM 及其声明类的类型实参替换（沿继承链传播）。 */
+    private static final class FunctionalSam {
+        final Ast.MethodDecl method;
+        final Ast.ClassDecl owner;
+        final Map<String, ZType> ownerSubst;
+
+        FunctionalSam(Ast.MethodDecl method, Ast.ClassDecl owner, Map<String, ZType> ownerSubst) {
+            this.method = method;
+            this.owner = owner;
+            this.ownerSubst = ownerSubst;
+        }
+    }
+
+    /** 函数式接口判定：继承闭包内恰有一个非静态、非默认抽象方法，并解析其类型实参替换。 */
+    private FunctionalSam functionalMethod(ZType target) {
         if (target.kind != ZType.Kind.REF || target.className == null) return null;
         String fullName = resolve(target.className);
         Ast.ClassDecl cls = fullName == null ? null : classes.get(fullName);
         if (cls == null || !cls.isInterface) return null;
-        List<Ast.MethodDecl> found = new ArrayList<>();
+        List<FunctionalSam> found = new ArrayList<>();
         Set<String> seenClasses = new HashSet<>();
         Set<String> seenSignatures = new HashSet<>();
-        java.util.ArrayDeque<String> queue = new java.util.ArrayDeque<>();
-        queue.add(fullName);
+        java.util.ArrayDeque<java.util.Map.Entry<String, Map<String, ZType>>> queue = new java.util.ArrayDeque<>();
+        Map<String, ZType> rootSubst = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < cls.typeParams.size() && i < target.typeArgs.size(); i++) {
+            rootSubst.put(cls.typeParams.get(i), target.typeArgs.get(i));
+        }
+        queue.add(new java.util.AbstractMap.SimpleEntry<>(fullName, rootSubst));
         while (!queue.isEmpty()) {
-            String full = queue.poll();
+            java.util.Map.Entry<String, Map<String, ZType>> item = queue.poll();
+            String full = item.getKey();
+            Map<String, ZType> subst = item.getValue();
             if (!seenClasses.add(full)) continue;
             Ast.ClassDecl c = classes.get(full);
             if (c == null) continue;
-            if (c.isInterface) queue.addAll(c.interfaces);
+            if (c.isInterface) {
+                for (ZType parent : c.interfaces) {
+                    String fullParent = resolve(parent.className);
+                    if (fullParent == null) fullParent = parent.className;
+                    Ast.ClassDecl parentDecl = classes.get(fullParent);
+                    Map<String, ZType> next = new java.util.LinkedHashMap<>();
+                    if (parentDecl != null) {
+                        for (int i = 0; i < parentDecl.typeParams.size(); i++) {
+                            ZType arg = i < parent.typeArgs.size() ? parent.typeArgs.get(i) : ZType.OBJECT;
+                            next.put(parentDecl.typeParams.get(i), Generics.substitute(arg, subst));
+                        }
+                    }
+                    queue.add(new java.util.AbstractMap.SimpleEntry<>(fullParent, next));
+                }
+            }
             for (Ast.MethodDecl m : c.methods) {
                 if (m.isStatic || m.isExtern || m.body != null || "<clinit>".equals(m.name)) continue;
                 StringBuilder key = new StringBuilder(m.name).append('(');
-                for (Ast.Param p : m.params) key.append(p.type.erase().descriptor()).append(',');
-                if (seenSignatures.add(key.toString())) found.add(m);
+                for (Ast.Param p : m.params) key.append(Generics.substitute(p.type, subst).erase().descriptor()).append(',');
+                if (seenSignatures.add(key.toString())) found.add(new FunctionalSam(m, c, subst));
             }
         }
         return found.size() == 1 ? found.get(0) : null;
     }
 
     private boolean isLambdaCompatible(ZType target, Ast.Lambda lambda) {
-        Ast.MethodDecl sam = functionalMethod(target);
-        return sam != null && sam.params.size() == lambda.params.size();
+        FunctionalSam sam = functionalMethod(target);
+        return sam != null && sam.method.params.size() == lambda.params.size();
     }
 
     private void resolveLambda(Ast.Lambda lambda, ZType target, Token token, String context) {
-        Ast.MethodDecl sam = functionalMethod(target);
-        if (sam == null) throw typeError(token, context + " 需要函数式接口，实际为 " + target);
+        FunctionalSam found = functionalMethod(target);
+        if (found == null) throw typeError(token, context + " 需要函数式接口，实际为 " + target);
+        Ast.MethodDecl sam = found.method;
         if (lambda.params.size() != sam.params.size()) {
             throw typeError(token, "Lambda 参数数量不匹配: 期望 " + sam.params.size()
                     + "，实际 " + lambda.params.size());
         }
-        // 收集函数式接口的类级与方法级类型变量，并先应用目标类型的具体实参替换。
+        // 收集函数式接口继承链与方法级类型变量，并应用沿继承链传播的类型实参替换。
         Ast.ClassDecl iface = classes.get(resolve(target.className));
         List<String> samTypeParams = new java.util.ArrayList<>();
         Map<String, ZType> samTypeBounds = new java.util.LinkedHashMap<>();
-        Map<String, ZType> targetSubst = new java.util.LinkedHashMap<>();
+        Map<String, ZType> targetSubst = new java.util.LinkedHashMap<>(found.ownerSubst);
         if (iface != null) {
             samTypeParams.addAll(iface.typeParams);
             samTypeBounds.putAll(iface.typeBounds);
-            for (int i = 0; i < iface.typeParams.size() && i < target.typeArgs.size(); i++) {
-                targetSubst.put(iface.typeParams.get(i), target.typeArgs.get(i));
-            }
+        }
+        if (found.owner != null) {
+            for (String tp : found.owner.typeParams) if (!samTypeParams.contains(tp)) samTypeParams.add(tp);
+            samTypeBounds.putAll(found.owner.typeBounds);
         }
         samTypeParams.addAll(sam.typeParams);
         samTypeBounds.putAll(sam.typeBounds);

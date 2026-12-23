@@ -43,6 +43,7 @@ public final class Zbc3 {
     private static final int TAG_ARRAY = 10;
     private static final int TAG_BYTE = 11;
     private static final int TAG_SHORT = 12;
+    private static final int TAG_LIST = 13;
 
     public static byte[] writeClass(Bytecode.ClassCode cls) throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
@@ -542,6 +543,13 @@ public final class Zbc3 {
             for (Object item : items) writeOperand(out, item, poolIndex);
             return;
         }
+        if (value instanceof List<?>) {
+            out.writeByte(TAG_LIST);
+            List<?> items = (List<?>) value;
+            out.writeInt(items.size());
+            for (Object item : items) writeOperand(out, item, poolIndex);
+            return;
+        }
         throw new IOException("不支持的字节码操作数: " + value.getClass());
     }
 
@@ -568,6 +576,12 @@ public final class Zbc3 {
                 int length = in.readInt();
                 Object[] items = new Object[length];
                 for (int i = 0; i < length; i++) items[i] = readOperand(in, pool);
+                return items;
+            }
+            case TAG_LIST: {
+                int length = in.readInt();
+                List<Object> items = new ArrayList<>(length);
+                for (int i = 0; i < length; i++) items.add(readOperand(in, pool));
                 return items;
             }
             default: throw new IOException("未知操作数标签: " + tag);
