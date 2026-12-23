@@ -117,7 +117,7 @@ class StdlibLibraryTest {
     @Test
     void stdlibContainsAllClassesWithSignatures() throws IOException {
         ZbcLibrary library = buildStdlib();
-        assertEquals(93, library.size());
+        assertEquals(107, library.size());
         List<String> expected = Arrays.asList(
                 "std.codec.Base64", "std.codec.Charsets", "std.codec.Hex", "std.codec.UrlCodec",
                 "std.concurrent.AtomicInt", "std.concurrent.Mutex", "std.concurrent.Thread",
@@ -142,10 +142,13 @@ class StdlibLibraryTest {
                 "std.net.Uri", "std.reflect.Annotations", "std.regex.Matcher", "std.regex.Pattern",
                 "std.regex.Regex", "std.text.Strings", "std.time.Clock", "std.time.DateTimeFormatter",
                 "std.time.Duration", "std.time.Instant", "std.time.LocalDate", "std.time.LocalDateTime",
-                "std.time.Time", "std.util.ArrayList", "std.util.ArrayUtil", "std.util.Arrays",
-                "std.util.Counter", "std.util.HashMap", "std.util.HashSet", "std.util.IntList",
-                "std.util.List", "std.util.Map", "std.util.Objects", "std.util.Optional", "std.util.Pair",
-                "std.util.Set", "std.util.StringList");
+                "std.time.Time", "std.util.ArrayDeque", "std.util.ArrayIterator", "std.util.ArrayList",
+                "std.util.ArrayListIterator", "std.util.ArrayUtil", "std.util.Arrays", "std.util.Collections",
+                "std.util.Comparator", "std.util.Counter", "std.util.Deque", "std.util.HashMap",
+                "std.util.HashSet", "std.util.HashSetIterator", "std.util.IntList", "std.util.Iterable",
+                "std.util.Iterator", "std.util.LinkedHashMap", "std.util.LinkedList", "std.util.List",
+                "std.util.Map", "std.util.Objects", "std.util.Optional", "std.util.Pair", "std.util.Queue",
+                "std.util.Set", "std.util.StringList", "std.util.TreeMap", "std.util.TreeSet");
         assertEquals(library.size(), expected.size(), "期望清单与实际标准类数量不一致");
         for (String name : expected) {
             assertTrue(library.contains(name), "缺少标准类: " + name);
