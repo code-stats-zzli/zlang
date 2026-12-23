@@ -1,6 +1,13 @@
 package std.util.function;
 
-/** 消费者：接收一个值并执行副作用。 */
+/** 消费者：接收一个值并执行副作用（Java 8 Consumer）。 */
 public interface Consumer<T> {
     void accept(T value);
+
+    default Consumer<T> andThen(Consumer<? super T> after) {
+        return (T t) -> {
+            Consumer.this.accept(t);
+            after.accept(t);
+        };
+    }
 }

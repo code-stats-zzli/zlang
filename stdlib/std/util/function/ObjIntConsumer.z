@@ -1,0 +1,6 @@
+package std.util.function;
+
+/** 对象与 int 的二元消费者。 Java 8 标准函数式接口。 */
+public interface ObjIntConsumer<T> {
+    void accept(T t, int value);
+}

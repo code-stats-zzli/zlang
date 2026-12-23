@@ -1,0 +1,6 @@
+package std.util.function;
+
+/** long 供给者。 Java 8 标准函数式接口。 */
+public interface LongSupplier {
+    long getAsLong();
+}

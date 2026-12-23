@@ -1,0 +1,18 @@
+package std.util.function;
+
+/** long 一元数值运算。 Java 8 标准函数式接口。 */
+public interface LongUnaryOperator {
+    long applyAsLong(long operand);
+
+    default LongUnaryOperator andThen(LongUnaryOperator after) {
+        return (long v) -> after.applyAsLong(LongUnaryOperator.this.applyAsLong(v));
+    }
+
+    default LongUnaryOperator compose(LongUnaryOperator before) {
+        return (long v) -> LongUnaryOperator.this.applyAsLong(before.applyAsLong(v));
+    }
+
+    static LongUnaryOperator identity() {
+        return (long v) -> v;
+    }
+}

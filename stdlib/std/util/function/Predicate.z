@@ -1,6 +1,24 @@
 package std.util.function;
 
-/** 断言：接收一个值并返回 boolean。 */
+extern boolean object.equals(Object a, Object b);
+
+/** 断言：接收一个值并返回 boolean（Java 8 Predicate）。 */
 public interface Predicate<T> {
     boolean test(T value);
+
+    default Predicate<T> and(Predicate<? super T> other) {
+        return (T t) -> Predicate.this.test(t) && other.test(t);
+    }
+
+    default Predicate<T> or(Predicate<? super T> other) {
+        return (T t) -> Predicate.this.test(t) || other.test(t);
+    }
+
+    default Predicate<T> negate() {
+        return (T t) -> !Predicate.this.test(t);
+    }
+
+    static <T> Predicate<T> isEqual(Object targetRef) {
+        return (T t) -> object.equals(targetRef, t);
+    }
 }

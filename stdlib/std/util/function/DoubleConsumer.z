@@ -1,0 +1,13 @@
+package std.util.function;
+
+/** double 消费者。 Java 8 标准函数式接口。 */
+public interface DoubleConsumer {
+    void accept(double value);
+
+    default DoubleConsumer andThen(DoubleConsumer after) {
+        return (double v) -> {
+            DoubleConsumer.this.accept(v);
+            after.accept(v);
+        };
+    }
+}

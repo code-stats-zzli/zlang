@@ -1,0 +1,6 @@
+package std.util.function;
+
+/** long 转 double 函数。 Java 8 标准函数式接口。 */
+public interface LongToDoubleFunction {
+    double applyAsDouble(long value);
+}

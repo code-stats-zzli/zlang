@@ -1,0 +1,18 @@
+package std.util.function;
+
+/** long 断言。 Java 8 标准函数式接口。 */
+public interface LongPredicate {
+    boolean test(long value);
+
+    default LongPredicate and(LongPredicate other) {
+        return (long v) -> LongPredicate.this.test(v) && other.test(v);
+    }
+
+    default LongPredicate or(LongPredicate other) {
+        return (long v) -> LongPredicate.this.test(v) || other.test(v);
+    }
+
+    default LongPredicate negate() {
+        return (long v) -> !LongPredicate.this.test(v);
+    }
+}

@@ -1,0 +1,6 @@
+package std.util.function;
+
+/** double 供给者。 Java 8 标准函数式接口。 */
+public interface DoubleSupplier {
+    double getAsDouble();
+}

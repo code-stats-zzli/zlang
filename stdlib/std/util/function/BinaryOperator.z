@@ -1,0 +1,15 @@
+package std.util.function;
+
+import std.util.Comparator;
+
+/** 二元运算：输入与输出类型相同。 Java 8 标准函数式接口。 */
+public interface BinaryOperator<T> extends BiFunction<T, T, T> {
+
+    static <T> BinaryOperator<T> minBy(Comparator<? super T> comparator) {
+        return (T a, T b) -> comparator.compare(a, b) <= 0 ? a : b;
+    }
+
+    static <T> BinaryOperator<T> maxBy(Comparator<? super T> comparator) {
+        return (T a, T b) -> comparator.compare(a, b) >= 0 ? a : b;
+    }
+}

@@ -1,0 +1,9 @@
+package std.util.function;
+
+/** 一元运算：输入与输出类型相同。 Java 8 标准函数式接口。 */
+public interface UnaryOperator<T> extends Function<T, T> {
+
+    static <T> UnaryOperator<T> identity() {
+        return (T t) -> t;
+    }
+}

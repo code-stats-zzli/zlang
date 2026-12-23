@@ -1,0 +1,13 @@
+package std.util.function;
+
+/** 二元消费者：接收两个值并执行副作用。 Java 8 标准函数式接口。 */
+public interface BiConsumer<T, U> {
+    void accept(T t, U u);
+
+    default BiConsumer<T, U> andThen(BiConsumer<? super T, ? super U> after) {
+        return (T t, U u) -> {
+            BiConsumer.this.accept(t, u);
+            after.accept(t, u);
+        };
+    }
+}

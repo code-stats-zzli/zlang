@@ -1,0 +1,18 @@
+package std.util.function;
+
+/** double 一元数值运算。 Java 8 标准函数式接口。 */
+public interface DoubleUnaryOperator {
+    double applyAsDouble(double operand);
+
+    default DoubleUnaryOperator andThen(DoubleUnaryOperator after) {
+        return (double v) -> after.applyAsDouble(DoubleUnaryOperator.this.applyAsDouble(v));
+    }
+
+    default DoubleUnaryOperator compose(DoubleUnaryOperator before) {
+        return (double v) -> DoubleUnaryOperator.this.applyAsDouble(before.applyAsDouble(v));
+    }
+
+    static DoubleUnaryOperator identity() {
+        return (double v) -> v;
+    }
+}

@@ -1,0 +1,6 @@
+package std.util.function;
+
+/** long 二元数值运算。 Java 8 标准函数式接口。 */
+public interface LongBinaryOperator {
+    long applyAsLong(long left, long right);
+}

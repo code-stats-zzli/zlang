@@ -1,0 +1,6 @@
+package std.util.function;
+
+/** 返回 long 的二元函数。 Java 8 标准函数式接口。 */
+public interface ToLongBiFunction<T, U> {
+    long applyAsLong(T t, U u);
+}

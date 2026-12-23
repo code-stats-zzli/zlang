@@ -1,0 +1,13 @@
+package std.util.function;
+
+/** long 消费者。 Java 8 标准函数式接口。 */
+public interface LongConsumer {
+    void accept(long value);
+
+    default LongConsumer andThen(LongConsumer after) {
+        return (long v) -> {
+            LongConsumer.this.accept(v);
+            after.accept(v);
+        };
+    }
+}
