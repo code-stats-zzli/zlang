@@ -443,7 +443,7 @@ Diagnostic(code, severity, position, message)
 **标准目录**：标准类库源码与构建工具统一放在仓库根 `stdlib/`，按 package 分目录（`stdlib/std/<pkg>/<Class>.z`），
 每个源文件恰好一个顶层类，可带顶层 `extern` 声明；禁止把标准库源码放进 `examples/`。
 `bash stdlib/build.sh [输出目录]` 逐文件编译为 ZBC3 `.zbc`（默认 `build/stdlib/lib/<pkg>/<Class>.zbc`）。
-当前 `z.stdlib` 版本 `3.5.0`（`minZbcVersion = 6`），共 157 个 Z 源码类，按包分目录：
+当前 `z.stdlib` 版本 `3.5.0`（`minZbcVersion = 9`），共 212 个 Z 源码类，按包分目录：
 `std.concurrent.{Mutex,AtomicInt,AtomicLong,Thread,ReentrantLock,Semaphore,CountDownLatch,ConcurrentHashMap,ThreadLocal,Callable,Future,ExecutorService}`、
 `std.codec.{Base64,Charsets,Hex,UrlCodec,Zip}`、
 `std.io.{AutoCloseable,InputStream,OutputStream,Reader,Writer,ByteArrayInputStream,ByteArrayOutputStream,FileInputStream,FileOutputStream,FileReader,FileWriter,BufferedReader,BufferedWriter,PrintStream,StdoutStream,StderrStream,File,Path,Files,Stdio,Console,ObjectSerializer,RandomAccessFile,Resources}`、
@@ -451,18 +451,18 @@ Diagnostic(code, severity, position, message)
 `std.net.{HttpClient,Socket,Uri}`、`std.regex.{Pattern,Matcher,Regex}`、
 `std.lang`（8 个包装类、`StringBuilder`、`System`、41 个标准异常/错误类）、
 `std.math.{Math,MathExt}`、`std.reflect.{Annotations,Class,Method,Field}`、`std.test.Assert`、`std.text.Strings`、
-`std.time.{Clock,Time,Duration,Instant,LocalDate,LocalDateTime,DateTimeFormatter,ZoneId,ZonedDateTime}`、
-`std.util.{List,ArrayList,Map,HashMap,Set,HashSet,Objects,Optional,Arrays,ArrayUtil,Counter,IntList,Pair,StringList,Iterator,Iterable,Comparator,Queue,Deque,ArrayListIterator,HashSetIterator,ArrayIterator,Collections,LinkedList,ArrayDeque,LinkedHashMap,TreeMap,TreeSet,Stream,function.*}`；
+`std.time.{Clock,Time,Duration,Instant,LocalDate,LocalDateTime,LocalTime,Period,ZoneOffset,OffsetTime,OffsetDateTime,Year,YearMonth,MonthDay,Month,DayOfWeek,ChronoUnit,DateTimeException,DateTimeFormatter,ZoneId,ZonedDateTime}`、
+`std.util.{List,ArrayList,Map,HashMap,Set,HashSet,Objects,Optional,Arrays,ArrayUtil,Counter,IntList,Pair,StringList,Iterator,Iterable,Comparator,Queue,Deque,ArrayListIterator,HashSetIterator,ArrayIterator,Collections,LinkedList,ArrayDeque,LinkedHashMap,TreeMap,TreeSet,Stream,function.*}`（其中 `function.*` 为 Java 8 全部 43 个函数式接口）；
 `String` 仍由 `Sema.builtinStringClass()` 内置。
 `stdlib/zlib.json` 是类库清单（名称、版本、最低 ZBC 版本、原生白名单与依赖），
-`z.compiler.ZbcDocMain` 可导出 `API.md`，`z.engine.ZTestMain` 运行 `stdlib/tests/*.z` 里的 `test*` 函数（当前 45 个用例），
+`z.compiler.ZbcDocMain` 可导出 `API.md`，`z.engine.ZTestMain` 运行 `stdlib/tests/*.z` 里的 `test*` 函数（当前 61 个用例），
 `z.compiler.ZbcPackMain pack/unpack/inspect` 打成 `.zpak` 分发包，`z.compiler.ZbcRepo install/resolve` 管理本地版本仓库，
 Web 演示台通过 `/api/library` 与 `/api/library/load` 挂载白名单类库。
 示例见 `examples/zbc/build.sh`（调用 `stdlib/build.sh`），双模式与符号表测试见
 `z.test.StdlibFeatureTest`、`z.test.ZbcLibraryTest`、`z.test.StdlibLibraryTest`。
 
 **jar 内嵌标准库**：`z.compiler.ZbcBundleMain` 在 Maven `process-classes` 阶段把 `stdlib/std/**/*.z`
-编译为单个 ZBC3 库包 `z/stdlib/stdlib.zbc`（157 类，约 251 KB）并附带 `zlib.json`，
+编译为单个 ZBC3 库包 `z/stdlib/stdlib.zbc`（212 类）并附带 `zlib.json`，
 随 `z.jar` 一起分发。`ZbcLibrary.standard()` 从 classpath 读取该库包（未内嵌时返回 `empty()`），
 `ZEngine.withStandardLibrary(sink)` / `loadStandardLibrary()` 直接挂载；
 `z.Launcher --stdlib <源文件或目录>`、`z.compiler.Main --stdlib`、`z.vm.Main <program.zbc2> --stdlib`、
@@ -564,10 +564,10 @@ Web 演示台通过 `/api/library` 与 `/api/library/load` 挂载白名单类库
 
 | 能力 | 实现落点 | 约定 |
 |---|---|---|
-| Lambda 与方法引用 | `TokenType.ARROW`、`Ast.Lambda`、`ZClosure`、`Parser.parseUnary`、`Sema.resolveLambda`、`Compiler`、`Interpreter`、`Vm` | 支持 `(T x) -> expr`、`x -> expr`、`() -> expr`、`(T x) -> { ... }` 与 `Class::method`；源代码直跑以 AST + 捕获环境执行，编译模式生成 `$$lambdaN` 合成方法并由 `CLOSURE` 指令绑定捕获值；`ZClosure` 继承 `ZObject` 共享 OID，`Vm` 对源码捕获闭包回派解释器 |
-| 函数式接口与 Stream | `Sema.functionalMethod`、`stdlib/std/util/function/*`、`stdlib/std/util/Stream.z` | 单抽象方法的接口可作为 Lambda 目标；`Stream.of/filter/map/forEach/reduce/collect` 由 Z 源码实现，双模式输出逐行一致 |
-| 泛型方法与有界泛型 | `Parser.parseTypeParams`、`Ast.MethodDecl.typeParams/typeBounds`、`Generics.erase/substitute`、`Sema.inferMethodTypes`、`Zbc3.VERSION=6` | 支持 `<T>` 与 `<T extends Bound>` 类/方法级类型参数、`obj.<T>method(...)` 显式类型实参、调用点实参类型推断与上界校验；类型变量擦除为上界（无上界为 `Object`）；`.zbc` 与无源码符号表往返保留类型参数及上界 |
-| 双模式测试 | `LambdaAndStreamTest`、`GenericMethodTest`、`stdlib/tests/{functional_stream,generic_methods}.z` | 覆盖捕获、块体、方法引用、类型推断、显式类型实参、上界拒绝与 ZBC3 v6 往返 |
+| Lambda 与方法引用 | `TokenType.ARROW`、`Ast.Lambda`、`ZClosure`、`Parser.parseUnary`、`Sema.resolveLambda`、`Compiler`、`Interpreter`、`Vm`、`Zbc3.TAG_LIST` | 支持 `(T x) -> expr`、`x -> expr`、`() -> expr`、`(T x) -> { ... }` 与 `Class::method`；源代码直跑以 AST + 捕获环境执行，编译模式生成 `$$lambdaN` 合成方法并由 `CLOSURE` 指令绑定捕获值；`ZClosure` 继承 `ZObject` 共享 OID，`Vm` 对源码捕获闭包回派解释器；ZBC3 v9 通过 `TAG_LIST` 持久化捕获变量列表，使捕获型 Lambda 在编译模式也能往返 |
+| 函数式接口与 Stream | `Sema.functionalMethod`、`stdlib/std/util/function/*`、`stdlib/std/util/Stream.z` | 单抽象方法的接口可作为 Lambda 目标（沿继承链传播类型实参替换并跳过 `default` 方法）；Java 8 全部 43 个接口含 `compose/andThen/and/or/negate` 等默认方法；`Stream.of/filter/map/forEach/reduce/collect` 由 Z 源码实现，双模式输出逐行一致 |
+| 泛型方法与有界泛型 | `Parser.parseTypeParams`、`Ast.MethodDecl.typeParams/typeBounds`、`Generics.erase/substitute`、`Sema.inferMethodTypes`、`Zbc3.VERSION=9` | 支持 `<T>` 与 `<T extends Bound>` 类/方法级类型参数、`obj.<T>method(...)` 显式类型实参、调用点实参类型推断与上界校验；类型变量擦除为上界（无上界为 `Object`）；`.zbc` 与无源码符号表往返保留类型参数及上界 |
+| 双模式测试 | `LambdaAndStreamTest`、`GenericMethodTest`、`stdlib/tests/{functional_stream,generic_methods}.z` | 覆盖捕获、块体、方法引用、类型推断、显式类型实参、上界拒绝与 ZBC3 v9 往返 |
 
 ### 14H. 并发包、ZIP、随机访问文件与时区契约（N3–N4，已实现）
 
@@ -590,7 +590,7 @@ Web 演示台通过 `/api/library` 与 `/api/library/load` 挂载白名单类库
 | 断言库 | `stdlib/std/test/Assert.z` | `assertTrue/assertFalse/assertEquals/assertNull/assertNotNull/assertThrows`，失败抛 `std.lang.AssertionError`，供 Z 源码级测试使用 |
 | 分发包 | `z.compiler.ZbcPackMain` | `pack <libDir> <out.zpak>` / `unpack <archive.zpak> <outDir>` / `inspect <archive.zpak>`；ZIP 内容包含 `.zbc` 与 `zlib.json`，解包校验 `..` 与绝对路径 |
 | 本地版本仓库 | `z.compiler.ZbcRepo` | `install <libDir> <repoDir>` 按 `<name>/<version>` 安装，`resolve <repoDir> <name> [versionPrefix]` 按 `zlib.json` 依赖做拓扑排序并检测循环依赖 |
-| 内嵌标准库 | `ZbcBundleMain`、`ZbcLibrary.standard/loadBundle`、`ZEngine.withStandardLibrary`、`--stdlib` | Maven `process-classes` 自动将 157 个标准类打成 `/z/stdlib/stdlib.zbc` 进 `z.jar`；`java -jar z.jar --stdlib Main.z` 可直接运行，无需 `--lib` 目录或源码 |
+| 内嵌标准库 | `ZbcBundleMain`、`ZbcLibrary.standard/loadBundle`、`ZEngine.withStandardLibrary`、`--stdlib` | Maven `process-classes` 自动将 212 个标准类打成 `/z/stdlib/stdlib.zbc` 进 `z.jar`；`java -jar z.jar --stdlib Main.z` 可直接运行，无需 `--lib` 目录或源码 |
 | 测试 | `ReflectionAndToolingTest`、`EmbeddedStdlibTest`、`stdlib/tests/reflection_tools.z` | 覆盖源码类与库类反射、拆箱构造/调用、宿主类拒绝、资源根目录约束、`.zpak` 与仓库端到端往返、jar 内嵌标准库与 CLI 免 `--lib` 运行 |
 
 **未实现边界**：动态代理、FFI（原生共享库直调）、运行期模块化热插拔与 Java 完整反射 API。
