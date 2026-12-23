@@ -148,8 +148,8 @@ public final class Sema {
             for (Map.Entry<String, Ast.Expr> kv : a.values.entrySet()) {
                 Ast.MethodDecl e = elements.get(kv.getKey());
                 if (e == null) throw typeError(a.token, "@" + target.name + " 没有元素 " + kv.getKey());
-                ZType actual = typeOf(kv.getValue(), new TypeEnv(null), null, true);
                 if (!isAnnotationStringValue(e.returnType, kv.getValue())) {
+                    ZType actual = typeOf(kv.getValue(), new TypeEnv(null), null, true);
                     requireAssignable(e.returnType, actual, a.token, "注解元素 " + kv.getKey());
                 }
             }
@@ -190,13 +190,15 @@ public final class Sema {
         }
     }
 
-    /** 字符串/枚举常量可统一作为注解字符串值（含数组形式）。 */
+    /** 字符串/枚举常量可统一作为注解值（含数组形式）；注解数组元素的语法类型由解析器统一置为 String，故按元素形状校验。 */
     private boolean isAnnotationStringValue(ZType expected, Ast.Expr expr) {
-        boolean stringType = expected.isString()
-                || (expected.isArray() && expected.elementType.isString());
-        if (!stringType) return false;
-        if (expr instanceof Ast.Literal) return true;
+        boolean scalar = expected.isString() || expected.isReference();
+        boolean array = expected.isArray()
+                && (expected.elementType.isString() || expected.elementType.isReference());
+        if (!scalar && !array) return false;
+        if (expr instanceof Ast.Literal) return !array;
         if (expr instanceof Ast.ArrayInit) {
+            if (!array) return false;
             for (Ast.Expr item : ((Ast.ArrayInit) expr).elements) {
                 if (!isAnnotationStringValue(expected.elementType, item)) return false;
             }

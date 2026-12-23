@@ -212,8 +212,8 @@ public final class Compiler {
         }
         for (Ast.MethodDecl m : cls.methods) {
             if (m.isExtern || m.body == null) {
-                // 接口与 abstract 类的抽象方法不产生字节码体，但仍写入签名供无源码调用方做类型检查。
-                if ((cls.isInterface || m.isAbstract) && !m.isExtern) {
+                // 接口、注解元素方法与 abstract 类的抽象方法不产生字节码体，但仍写入签名供无源码调用方做类型检查。
+                if ((cls.isInterface || cls.isAnnotation || m.isAbstract) && !m.isExtern) {
                     Bytecode.MethodCode sig = new Bytecode.MethodCode(m.name);
                     sig.owner = cls.qualifiedName();
                     sig.isStatic = m.isStatic;

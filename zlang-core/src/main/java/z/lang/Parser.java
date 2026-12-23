@@ -54,7 +54,7 @@ public final class Parser {
                 continue;
             }
             if (is(TokenType.AT) && peek(1).type == TokenType.INTERFACE) {
-                classes.add(parseAnnotationDecl(modifiers, packageName));
+                classes.add(parseAnnotationDecl(modifiers, packageName, annotations));
             } else if (is(TokenType.ENUM)) {
                 classes.add(parseEnum(modifiers, packageName, annotations));
             } else if (is(TokenType.INTERFACE) || is(TokenType.CLASS)) {
@@ -155,7 +155,8 @@ public final class Parser {
     }
 
     /** @interface Name { Type element() [default expr]; } */
-    private Ast.ClassDecl parseAnnotationDecl(int modifiers, String packageName) {
+    private Ast.ClassDecl parseAnnotationDecl(int modifiers, String packageName,
+                                              List<Ast.Annotation> annotations) {
         expect(TokenType.AT);
         expect(TokenType.INTERFACE);
         Token name = expect(TokenType.IDENT);
@@ -178,7 +179,7 @@ public final class Parser {
         expect(TokenType.RBRACE);
         return new Ast.ClassDecl(name.text, qualified, fields, methods, null,
                 false, true, null, new ArrayList<String>(), new ArrayList<String>(),
-                new ArrayList<Ast.Annotation>(), true);
+                annotations, true);
     }
 
     /**
