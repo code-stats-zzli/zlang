@@ -443,7 +443,7 @@ Diagnostic(code, severity, position, message)
 **标准目录**：标准类库源码与构建工具统一放在仓库根 `stdlib/`，按 package 分目录（`stdlib/std/<pkg>/<Class>.z`），
 每个源文件恰好一个顶层类，可带顶层 `extern` 声明；禁止把标准库源码放进 `examples/`。
 `bash stdlib/build.sh [输出目录]` 逐文件编译为 ZBC3 `.zbc`（默认 `build/stdlib/lib/<pkg>/<Class>.zbc`）。
-当前 `z.stdlib` 版本 `3.0.0`（`minZbcVersion = 4`），共 93 个 Z 源码类，按包分目录：
+当前 `z.stdlib` 版本 `3.1.0`（`minZbcVersion = 5`），共 107 个 Z 源码类，按包分目录：
 `std.concurrent.{Mutex,AtomicInt,Thread}`、
 `std.codec.{Base64,Charsets,Hex,UrlCodec}`、
 `std.io.{AutoCloseable,InputStream,OutputStream,Reader,Writer,ByteArrayInputStream,ByteArrayOutputStream,FileInputStream,FileOutputStream,FileReader,FileWriter,BufferedReader,BufferedWriter,PrintStream,File,Path,Files,Stdio,Console}`、
@@ -452,7 +452,7 @@ Diagnostic(code, severity, position, message)
 `std.lang`（8 个包装类、`StringBuilder`、23 个标准异常/错误类）、
 `std.math.{Math,MathExt}`、`std.reflect.Annotations`、`std.text.Strings`、
 `std.time.{Clock,Time,Duration,Instant,LocalDate,LocalDateTime,DateTimeFormatter}`、
-`std.util.{List,ArrayList,Map,HashMap,Set,HashSet,Objects,Optional,Arrays,ArrayUtil,Counter,IntList,Pair,StringList}`；
+`std.util.{List,ArrayList,Map,HashMap,Set,HashSet,Objects,Optional,Arrays,ArrayUtil,Counter,IntList,Pair,StringList,Iterator,Iterable,Comparator,Queue,Deque,ArrayListIterator,HashSetIterator,ArrayIterator,Collections,LinkedList,ArrayDeque,LinkedHashMap,TreeMap,TreeSet}`；
 `String` 仍由 `Sema.builtinStringClass()` 内置。
 `stdlib/zlib.json` 是类库清单（名称、版本、最低 ZBC 版本、原生白名单与依赖），
 `z.compiler.ZbcDocMain` 可导出 `API.md`，`z.engine.ZTestMain` 运行 `stdlib/tests/*.z` 里的 `test*` 函数，
@@ -501,9 +501,19 @@ Web 演示台通过 `/api/library` 与 `/api/library/load` 挂载白名单类库
 | 编解码与正则 | `CodecService`、`stdlib/std/codec/*`、`stdlib/std/regex/*` | Base64/Hex/URL/字符集转换；`Pattern`/`Matcher`/`Regex` 由宿主持有 `java.util.regex` 句柄（Z 层仅见 long 句柄），用毕须 `close()` |
 | JSON 真解析 | `stdlib/std/json/{Json,JsonValue,JsonParser}.z` | `Json.parse(String)` 递归下降解析为 `JsonValue` 值树，`Json.stringify(JsonValue)` 序列化；`JsonValue` 记录键的首次插入顺序，避免 `HashMap` 哈希槽位序导致输出不稳定；保留原有 `Json.field/object/array` 片段构造器 API |
 | 日期时间 | `stdlib/std/time/{Duration,Instant,LocalDate,LocalDateTime,DateTimeFormatter}.z` | `LocalDate` 支持 epochDay 与加减天，`LocalDateTime` 支持 millis 与加减，`DateTimeFormatter` 支持 `yyyy/MM/dd HH:mm:ss` 格式解析与格式化 |
-| 语言进阶 | `TokenType.ABSTRACT`/`INSTANCEOF`、`Parser.lowerEnhancedFor`、`Parser.parseBinary` | `instanceof` 降级为原生 `object.instanceOf(value, "TypeName")`；`for (T x : array)` 降级为缓存数组 + 下标循环；`Compiler` 对带点号的原生降级调用发 `EXTERN` 而非 `CALL`；`abstract` 仅新增 token，尚无完整抽象类/方法语义 |
+| 语言进阶 | `TokenType.ABSTRACT`/`INSTANCEOF`、`Parser.lowerEnhancedFor`、`Parser.parseBinary` | `instanceof` 降级为原生 `object.instanceOf(value, "TypeName")`；`for (T x : array)` 降级为缓存数组 + 下标循环；`Compiler` 对带点号的原生降级调用发 `EXTERN` 而非 `CALL` |
 
 **CLI 能力参数**：`z.engine.Main` 与 `z.vm.Main` 均支持 `--lib <zbc-dir>`、`--fs-root <dir>|--no-fs`、`--net`、`--args <...>`；`z.engine.ZTestMain` 支持 `--fs-root`（默认系统临时目录）与 `--lib`。`ZEngine.withOutput(...)` 不授权文件系统与网络，测试涉及 IO/网络须显式使用 `ZEngine.withFileSystem/withCapabilities`。
+
+### 14E. 抽象类、构造器重载与 Iterable 契约（M1–M3，已实现）
+
+| 能力 | 实现落点 | 约定 |
+|---|---|---|
+| `abstract` 类与方法 | `Ast.ClassDecl.isAbstract`、`Ast.MethodDecl.isAbstract`、`Sema.check`、`Zbc3.VERSION=5` | 抽象类不可实例化；非抽象子类必须实现全部抽象方法；调用抽象方法在运行期报错；抽象标志随 `.zbc` 与无源码符号表往返 |
+| 构造器重载与 `this(...)` | `Ast.ClassDecl.constructors`、`Ast.ThisCall`、`Parser`、`Sema`、`Compiler`、`Interpreter`、`Vm` | 按参数列表分派构造器，支持 `this(...)` / `super(...)` 首句委托；`Zbc3` v5 持久化全部构造器签名 |
+| `Iterable` 与增强 for | `Ast.ForEach`、`Parser.lowerEnhancedFor`、`Compiler.execForEach`、`stdlib/std/util/{Iterator,Iterable,Comparator,Queue,Deque,ArrayListIterator,HashSetIterator,ArrayIterator,Collections,LinkedList,ArrayDeque,LinkedHashMap,TreeMap,TreeSet}.z` | `for (T x : array)` 降级为缓存数组 + 下标循环；`for (T x : iterable)` 降级为 `iterator()/hasNext()/next()`；迭代器对底层容器取快照数组，避免容器内修改导致的循环依赖 |
+| 类库回调源码对象 | `Vm.MethodCallback`、`EngineKernel` 的 `libraryVm` 回派 | 类库 VM 遇到未定义类（即源码类）时回派 `Interpreter.callMethod`，使 `Comparator` 等回调接口可由 Z 源码实现；`Values.cast` 向 `Object` 转型保留装箱对象，避免拆箱后引用赋值失败 |
+| 双模式一致性 | `AbstractAndConstructorOverloadTest`、`CollectionsAndIterableTest`、`StdlibLibraryTest` | 源码直跑与 `.zbc` 编译执行共享 `ObjectTable`/`StaticStore`/`NativeRegistry`，输出逐行一致 |
 
 ---
 

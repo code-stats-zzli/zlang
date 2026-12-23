@@ -1,8 +1,8 @@
 {
   "name": "z.stdlib",
-  "version": "3.0.0",
-  "description": "Z2 标准类库：math / lang / util / text / time / io / net / codec / regex / log / json / concurrent / reflect / collections / exceptions",
-  "minZbcVersion": 4,
+  "version": "3.1.0",
+  "description": "Z2 标准类库：math / lang / util / text / time / io / net / codec / regex / log / json / concurrent / reflect / collections / exceptions / iterable",
+  "minZbcVersion": 5,
   "natives": [
     "math.abs", "math.min", "math.max", "math.sqrt", "math.pow", "math.sin", "math.cos", "math.random",
     "math.floor", "math.ceil", "math.round", "math.log", "math.exp", "math.tan", "math.absd", "math.sign", "math.seed",
