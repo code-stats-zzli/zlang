@@ -7,15 +7,18 @@ public interface Predicate<T> {
     boolean test(T value);
 
     default Predicate<T> and(Predicate<? super T> other) {
-        return (T t) -> Predicate.this.test(t) && other.test(t);
+        final Predicate<T> self = this;
+        return (T t) -> self.test(t) && other.test(t);
     }
 
     default Predicate<T> or(Predicate<? super T> other) {
-        return (T t) -> Predicate.this.test(t) || other.test(t);
+        final Predicate<T> self = this;
+        return (T t) -> self.test(t) || other.test(t);
     }
 
     default Predicate<T> negate() {
-        return (T t) -> !Predicate.this.test(t);
+        final Predicate<T> self = this;
+        return (T t) -> !self.test(t);
     }
 
     static <T> Predicate<T> isEqual(Object targetRef) {

@@ -5,11 +5,13 @@ public interface DoubleUnaryOperator {
     double applyAsDouble(double operand);
 
     default DoubleUnaryOperator andThen(DoubleUnaryOperator after) {
-        return (double v) -> after.applyAsDouble(DoubleUnaryOperator.this.applyAsDouble(v));
+        final DoubleUnaryOperator self = this;
+        return (double v) -> after.applyAsDouble(self.applyAsDouble(v));
     }
 
     default DoubleUnaryOperator compose(DoubleUnaryOperator before) {
-        return (double v) -> DoubleUnaryOperator.this.applyAsDouble(before.applyAsDouble(v));
+        final DoubleUnaryOperator self = this;
+        return (double v) -> self.applyAsDouble(before.applyAsDouble(v));
     }
 
     static DoubleUnaryOperator identity() {

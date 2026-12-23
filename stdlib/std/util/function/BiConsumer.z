@@ -5,8 +5,9 @@ public interface BiConsumer<T, U> {
     void accept(T t, U u);
 
     default BiConsumer<T, U> andThen(BiConsumer<? super T, ? super U> after) {
+        final BiConsumer<T, U> self = this;
         return (T t, U u) -> {
-            BiConsumer.this.accept(t, u);
+            self.accept(t, u);
             after.accept(t, u);
         };
     }

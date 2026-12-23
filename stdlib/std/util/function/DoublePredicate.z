@@ -5,14 +5,17 @@ public interface DoublePredicate {
     boolean test(double value);
 
     default DoublePredicate and(DoublePredicate other) {
-        return (double v) -> DoublePredicate.this.test(v) && other.test(v);
+        final DoublePredicate self = this;
+        return (double v) -> self.test(v) && other.test(v);
     }
 
     default DoublePredicate or(DoublePredicate other) {
-        return (double v) -> DoublePredicate.this.test(v) || other.test(v);
+        final DoublePredicate self = this;
+        return (double v) -> self.test(v) || other.test(v);
     }
 
     default DoublePredicate negate() {
-        return (double v) -> !DoublePredicate.this.test(v);
+        final DoublePredicate self = this;
+        return (double v) -> !self.test(v);
     }
 }

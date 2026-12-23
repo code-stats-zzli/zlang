@@ -5,8 +5,9 @@ public interface LongConsumer {
     void accept(long value);
 
     default LongConsumer andThen(LongConsumer after) {
+        final LongConsumer self = this;
         return (long v) -> {
-            LongConsumer.this.accept(v);
+            self.accept(v);
             after.accept(v);
         };
     }

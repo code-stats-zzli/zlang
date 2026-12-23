@@ -5,14 +5,17 @@ public interface LongPredicate {
     boolean test(long value);
 
     default LongPredicate and(LongPredicate other) {
-        return (long v) -> LongPredicate.this.test(v) && other.test(v);
+        final LongPredicate self = this;
+        return (long v) -> self.test(v) && other.test(v);
     }
 
     default LongPredicate or(LongPredicate other) {
-        return (long v) -> LongPredicate.this.test(v) || other.test(v);
+        final LongPredicate self = this;
+        return (long v) -> self.test(v) || other.test(v);
     }
 
     default LongPredicate negate() {
-        return (long v) -> !LongPredicate.this.test(v);
+        final LongPredicate self = this;
+        return (long v) -> !self.test(v);
     }
 }

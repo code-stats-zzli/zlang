@@ -5,8 +5,9 @@ public interface Consumer<T> {
     void accept(T value);
 
     default Consumer<T> andThen(Consumer<? super T> after) {
+        final Consumer<T> self = this;
         return (T t) -> {
-            Consumer.this.accept(t);
+            self.accept(t);
             after.accept(t);
         };
     }

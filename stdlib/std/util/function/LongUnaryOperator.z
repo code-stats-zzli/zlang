@@ -5,11 +5,13 @@ public interface LongUnaryOperator {
     long applyAsLong(long operand);
 
     default LongUnaryOperator andThen(LongUnaryOperator after) {
-        return (long v) -> after.applyAsLong(LongUnaryOperator.this.applyAsLong(v));
+        final LongUnaryOperator self = this;
+        return (long v) -> after.applyAsLong(self.applyAsLong(v));
     }
 
     default LongUnaryOperator compose(LongUnaryOperator before) {
-        return (long v) -> LongUnaryOperator.this.applyAsLong(before.applyAsLong(v));
+        final LongUnaryOperator self = this;
+        return (long v) -> self.applyAsLong(before.applyAsLong(v));
     }
 
     static LongUnaryOperator identity() {

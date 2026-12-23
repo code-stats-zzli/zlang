@@ -5,8 +5,9 @@ public interface DoubleConsumer {
     void accept(double value);
 
     default DoubleConsumer andThen(DoubleConsumer after) {
+        final DoubleConsumer self = this;
         return (double v) -> {
-            DoubleConsumer.this.accept(v);
+            self.accept(v);
             after.accept(v);
         };
     }
