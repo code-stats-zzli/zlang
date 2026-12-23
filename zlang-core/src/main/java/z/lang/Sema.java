@@ -35,6 +35,8 @@ public final class Sema {
     /** 最近一次 varargs 调用匹配结果：是否需要打包尾部实参及其元素类型。 */
     private boolean lastVarargsPack;
     private ZType lastVarargsElemType;
+    /** 受检异常分析栈：记录当前方法体/try 块中尚未被捕获或声明的受检异常。 */
+    private final java.util.Deque<Set<String>> thrownFrames = new java.util.ArrayDeque<>();
 
     private Sema(Ast.Program program, List<Ast.ClassDecl> externalClasses, NativeRegistry natives) {
         this.program = program;
@@ -77,6 +79,9 @@ public final class Sema {
             }
             registerClass(c);
         }
+        // 匿名类在类表建立后才能确定目标是接口还是父类，并注入 super(args) 与外围成员引用。
+        Desugar.after(program, classes, this::resolve);
+        for (Ast.ClassDecl c : program.classes) parentMap.put(c.qualifiedName(), c.directParents());
         // 统一把继承/实现关系中的短名解析为全限定名，保证类型层级闭包一致。
         for (Map.Entry<String, List<String>> entry : parentMap.entrySet()) {
             List<String> canonical = new ArrayList<>();
@@ -276,6 +281,92 @@ public final class Sema {
                 throw typeError(e.token, "原生函数 " + e.fullName() + " 第 " + (i + 1) + " 个参数类型不匹配: "
                         + entry.paramTypes.get(i) + " vs " + e.params.get(i).type);
             }
+        }
+    }
+
+    /** 同一嵌套类家族（外层类与其任意层级内部类之间）允许互相访问私有成员。 */
+    private static boolean sameNest(String rawA, String rawB) {
+        if (rawA == null || rawB == null) return false;
+        String a = rawA.replace('$', '.');
+        String b = rawB.replace('$', '.');
+        if (a.equals(b)) return true;
+        if (a.startsWith(b + ".") || b.startsWith(a + ".")) return true;
+        int da = a.lastIndexOf('.'), db = b.lastIndexOf('.');
+        if (da < 0 || db < 0) return false;
+        String pa = a.substring(0, da), pb = b.substring(0, db);
+        return pa.equals(pb) || pa.startsWith(pb + ".") || pb.startsWith(pa + ".");
+    }
+
+    // ---------- 受检异常强制检查 ----------
+
+    private void pushThrows() { thrownFrames.push(new java.util.LinkedHashSet<String>()); }
+    private Set<String> popThrows() { return thrownFrames.pop(); }
+
+    private void noteThrows(List<String> declared) {
+        if (thrownFrames.isEmpty() || declared == null) return;
+        Set<String> frame = thrownFrames.peek();
+        for (String raw : declared) {
+            String full = resolve(raw);
+            if (full == null) full = raw;
+            if (isCheckedException(full)) frame.add(full);
+        }
+    }
+
+    private void noteThrownType(ZType type) {
+        if (thrownFrames.isEmpty() || type == null || !type.isReference() || type.className == null) return;
+        String full = resolve(type.className);
+        if (full == null) full = type.className;
+        if (isCheckedException(full)) thrownFrames.peek().add(full);
+    }
+
+    private boolean isCheckedException(String full) {
+        if (full == null) return false;
+        if (isSubtypeOf(full, "RuntimeException") || isSubtypeOf(full, "Error")) return false;
+        return isSubtypeOf(full, "Exception") || isSubtypeOf(full, "Throwable");
+    }
+
+    private boolean isSubtypeOf(String full, String target) {
+        if (full == null) return false;
+        if (full.equals(target) || full.endsWith("." + target)) return true;
+        Set<String> seen = new HashSet<>();
+        java.util.Deque<String> queue = new java.util.ArrayDeque<>();
+        queue.add(full);
+        while (!queue.isEmpty()) {
+            String cur = queue.poll();
+            if (!seen.add(cur)) continue;
+            List<String> parents = parentMap.get(cur);
+            if (parents == null) {
+                Ast.ClassDecl c = classes.get(cur);
+                if (c != null) parents = c.directParents();
+            }
+            if (parents == null) continue;
+            for (String p : parents) {
+                String rp = resolve(p);
+                if (rp == null) rp = p;
+                if (rp.equals(target) || rp.endsWith("." + target)) return true;
+                queue.add(rp);
+            }
+        }
+        return false;
+    }
+
+    /** 检查方法体中未捕获的受检异常是否全部在 throws 声明中。 */
+    private void verifyCheckedThrows(List<String> declared, Token token) {
+        if (thrownFrames.isEmpty()) return;
+        Set<String> remaining = popThrows();
+        Set<String> allowed = new HashSet<>();
+        if (declared != null) {
+            for (String raw : declared) {
+                String full = resolve(raw);
+                allowed.add(full == null ? raw : full);
+            }
+        }
+        for (String thrown : remaining) {
+            boolean covered = false;
+            for (String decl : allowed) {
+                if (isSubtypeOf(thrown, decl)) { covered = true; break; }
+            }
+            if (!covered) throw typeError(token, "未处理的受检异常: " + thrown + "（需要 throws 声明或 catch）");
         }
     }
 
@@ -603,6 +694,11 @@ public final class Sema {
             for (Ast.Param p : ctor.params) {
                 env.define(p.name, p.type, p.isFinal);
             }
+            pushThrows();
+            try {
+            for (String thrown : ctor.throwsTypes) {
+                if (resolve(thrown) == null) throw typeError(ctor.token, "throws 类型未定义: " + thrown);
+            }
             Ast.ThisCall delegated = firstThisCall(ctor);
             if (delegated != null) {
                 List<ZType> argTypes = new ArrayList<>();
@@ -611,6 +707,7 @@ public final class Sema {
                 if (target == null) {
                     throw typeError(delegated.token, "没有匹配的构造器: " + c.name);
                 }
+                noteThrows(target.throwsTypes);
                 if (target == ctor || firstThisCall(target) != null) {
                     throw typeError(delegated.token, "构造器 this(...) 委托不允许循环或链式调用");
                 }
@@ -621,6 +718,9 @@ public final class Sema {
                 inInitializer = true;
                 exec(ctor.body, env, c, false, ZType.VOID);
                 inInitializer = false;
+            }
+            } finally {
+                verifyCheckedThrows(ctor.throwsTypes, ctor.token);
             }
         }
         } finally {
@@ -660,7 +760,12 @@ public final class Sema {
             if (resolve(thrown) == null) throw typeError(m.token, "throws 类型未定义: " + thrown);
         }
         if (m.body != null) {
-            exec(m.body, env, owner, isStatic, m.returnType);
+            pushThrows();
+            try {
+                exec(m.body, env, owner, isStatic, m.returnType);
+            } finally {
+                verifyCheckedThrows(m.throwsTypes, m.token);
+            }
         }
         } finally {
             currentOwner = prevOwner;
@@ -681,6 +786,18 @@ public final class Sema {
         ZType actual = Generics.erase(m.returnType, owner.typeParams, owner.typeBounds);
         if (!expected.equals(actual)) {
             throw typeError(m.token, "重写方法 " + m.name + " 返回类型不匹配: 期望 " + expected + "，实际 " + actual);
+        }
+        for (String thrown : m.throwsTypes) {
+            if (!isCheckedException(thrown)) continue;
+            String full = resolve(thrown);
+            if (full == null) full = thrown;
+            boolean allowed = false;
+            for (String parentThrown : parent.throwsTypes) {
+                String pf = resolve(parentThrown);
+                if (pf == null) pf = parentThrown;
+                if (isSubtypeOf(full, pf)) { allowed = true; break; }
+            }
+            if (!allowed) throw typeError(m.token, "重写方法 " + m.name + " 抛出了父类未声明的受检异常: " + thrown);
         }
     }
 
@@ -757,7 +874,23 @@ public final class Sema {
         }
         if (stmt instanceof Ast.Try) {
             Ast.Try s = (Ast.Try) stmt;
+            pushThrows();
             exec(s.body, new TypeEnv(env), owner, isStatic, returnType);
+            Set<String> unhandled = popThrows();
+            if (!thrownFrames.isEmpty()) {
+                Set<String> frame = thrownFrames.peek();
+                for (String thrown : unhandled) {
+                    boolean caught = false;
+                    for (Ast.Catch c : s.catches) {
+                        for (ZType ct : c.types) {
+                            String full = resolve(ct.className);
+                            if (full != null && isSubtypeOf(thrown, full)) { caught = true; break; }
+                        }
+                        if (caught) break;
+                    }
+                    if (!caught) frame.add(thrown);
+                }
+            }
             for (Ast.Catch c : s.catches) {
                 for (ZType ct : c.types) {
                     if (resolve(ct.className) == null) throw typeError(c.token, "catch 类型未定义: " + ct);
@@ -782,6 +915,7 @@ public final class Sema {
             Ast.Throw s = (Ast.Throw) stmt;
             ZType value = typeOf(s.value, env, owner, isStatic);
             if (!value.isReference()) throw typeError(s.token, "throw 需要引用类型或异常对象");
+            noteThrownType(value);
             return;
         }
         if (stmt instanceof Ast.Assert) {
@@ -810,6 +944,7 @@ public final class Sema {
             } else {
                 Ast.ConstructorDecl target = findConstructor(parent, argTypes);
                 if (target == null) throw typeError(s.token, parent.name + " 没有匹配的构造器");
+                noteThrows(target.throwsTypes);
             }
             return;
         }
@@ -985,7 +1120,7 @@ public final class Sema {
             if (ref != null) {
                 Ast.FieldDecl field = findField(ref, f.name);
                 if (field == null) throw typeError(f.token, ref.name + " 没有字段 " + f.name);
-                if (field.isPrivate && owner != null && !owner.qualifiedName().equals(ref.qualifiedName())) {
+                if (field.isPrivate && owner != null && !sameNest(owner.qualifiedName(), ref.qualifiedName())) {
                     throw typeError(f.token, "不能访问私有字段 " + ref.name + "." + f.name);
                 }
                 if (!field.isStatic) throw typeError(f.token, "非静态字段不能通过类名访问: " + ref.name + "." + f.name);
@@ -1002,7 +1137,7 @@ public final class Sema {
             if (field == null) throw typeError(f.token, cls.name + " 没有字段 " + f.name);
             if (field.isStatic) throw typeError(f.token, "静态字段应通过类名访问: " + cls.name + "." + f.name);
             // 顶层脚本/宿主函数不受 private 限制，仅类方法之间拦截跨类私有访问。
-            if (field.isPrivate && owner != null && !owner.qualifiedName().equals(cls.qualifiedName())) {
+            if (field.isPrivate && owner != null && !sameNest(owner.qualifiedName(), cls.qualifiedName())) {
                 throw typeError(f.token, "不能访问私有字段 " + cls.name + "." + f.name);
             }
             return substitute(field.type, cls, objectType);
@@ -1040,6 +1175,7 @@ public final class Sema {
             } else {
                 Ast.ConstructorDecl target = findConstructor(cls, argTypes);
                 if (target == null) throw typeError(n.token, cls.name + " 没有匹配的构造器");
+                noteThrows(target.throwsTypes);
                 checkArgs(n.token, target.params, n.args, env, owner, isStatic, cls.typeParams);
             }
             return effectiveTypeArgs.isEmpty() ? ZType.ref(cls.qualifiedName())
@@ -1218,6 +1354,7 @@ public final class Sema {
                 lastVarargsPack = isVarargsPackCall(fn.params, argTypes, call.token);
                 lastVarargsElemType = lastVarargsPack
                         ? fn.params.get(fn.params.size() - 1).type.elementType : null;
+                noteThrows(fn.throwsTypes);
                 annotateVarargs(call, fn.params.size() - 1);
                 checkArgExprs(call.token, fn.params, call.args, env, owner, isStatic);
                 return resolvedReturn(fn.returnType);
@@ -1225,6 +1362,7 @@ public final class Sema {
             if (owner != null) {
                 Ast.MethodDecl m = findMethodInClass(owner, name, argTypes, isStatic, call.token,
                         owner.typeParams, call.args, call.typeArgs);
+                noteThrows(m.throwsTypes);
                 annotateVarargs(call, m.params.size() - 1);
                 checkArgExprs(call.token, m.params, call.args, env, owner, isStatic);
                 return resolvedReturn(m.returnType);
@@ -1235,6 +1373,7 @@ public final class Sema {
                 Ast.MethodDecl m = findMethodInClass(cls, name, argTypes, true, call.token,
                         cls.typeParams, call.args, call.typeArgs);
                 call.staticImportOwner = siOwner;
+                noteThrows(m.throwsTypes);
                 annotateVarargs(call, m.params.size() - 1);
                 checkArgExprs(call.token, m.params, call.args, env, owner, isStatic, cls);
                 return resolvedReturn(substitute(m.returnType, cls, ZType.ref(cls.qualifiedName())));
@@ -1257,6 +1396,7 @@ public final class Sema {
                     throw typeError(f.token, "父类 " + parent.name + " 没有匹配的方法 " + f.name);
                 }
                 if (m.isPrivate) throw typeError(f.token, "不能访问父类私有方法 " + parent.name + "." + f.name);
+                noteThrows(m.throwsTypes);
                 lastVarargsPack = isVarargsPackCall(m.params, erased, call.token);
                 lastVarargsElemType = lastVarargsPack ? m.params.get(m.params.size() - 1).type.elementType : null;
                 annotateVarargs(call, m.params.size() - 1);
@@ -1267,9 +1407,10 @@ public final class Sema {
             if (ref != null) {
                 Ast.MethodDecl m = findMethodInClass(ref, f.name, argTypes, true, f.token,
                         ref.typeParams, call.args, call.typeArgs);
-                if (m.isPrivate && owner != null && !owner.qualifiedName().equals(ref.qualifiedName())) {
+                if (m.isPrivate && owner != null && !sameNest(owner.qualifiedName(), ref.qualifiedName())) {
                     throw typeError(f.token, "不能访问私有方法 " + ref.name + "." + f.name);
                 }
+                noteThrows(m.throwsTypes);
                 annotateVarargs(call, m.params.size() - 1);
                 checkArgExprs(call.token, m.params, call.args, env, owner, isStatic, ref);
                 return resolvedReturn(substitute(m.returnType, ref, ZType.ref(ref.qualifiedName())));
@@ -1279,9 +1420,10 @@ public final class Sema {
             if (cls == null) throw typeError(f.token, "未知类型: " + objectType);
             Ast.MethodDecl m = findMethodInClass(cls, f.name, argTypes, false, f.token,
                     cls.typeParams, call.args, call.typeArgs, objectType);
-            if (m.isPrivate && owner != null && !owner.qualifiedName().equals(cls.qualifiedName())) {
+            if (m.isPrivate && owner != null && !sameNest(owner.qualifiedName(), cls.qualifiedName())) {
                 throw typeError(f.token, "不能访问私有方法 " + cls.name + "." + f.name);
             }
+            noteThrows(m.throwsTypes);
             annotateVarargs(call, m.params.size() - 1);
             checkArgExprs(call.token, m.params, call.args, env, owner, isStatic, cls);
             return resolvedReturn(substitute(m.returnType, cls, objectType));

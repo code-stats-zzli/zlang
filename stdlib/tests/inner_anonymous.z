@@ -1,0 +1,81 @@
+/** Java 8 内部类与匿名类：静态嵌套类、非静态成员类、限定 new、匿名类捕获。 */
+public class Outer {
+    private int base = 10;
+
+    public static class Nested {
+        private int value;
+        public Nested(int v) { this.value = v; }
+        public int doubled() { return this.value * 2; }
+    }
+
+    public class Inner {
+        private int offset;
+        public Inner(int o) { this.offset = o; }
+        public int compute(int x) { return base + this.offset + x; }
+        public int readBase() { return base; }
+    }
+
+    public interface Transformer {
+        int apply(int x);
+    }
+
+    public Outer(int b) { this.base = b; }
+
+    public int getBase() { return this.base; }
+
+    public Transformer makeAdder(int delta) {
+        int factor = 3;
+        return new Transformer() {
+            public int apply(int x) {
+                return base + delta + x * factor;
+            }
+        };
+    }
+
+    public Runnable makePrinter(final String label) {
+        return new Runnable() {
+            public void run() {
+                System.out.println(label + ":" + getBase());
+            }
+        };
+    }
+}
+
+public abstract class Greeter {
+    protected String prefix;
+    public Greeter(String p) { this.prefix = p; }
+    public abstract String greet(String name);
+}
+
+public static void testStaticNested() {
+    Outer.Nested n = new Outer.Nested(21);
+    if (n.doubled() != 42) throw new AssertionError("静态嵌套类");
+}
+
+public static void testInnerClass() {
+    Outer o = new Outer(100);
+    Outer.Inner i = o.new Inner(5);
+    if (i.compute(7) != 112) throw new AssertionError("内部类计算");
+    if (i.readBase() != 100) throw new AssertionError("内部类访问外部字段");
+}
+
+public static void testAnonymousInterface() {
+    Outer o = new Outer(1000);
+    Outer.Transformer t = o.makeAdder(4);
+    if (t.apply(10) != 1034) throw new AssertionError("匿名接口类捕获局部变量与外围字段");
+}
+
+public static void testAnonymousClassExtends() {
+    Greeter g = new Greeter("Hello") {
+        public String greet(String name) {
+            return this.prefix + "," + name;
+        }
+    };
+    if (g.greet("Z").equals("Hello,Z") == false) throw new AssertionError("匿名子类继承父类字段");
+}
+
+public static void testAnonymousRunnable() {
+    Outer o = new Outer(77);
+    Runnable r = o.makePrinter("base");
+    r.run();
+}

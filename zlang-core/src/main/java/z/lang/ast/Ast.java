@@ -72,7 +72,7 @@ public final class Ast {
         public final boolean isInterface;
         public final boolean isFinal;
         public final boolean isAbstract;
-        public final String superClass;
+        public String superClass;
         public final List<String> interfaces;
         public final List<String> typeParams;
         /** 类级类型变量上界；未声明上界时对应 Object。 */
@@ -83,6 +83,12 @@ public final class Ast {
         public List<ZType> superTypeArgs = java.util.Collections.emptyList();
         /** 各接口的类型实参（implements I<T>）；与 interfaces 一一对应，可为空列表。 */
         public List<List<ZType>> interfaceTypeArgs = java.util.Collections.emptyList();
+        /** 嵌套类声明（由 Desugar 展平为顶层类，保留 Outer.Inner 限定名）。 */
+        public final List<ClassDecl> nested = new ArrayList<>();
+        /** 静态嵌套类标记；非静态成员类（持有隐式外部实例引用）为 false。 */
+        public boolean isStaticNested;
+        /** 匿名类标记。 */
+        public boolean isAnonymous;
 
         public ClassDecl(String name, List<FieldDecl> fields, List<MethodDecl> methods, ConstructorDecl constructor) {
             this(name, name, fields, methods, constructor, false, null, new ArrayList<String>(), new ArrayList<String>());
@@ -316,13 +322,18 @@ public final class Ast {
         public final List<Param> params;
         public final Block body;
         public final Token token;
+        public final List<String> throwsTypes;
         public ConstructorDecl(List<Param> params, Block body) {
-            this(params, body, null);
+            this(params, body, null, new ArrayList<String>());
         }
         public ConstructorDecl(List<Param> params, Block body, Token token) {
+            this(params, body, token, new ArrayList<String>());
+        }
+        public ConstructorDecl(List<Param> params, Block body, Token token, List<String> throwsTypes) {
             this.params = params;
             this.body = body;
             this.token = token;
+            this.throwsTypes = throwsTypes == null ? new ArrayList<String>() : throwsTypes;
         }
     }
 
@@ -553,12 +564,16 @@ public final class Ast {
     }
 
     public static final class New extends Expr {
-        public final String className;
+        public String className;
         public final Token token;
         public final List<Expr> args;
         public final List<ZType> typeArgs;
         /** 是否使用了 diamond <>（类型实参省略，待目标类型推断）。 */
         public final boolean diamond;
+        /** 限定 new 表达式 outer.new Inner(...) 中的外部实例。 */
+        public Expr enclosingInstance;
+        /** 匿名类体（new Type(args) { ... }），由 Desugar 展平为合成类。 */
+        public ClassDecl anonymousBody;
         public New(Token token, String className, List<Expr> args) {
             this(token, className, args, new ArrayList<ZType>(), false);
         }

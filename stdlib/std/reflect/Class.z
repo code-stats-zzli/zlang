@@ -23,7 +23,7 @@ public class Class {
         return this.name;
     }
 
-    public static Class forName(String name) {
+    public static Class forName(String name) throws ClassNotFoundException {
         String[] names = reflect.classNames();
         int i = 0;
         while (i < names.length) {

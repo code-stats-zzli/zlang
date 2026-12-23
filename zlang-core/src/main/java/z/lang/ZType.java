@@ -59,6 +59,12 @@ public final class ZType implements Serializable {
         return new ZType(Kind.ARRAY, null, elementType, null, null, null);
     }
 
+    /** 仅替换引用类名，保留泛型实参（用于内部类短名展开）。 */
+    public ZType rename(String newClassName) {
+        if (kind != Kind.REF) return this;
+        return generic(newClassName, typeArgs);
+    }
+
     /** 通配符类型：?、? extends T（upper）、? super T（lower）。 */
     public static ZType wildcard(ZType upper, ZType lower) {
         return new ZType(Kind.WILDCARD, null, null, null, upper, lower);

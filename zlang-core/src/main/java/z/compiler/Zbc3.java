@@ -28,7 +28,7 @@ public final class Zbc3 {
     private Zbc3() {}
 
     public static final String MAGIC = "ZBC3";
-    public static final int VERSION = 8;
+    public static final int VERSION = 9;
 
     private static final int TAG_NULL = 0;
     private static final int TAG_INT = 1;
@@ -244,7 +244,7 @@ public final class Zbc3 {
             Ast.Expr defaultExpr = cls.annotationDefaults.containsKey(m.name)
                     ? signatureValue(cls.annotationDefaults.get(m.name)) : null;
             Ast.MethodDecl md = new Ast.MethodDecl(m.name, rt, params, null,
-                    m.isStatic, false, null, false, null, new ArrayList<String>(), m.isFinal,
+                    m.isStatic, false, null, false, null, new ArrayList<String>(m.throwsTypes), m.isFinal,
                     m.isAbstract, signatureAnnotations(m.annotations), defaultExpr,
                     m.typeParams, m.typeBounds);
             md.isDefault = m.isDefault;
@@ -256,7 +256,7 @@ public final class Zbc3 {
             for (int i = 0; i < c.paramTypes.size(); i++) {
                 params.add(new Ast.Param(c.params.get(i), c.paramTypes.get(i)));
             }
-            constructors.add(new Ast.ConstructorDecl(params, null));
+            constructors.add(new Ast.ConstructorDecl(params, null, null, new ArrayList<String>(c.throwsTypes)));
         }
         return new Ast.ClassDecl(simpleName(cls.name), cls.name, fields, methods, constructors,
                 cls.isInterface, cls.isFinal, cls.isAbstract, cls.superClass, cls.interfaces, cls.typeParams,
@@ -410,6 +410,9 @@ public final class Zbc3 {
         }
         // v8：接口 default 方法标记
         out.writeBoolean(m.isDefault);
+        // v9：声明抛出的受检异常类型
+        out.writeInt(m.throwsTypes.size());
+        for (String thrown : m.throwsTypes) writeUTF(out, thrown);
     }
 
     private static void writeAnnotations(DataOutputStream out,
@@ -499,6 +502,10 @@ public final class Zbc3 {
             for (int i = 0; i < gc; i++) m.genericParamTypes.add(ZType.parse(readUTF(in)));
         }
         if (version >= 8) m.isDefault = in.readBoolean();
+        if (version >= 9) {
+            int tc = in.readInt();
+            for (int i = 0; i < tc; i++) m.throwsTypes.add(readUTF(in));
+        }
         return m;
     }
 

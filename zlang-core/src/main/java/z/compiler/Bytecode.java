@@ -106,6 +106,8 @@ public final class Bytecode {
         /** 未擦除的泛型签名类型（含类型变量 T），供无源码符号表还原。 */
         public ZType genericReturnType;
         public final List<ZType> genericParamTypes = new ArrayList<>();
+        /** 声明抛出的受检异常类型（全限定名），供跨 .zbc 的受检异常检查。 */
+        public final List<String> throwsTypes = new ArrayList<>();
 
         public MethodCode(String name) { this.name = name; }
     }

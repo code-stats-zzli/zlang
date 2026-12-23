@@ -60,7 +60,7 @@ public class RandomAccessFile implements AutoCloseable {
         return out.toByteArray();
     }
 
-    public void write(int value) {
+    public void write(int value) throws IOException {
         if (this.mode.equals("r")) throw new IOException("只读模式不能写入: " + this.path);
         int index = (int) this.pos;
         if (index >= this.data.length) {
@@ -76,7 +76,7 @@ public class RandomAccessFile implements AutoCloseable {
         this.pos = this.pos + 1L;
     }
 
-    public void writeBytes(byte[] values) {
+    public void writeBytes(byte[] values) throws IOException {
         int i = 0;
         while (i < values.length) {
             this.write((int) values[i]);

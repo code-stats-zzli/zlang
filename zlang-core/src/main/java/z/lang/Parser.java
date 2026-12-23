@@ -15,6 +15,9 @@ public final class Parser {
     private int pos = 0;
     /** 形如 obj.<T>method(...) 的显式类型实参，等待紧随的调用括号消费。 */
     private List<ZType> pendingCallTypeArgs = null;
+    /** 当前编译单元的 package/import，用于匿名类体降级解析。 */
+    private String activePackage = "";
+    private List<String> activeImports = new ArrayList<>();
 
     public Parser(List<Token> tokens) {
         this.tokens = tokens;
@@ -42,6 +45,8 @@ public final class Parser {
             expect(TokenType.SEMI);
             imports.add(staticImport ? "static " + name : name);
         }
+        activePackage = packageName;
+        activeImports = imports;
         List<Ast.ClassDecl> classes = new ArrayList<>();
         List<Ast.MethodDecl> functions = new ArrayList<>();
         List<Ast.ExternDecl> externs = new ArrayList<>();
@@ -72,7 +77,7 @@ public final class Parser {
             }
         }
         if (entryCount > 1) throw error(previous(), "main 入口重复");
-        return new Ast.Program(packageName, imports, classes, functions, externs);
+        return Desugar.before(new Ast.Program(packageName, imports, classes, functions, externs));
     }
 
     /** 成员名：允许关键字 print 作为原生函数名（如 io.print）。 */
@@ -409,10 +414,23 @@ public final class Parser {
         List<Ast.MethodDecl> methods = new ArrayList<>();
         List<Ast.ConstructorDecl> constructors = new ArrayList<>();
         List<Ast.Stmt> staticInitStmts = new ArrayList<>();
+        List<Ast.ClassDecl> nested = new ArrayList<>();
         while (!is(TokenType.RBRACE)) {
             if (is(TokenType.EOF)) throw error(peek(), "类缺少 }");
             List<Ast.Annotation> memberAnns = parseAnnotations();
             int memberMods = parseModifiers();
+            if (is(TokenType.AT) && peek(1).type == TokenType.INTERFACE) {
+                nested.add(parseAnnotationDecl(memberMods, qualified, memberAnns));
+                continue;
+            }
+            if (is(TokenType.ENUM)) {
+                nested.add(parseEnum(memberMods, qualified, memberAnns));
+                continue;
+            }
+            if (is(TokenType.INTERFACE) || is(TokenType.CLASS)) {
+                nested.add(parseClass(memberMods, qualified, memberAnns));
+                continue;
+            }
             if ((memberMods & MOD_STATIC) != 0 && is(TokenType.LBRACE)) {
                 Ast.Block block = parseBlock();
                 staticInitStmts.addAll(block.statements);
@@ -494,6 +512,8 @@ public final class Parser {
                 typeBounds, annotations, false);
         decl.superTypeArgs = superTypeArgs;
         decl.interfaceTypeArgs = interfaceTypeArgs;
+        decl.nested.addAll(nested);
+        decl.isStaticNested = (modifiers & MOD_STATIC) != 0;
         return decl;
     }
 
@@ -651,8 +671,13 @@ public final class Parser {
     private Ast.ConstructorDecl parseConstructor() {
         Token kw = advance();
         List<Ast.Param> params = parseParams();
+        List<String> throwsTypes = new ArrayList<>();
+        if (match(TokenType.THROWS)) {
+            throwsTypes.add(parseQualifiedName());
+            while (match(TokenType.COMMA)) throwsTypes.add(parseQualifiedName());
+        }
         Ast.Block body = parseBlock();
-        return new Ast.ConstructorDecl(params, body, kw);
+        return new Ast.ConstructorDecl(params, body, kw, throwsTypes);
     }
 
     private List<Ast.Param> parseParams() {
@@ -1038,6 +1063,13 @@ public final class Parser {
                 List<Ast.Param> params = new ArrayList<>();
                 params.add(new Ast.Param("$$mr", ZType.OBJECT));
                 expr = new Ast.Lambda(name, params, call, null);
+            } else if (is(TokenType.DOT) && peek(1).type == TokenType.NEW) {
+                // 限定内部实例创建：outer.new Inner(args) { ... }
+                advance();
+                Token newTok = advance();
+                Ast.New inner = (Ast.New) parseNewExpr(newTok);
+                inner.enclosingInstance = expr;
+                expr = inner;
             } else if (match(TokenType.DOT)) {
                 if (is(TokenType.LT) && looksLikeCallTypeArgs(true)) {
                     expect(TokenType.LT);
@@ -1084,6 +1116,89 @@ public final class Parser {
         }
     }
 
+    /** 解析 new 表达式：数组创建、对象创建、匿名类体与限定内部实例创建。 */
+    private Ast.Expr parseNewExpr(Token t) {
+        Token first = peek();
+        if (isPrimitiveType(first.type) || first.type == TokenType.IDENT) {
+            ZType elementType = parseType();
+            if (elementType.isArray() && is(TokenType.LBRACE)) {
+                expect(TokenType.LBRACE);
+                List<Ast.Expr> elements = new ArrayList<>();
+                if (!is(TokenType.RBRACE)) {
+                    do { elements.add(parseExpression()); } while (match(TokenType.COMMA));
+                }
+                expect(TokenType.RBRACE);
+                return new Ast.ArrayInit(t, elementType.elementType, elements);
+            }
+            if (is(TokenType.LBRACKET)) {
+                expect(TokenType.LBRACKET);
+                if (is(TokenType.RBRACKET)) {
+                    expect(TokenType.RBRACKET);
+                    expect(TokenType.LBRACE);
+                    List<Ast.Expr> elements = new ArrayList<>();
+                    if (!is(TokenType.RBRACE)) {
+                        do { elements.add(parseExpression()); } while (match(TokenType.COMMA));
+                    }
+                    expect(TokenType.RBRACE);
+                    return new Ast.ArrayInit(t, elementType, elements);
+                }
+                Ast.Expr size = parseExpression();
+                expect(TokenType.RBRACKET);
+                return new Ast.ArrayNew(t, elementType, size);
+            }
+            // 普通对象创建：new a.b.C(...) 或 new a.b.C<T>(...) 或 new a.b.C<>(...) (diamond)
+            String className = elementType.descriptor();
+            expect(TokenType.LPAREN);
+            List<Ast.Expr> args = new ArrayList<>();
+            if (!is(TokenType.RPAREN)) {
+                do { args.add(parseExpression()); } while (match(TokenType.COMMA));
+            }
+            expect(TokenType.RPAREN);
+            String rawName = className;
+            int gen = rawName.indexOf('<');
+            if (gen >= 0) rawName = rawName.substring(0, gen);
+            boolean diamond = elementType.typeArgs.size() == 1
+                    && elementType.typeArgs.get(0).kind == ZType.Kind.WILDCARD;
+            Ast.New created = new Ast.New(t, rawName, args,
+                    diamond ? new ArrayList<ZType>() : elementType.typeArgs, diamond);
+            if (is(TokenType.LBRACE)) created.anonymousBody = parseAnonymousBody();
+            return created;
+        }
+        String className = parseQualifiedName();
+        expect(TokenType.LPAREN);
+        List<Ast.Expr> args = new ArrayList<>();
+        if (!is(TokenType.RPAREN)) {
+            do { args.add(parseExpression()); } while (match(TokenType.COMMA));
+        }
+        expect(TokenType.RPAREN);
+        Ast.New created = new Ast.New(t, className, args);
+        if (is(TokenType.LBRACE)) created.anonymousBody = parseAnonymousBody();
+        return created;
+    }
+
+    /** 将匿名类体 { ... } 解析为等价类声明，复用类体解析逻辑。 */
+    private Ast.ClassDecl parseAnonymousBody() {
+        Token open = expect(TokenType.LBRACE);
+        int start = pos;
+        int depth = 1;
+        while (!is(TokenType.EOF) && depth > 0) {
+            if (is(TokenType.LBRACE)) depth++;
+            else if (is(TokenType.RBRACE)) depth--;
+            if (depth > 0) advance();
+        }
+        int end = pos;
+        expect(TokenType.RBRACE);
+        StringBuilder src = new StringBuilder();
+        if (!activePackage.isEmpty()) src.append("package ").append(activePackage).append(";\n");
+        for (String imp : activeImports) src.append("import ").append(imp).append(";\n");
+        src.append("public class __Anon { ").append(tokensToText(start, end)).append(" }");
+        Ast.Program unit = Parser.parse(src.toString());
+        if (unit.classes.size() != 1) throw error(open, "匿名类体解析失败");
+        Ast.ClassDecl anon = unit.classes.get(0);
+        anon.isAnonymous = true;
+        return anon;
+    }
+
     private Ast.Expr parsePrimary() {
         Token t = advance();
         if (t.type == TokenType.INT_LIT) return new Ast.Literal(t, t.literal, ZType.INT);
@@ -1097,59 +1212,7 @@ public final class Parser {
         if (t.type == TokenType.IDENT || t.type == TokenType.PRINT) return new Ast.Var(t, t.text);
         if (t.type == TokenType.THIS) return new Ast.This(t);
         if (t.type == TokenType.SUPER) return new Ast.Super(t);
-        if (t.type == TokenType.NEW) {
-            Token first = peek();
-            if (isPrimitiveType(first.type) || first.type == TokenType.IDENT) {
-                ZType elementType = parseType();
-                if (elementType.isArray() && is(TokenType.LBRACE)) {
-                    expect(TokenType.LBRACE);
-                    List<Ast.Expr> elements = new ArrayList<>();
-                    if (!is(TokenType.RBRACE)) {
-                        do { elements.add(parseExpression()); } while (match(TokenType.COMMA));
-                    }
-                    expect(TokenType.RBRACE);
-                    return new Ast.ArrayInit(t, elementType.elementType, elements);
-                }
-                if (is(TokenType.LBRACKET)) {
-                    expect(TokenType.LBRACKET);
-                    if (is(TokenType.RBRACKET)) {
-                        expect(TokenType.RBRACKET);
-                        expect(TokenType.LBRACE);
-                        List<Ast.Expr> elements = new ArrayList<>();
-                        if (!is(TokenType.RBRACE)) {
-                            do { elements.add(parseExpression()); } while (match(TokenType.COMMA));
-                        }
-                        expect(TokenType.RBRACE);
-                        return new Ast.ArrayInit(t, elementType, elements);
-                    }
-                    Ast.Expr size = parseExpression();
-                    expect(TokenType.RBRACKET);
-                    return new Ast.ArrayNew(t, elementType, size);
-                }
-                // 普通对象创建：new a.b.C(...) 或 new a.b.C<T>(...) 或 new a.b.C<>(...) (diamond)
-                String className = elementType.descriptor();
-                expect(TokenType.LPAREN);
-                List<Ast.Expr> args = new ArrayList<>();
-                if (!is(TokenType.RPAREN)) {
-                    do { args.add(parseExpression()); } while (match(TokenType.COMMA));
-                }
-                expect(TokenType.RPAREN);
-                String rawName = className;
-                int gen = rawName.indexOf('<');
-                if (gen >= 0) rawName = rawName.substring(0, gen);
-                boolean diamond = elementType.typeArgs.size() == 1
-                        && elementType.typeArgs.get(0).kind == ZType.Kind.WILDCARD;
-                return new Ast.New(t, rawName, args, diamond ? new ArrayList<ZType>() : elementType.typeArgs, diamond);
-            }
-            String className = parseQualifiedName();
-            expect(TokenType.LPAREN);
-            List<Ast.Expr> args = new ArrayList<>();
-            if (!is(TokenType.RPAREN)) {
-                do { args.add(parseExpression()); } while (match(TokenType.COMMA));
-            }
-            expect(TokenType.RPAREN);
-            return new Ast.New(t, className, args);
-        }
+        if (t.type == TokenType.NEW) return parseNewExpr(t);
         if (t.type == TokenType.LPAREN) {
             Ast.Expr inner = parseExpression();
             expect(TokenType.RPAREN);

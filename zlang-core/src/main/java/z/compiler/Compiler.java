@@ -224,6 +224,7 @@ public final class Compiler {
                     sig.annotations.putAll(annotationData(m.annotations, sourceRetained));
                     sig.typeParams.addAll(m.typeParams);
                     sig.typeBounds.putAll(m.typeBounds);
+                    sig.throwsTypes.addAll(m.throwsTypes);
                     for (Ast.Param p : m.params) {
                         sig.params.add(p.name);
                         sig.paramTypes.add(eraseGeneric(p.type, cls, m));
@@ -271,6 +272,7 @@ public final class Compiler {
         Bytecode.MethodCode mc = new Bytecode.MethodCode("<init>");
         mc.owner = cls.qualifiedName();
         mc.returnType = ZType.VOID;
+        if (ctor != null) mc.throwsTypes.addAll(ctor.throwsTypes);
         Emitter e = new Emitter();
         e.ownerClass = cls.qualifiedName();
         e.ownerStaticFields = staticFieldNames.getOrDefault(e.ownerClass, java.util.Collections.emptySet());
@@ -350,6 +352,7 @@ public final class Compiler {
         mc.isStatic = m.isStatic;
         mc.isFinal = m.isFinal;
         mc.isDefault = m.isDefault;
+        mc.throwsTypes.addAll(m.throwsTypes);
         mc.annotations.putAll(annotationData(m.annotations, sourceRetained));
         Emitter e = new Emitter();
         e.ownerClass = owner;
@@ -390,6 +393,7 @@ public final class Compiler {
         mc.typeParams.addAll(f.typeParams);
         mc.typeBounds.putAll(f.typeBounds);
         mc.isStatic = true;
+        mc.throwsTypes.addAll(f.throwsTypes);
         mc.annotations.putAll(annotationData(f.annotations, sourceRetained));
         Emitter e = new Emitter();
         e.typeParams = f.typeParams;

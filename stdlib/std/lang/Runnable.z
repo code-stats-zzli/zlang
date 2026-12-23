@@ -1,0 +1,6 @@
+package std.lang;
+
+/** 无返回值任务接口，供 Thread 与并发工具使用。 */
+public interface Runnable {
+    void run();
+}

@@ -13,17 +13,17 @@ public class Resources {
         return io.fileExists(name);
     }
 
-    public static long size(String name) {
+    public static long size(String name) throws FileNotFoundException {
         if (!io.fileExists(name)) throw new FileNotFoundException("资源不存在: " + name);
         return io.fileSize(name);
     }
 
-    public static String readText(String name) {
+    public static String readText(String name) throws FileNotFoundException {
         if (!io.fileExists(name)) throw new FileNotFoundException("资源不存在: " + name);
         return io.fileRead(name);
     }
 
-    public static byte[] readBytes(String name) {
+    public static byte[] readBytes(String name) throws FileNotFoundException {
         if (!io.fileExists(name)) throw new FileNotFoundException("资源不存在: " + name);
         return io.fileReadBytes(name);
     }
