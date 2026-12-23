@@ -79,6 +79,10 @@ public final class Ast {
         public final java.util.Map<String, ZType> typeBounds;
         public final List<Annotation> annotations;
         public final boolean isAnnotation;
+        /** 父类类型实参（extends Base<T> 中的 T）；无泛型父类时为空列表。 */
+        public List<ZType> superTypeArgs = java.util.Collections.emptyList();
+        /** 各接口的类型实参（implements I<T>）；与 interfaces 一一对应，可为空列表。 */
+        public List<List<ZType>> interfaceTypeArgs = java.util.Collections.emptyList();
 
         public ClassDecl(String name, List<FieldDecl> fields, List<MethodDecl> methods, ConstructorDecl constructor) {
             this(name, name, fields, methods, constructor, false, null, new ArrayList<String>(), new ArrayList<String>());

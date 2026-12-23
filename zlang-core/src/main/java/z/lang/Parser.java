@@ -90,6 +90,17 @@ public final class Parser {
         return sb.toString();
     }
 
+    /** 解析父类/接口名后的可选类型实参 <...>。 */
+    private List<ZType> parseSuperTypeArgs() {
+        if (!match(TokenType.LT)) return new ArrayList<>();
+        List<ZType> args = new ArrayList<>();
+        if (!is(TokenType.GT)) {
+            do { args.add(parseTypeArg()); } while (match(TokenType.COMMA));
+        }
+        expect(TokenType.GT);
+        return args;
+    }
+
     private Ast.ExternDecl parseExtern() {
         Token kw = expect(TokenType.EXTERN);
         ZType returnType = parseType();
@@ -360,18 +371,34 @@ public final class Parser {
         List<String> typeParams = parseTypeParams(typeBounds);
         String superClass = null;
         List<String> interfaces = new ArrayList<>();
+        List<ZType> superTypeArgs = new ArrayList<>();
+        List<List<ZType>> interfaceTypeArgs = new ArrayList<>();
         if (match(TokenType.EXTENDS)) {
             if (isInterface) {
-                interfaces.add(parseQualifiedName());
-                while (match(TokenType.COMMA)) interfaces.add(parseQualifiedName());
+                String n = parseQualifiedName();
+                List<ZType> ta = parseSuperTypeArgs();
+                interfaces.add(n);
+                interfaceTypeArgs.add(ta);
+                while (match(TokenType.COMMA)) {
+                    String ni = parseQualifiedName();
+                    interfaces.add(ni);
+                    interfaceTypeArgs.add(parseSuperTypeArgs());
+                }
             } else {
                 superClass = parseQualifiedName();
+                superTypeArgs = parseSuperTypeArgs();
                 if (match(TokenType.COMMA)) throw error(peek(), "只能继承一个父类");
             }
         }
         if (match(TokenType.IMPLEMENTS)) {
-            interfaces.add(parseQualifiedName());
-            while (match(TokenType.COMMA)) interfaces.add(parseQualifiedName());
+            String n = parseQualifiedName();
+            interfaces.add(n);
+            interfaceTypeArgs.add(parseSuperTypeArgs());
+            while (match(TokenType.COMMA)) {
+                String ni = parseQualifiedName();
+                interfaces.add(ni);
+                interfaceTypeArgs.add(parseSuperTypeArgs());
+            }
         }
         String qualified = packageName.isEmpty() ? name.text : packageName + "." + name.text;
         expect(TokenType.LBRACE);
@@ -460,9 +487,12 @@ public final class Parser {
                     new ArrayList<String>(), true));
         }
         if (isAbstract && (modifiers & MOD_FINAL) != 0) throw error(name, "abstract 类不能同时声明 final");
-        return new Ast.ClassDecl(name.text, qualified, fields, methods, constructors,
+        Ast.ClassDecl decl = new Ast.ClassDecl(name.text, qualified, fields, methods, constructors,
                 isInterface, (modifiers & MOD_FINAL) != 0, isAbstract, superClass, interfaces, typeParams,
                 typeBounds, annotations, false);
+        decl.superTypeArgs = superTypeArgs;
+        decl.interfaceTypeArgs = interfaceTypeArgs;
+        return decl;
     }
 
     private static boolean sameParamTypes(List<Ast.Param> a, List<Ast.Param> b) {
