@@ -1507,16 +1507,34 @@ public final class Sema {
             throw typeError(token, "Lambda 参数数量不匹配: 期望 " + sam.params.size()
                     + "，实际 " + lambda.params.size());
         }
+        // 收集函数式接口的类级与方法级类型变量，并先应用目标类型的具体实参替换。
+        Ast.ClassDecl iface = classes.get(resolve(target.className));
+        List<String> samTypeParams = new java.util.ArrayList<>();
+        Map<String, ZType> samTypeBounds = new java.util.LinkedHashMap<>();
+        Map<String, ZType> targetSubst = new java.util.LinkedHashMap<>();
+        if (iface != null) {
+            samTypeParams.addAll(iface.typeParams);
+            samTypeBounds.putAll(iface.typeBounds);
+            for (int i = 0; i < iface.typeParams.size() && i < target.typeArgs.size(); i++) {
+                targetSubst.put(iface.typeParams.get(i), target.typeArgs.get(i));
+            }
+        }
+        samTypeParams.addAll(sam.typeParams);
+        samTypeBounds.putAll(sam.typeBounds);
         List<ZType> samParams = new ArrayList<>();
         TypeEnv bodyEnv = new TypeEnv(currentEnv);
         for (int i = 0; i < sam.params.size(); i++) {
-            ZType expected = genericsErase(sam.params.get(i).type, null);
+            ZType expected = Generics.erase(
+                    Generics.substitute(sam.params.get(i).type, targetSubst),
+                    samTypeParams, samTypeBounds);
             samParams.add(expected);
             ZType declared = genericsErase(lambda.params.get(i).type, null);
             ZType paramType = ZType.OBJECT.equals(declared) ? expected : declared;
             bodyEnv.define(lambda.params.get(i).name, paramType, false);
         }
-        ZType samReturn = genericsErase(sam.returnType, null);
+        ZType samReturn = Generics.erase(
+                Generics.substitute(sam.returnType, targetSubst),
+                samTypeParams, samTypeBounds);
         lambda.interfaceName = target.className;
         lambda.samName = sam.name;
         lambda.samParamTypes = samParams;
