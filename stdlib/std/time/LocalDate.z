@@ -113,10 +113,6 @@ public class LocalDate {
         return DayOfWeek.values()[(int) dow];
     }
 
-    public LocalDateTime atStartOfDay() {
-        return LocalDateTime.of(this, LocalTime.MIDNIGHT);
-    }
-
     public boolean isAfter(LocalDate other) {
         return toEpochDay() > other.toEpochDay();
     }

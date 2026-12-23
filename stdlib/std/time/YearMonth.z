@@ -25,7 +25,9 @@ public class YearMonth {
     public int getMonth() { return this.month; }
     public int getMonthValue() { return this.month; }
 
-    public boolean isLeapYear() { return Year.isLeap(this.year); }
+    public boolean isLeapYear() {
+        return (this.year % 4 == 0 && this.year % 100 != 0) || this.year % 400 == 0;
+    }
 
     public int lengthOfMonth() {
         return LocalDate.lengthOfMonth(this.year, this.month);
