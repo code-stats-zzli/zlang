@@ -152,6 +152,17 @@ final class EngineKernel {
         List<Ast.ClassDecl> allSigs = new ArrayList<>(merged.classes);
         allSigs.addAll(libs.signatures());
         threadAware.setTypeFields(NativeRegistry.typeFieldsOf(allSigs));
+        Map<String, List<String>> methodNames = new LinkedHashMap<>();
+        Map<String, List<String>> memberNames = new LinkedHashMap<>();
+        for (Ast.ClassDecl c : allSigs) {
+            java.util.Set<String> methods = new java.util.TreeSet<>();
+            for (Ast.MethodDecl m : c.methods) if (!"<clinit>".equals(m.name)) methods.add(m.name);
+            methodNames.put(c.qualifiedName(), new ArrayList<>(methods));
+            java.util.Set<String> fields = new java.util.TreeSet<>();
+            for (Ast.FieldDecl f : c.fields) fields.add(f.name);
+            memberNames.put(c.qualifiedName(), new ArrayList<>(fields));
+        }
+        threadAware.setReflectMetadata(methodNames, memberNames);
         java.util.concurrent.atomic.AtomicReference<Interpreter> interpRef =
                 new java.util.concurrent.atomic.AtomicReference<>();
         Vm libraryVm = new Vm(new Bytecode.ProgramCode(), output, effectiveCount,
@@ -188,6 +199,25 @@ final class EngineKernel {
             }
         };
         bridgeRef.set(bridge);
+        threadAware.setReflector(new NativeRegistry.Reflector() {
+            @Override public ZObject newInstance(String className, List<Object> args) {
+                String full = libs.resolve(className, loaded.packageName, loaded.imports);
+                Interpreter interp = interpRef.get();
+                if (interp == null) throw new IllegalStateException("引擎尚未就绪");
+                return interp.newObject(full == null ? className : full, args);
+            }
+            @Override public Object invoke(ZObject object, String methodName, List<Object> args) {
+                Interpreter interp = interpRef.get();
+                if (interp == null) throw new IllegalStateException("引擎尚未就绪");
+                return interp.callMethod(object, methodName, args);
+            }
+            @Override public Object invokeStatic(String className, String methodName, List<Object> args) {
+                String full = libs.resolve(className, loaded.packageName, loaded.imports);
+                Interpreter interp = interpRef.get();
+                if (interp == null) throw new IllegalStateException("引擎尚未就绪");
+                return interp.callStatic(full == null ? className : full, methodName, args);
+            }
+        });
         Interpreter next = new Interpreter(merged, output, nextHeap, effectiveCount,
                 storeSupplier, threadAware, bridge, staticStore);
         interpRef.set(next);

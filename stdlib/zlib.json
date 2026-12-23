@@ -1,7 +1,7 @@
 {
   "name": "z.stdlib",
-  "version": "3.4.0",
-  "description": "Z2 标准类库：math / lang / util / text / time / io / net / codec / regex / log / json / concurrent / reflect / collections / exceptions / iterable / system / serialization / functional / generics / concurrency / zip / timezone",
+  "version": "3.5.0",
+  "description": "Z2 标准类库：math / lang / util / text / time / io / net / codec / regex / log / json / concurrent / reflect / collections / exceptions / iterable / system / serialization / functional / generics / concurrency / zip / timezone / reflection / resources / assert",
   "minZbcVersion": 6,
   "natives": [
     "math.abs", "math.min", "math.max", "math.sqrt", "math.pow", "math.sin", "math.cos", "math.random",
@@ -36,6 +36,8 @@
     "concurrent.mutexLock", "concurrent.mutexUnlock", "concurrent.mutexTryLock",
     "concurrent.threadStart", "concurrent.threadJoin", "concurrent.threadAlive",
     "concurrent.threadActiveCount", "concurrent.threadId", "concurrent.sleep", "concurrent.yield",
+    "reflect.classNames", "reflect.methodNames", "reflect.fieldNames",
+    "reflect.newInstance", "reflect.invoke", "reflect.invokeStatic",
     "annotation.classNames", "annotation.classAnnotations", "annotation.methodAnnotations",
     "annotation.fieldAnnotations", "annotation.hasClass", "annotation.hasMethod", "annotation.hasField",
     "annotation.value", "annotation.methodValue", "annotation.fieldValue"

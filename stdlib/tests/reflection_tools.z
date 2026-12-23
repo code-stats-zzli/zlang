@@ -1,0 +1,56 @@
+import std.reflect.Class;
+import std.reflect.Field;
+import std.reflect.Method;
+import std.io.Resources;
+import std.io.Files;
+import std.io.BufferedWriter;
+import std.test.Assert;
+import std.concurrent.Callable;
+
+public class ThrowingTask implements Callable {
+    public Object call() { throw new IllegalStateException("expected"); }
+}
+
+public class Reflected {
+    public int value;
+    public Reflected(int v) { this.value = v; }
+    public int twice() { return this.value * 2; }
+    public static String label() { return "reflected"; }
+}
+
+public static void testReflectionAndAssert() {
+    Class type = Class.forName("Reflected");
+    Assert.assertEquals("Reflected", type.getName());
+    Method[] methods = type.getDeclaredMethods();
+    boolean foundTwice = false;
+    int i = 0;
+    while (i < methods.length) {
+        if (methods[i].getName().equals("twice")) foundTwice = true;
+        i = i + 1;
+    }
+    Assert.assertTrue(foundTwice, "getDeclaredMethods 应包含 twice");
+    Field[] fields = type.getDeclaredFields();
+    Assert.assertTrue(fields.length > 0, "getDeclaredFields 应包含 value");
+
+    Object[] ctorArgs = new Object[1];
+    ctorArgs[0] = 7;
+    Object instance = type.newInstance(ctorArgs);
+    Object[] empty = new Object[0];
+    Assert.assertEquals(14, type.invoke(instance, "twice", empty));
+    Assert.assertEquals("reflected", type.invokeStatic("label", empty));
+
+    Assert.assertThrows(new ThrowingTask());
+}
+
+public static void testResourceLoading() {
+    String name = "zlang-ztest-resource.txt";
+    try (BufferedWriter w = BufferedWriter.of(name)) {
+        w.writeLine("z.stdlib-resource");
+    }
+    Assert.assertNotNull(Resources.find(name));
+    Assert.assertTrue(Resources.exists(name));
+    Assert.assertTrue(Resources.size(name) > 0L);
+    String text = Resources.readText(name);
+    Assert.assertTrue(text.contains("z.stdlib-resource"), "资源内容不符");
+    Assert.assertEquals(text.length(), Resources.readBytes(name).length);
+}

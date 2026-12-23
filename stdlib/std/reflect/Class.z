@@ -1,0 +1,73 @@
+package std.reflect;
+
+import std.lang.ClassNotFoundException;
+import std.reflect.Method;
+import std.reflect.Field;
+
+extern String[] reflect.classNames();
+extern String[] reflect.methodNames(String className);
+extern String[] reflect.fieldNames(String className);
+extern Object reflect.newInstance(String className, Object[] args);
+extern Object reflect.invoke(Object target, String methodName, Object[] args);
+extern Object reflect.invokeStatic(String className, String methodName, Object[] args);
+
+/** 受限反射门面：只操作已加载 Z 类与 Z 对象，禁止触达任意宿主 Java 类。 */
+public class Class {
+    private String name;
+
+    public Class(String name) {
+        this.name = name;
+    }
+
+    public String getName() {
+        return this.name;
+    }
+
+    public static Class forName(String name) {
+        String[] names = reflect.classNames();
+        int i = 0;
+        while (i < names.length) {
+            if (names[i].equals(name)) return new Class(name);
+            i = i + 1;
+        }
+        throw new ClassNotFoundException("类未加载: " + name);
+    }
+
+    public static String[] getLoadedClassNames() {
+        return reflect.classNames();
+    }
+
+    public Method[] getDeclaredMethods() {
+        String[] names = reflect.methodNames(this.name);
+        Method[] out = new Method[names.length];
+        int i = 0;
+        while (i < names.length) {
+            out[i] = new Method(this.name, names[i]);
+            i = i + 1;
+        }
+        return out;
+    }
+
+    public Field[] getDeclaredFields() {
+        String[] names = reflect.fieldNames(this.name);
+        Field[] out = new Field[names.length];
+        int i = 0;
+        while (i < names.length) {
+            out[i] = new Field(this.name, names[i]);
+            i = i + 1;
+        }
+        return out;
+    }
+
+    public Object newInstance(Object[] args) {
+        return reflect.newInstance(this.name, args);
+    }
+
+    public Object invoke(Object target, String methodName, Object[] args) {
+        return reflect.invoke(target, methodName, args);
+    }
+
+    public Object invokeStatic(String methodName, Object[] args) {
+        return reflect.invokeStatic(this.name, methodName, args);
+    }
+}

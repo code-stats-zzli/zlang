@@ -5,13 +5,16 @@ import z.compiler.ZbcLibrary;
 import z.db.data.store.ObjectStore;
 import z.runtime.AnnotationStore;
 import z.runtime.NativeRegistry;
+import z.runtime.ZObject;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /** Z2 字节码运行器：加载 .zbc2 并执行 main，可挂载 --lib 与 --fs-root。 */
 public final class Main {
@@ -56,8 +59,30 @@ public final class Main {
             sigs.add(z.compiler.Zbc3.signature(cc));
         }
         natives.setTypeFields(NativeRegistry.typeFieldsOf(sigs));
+        Map<String, List<String>> methodNames = new LinkedHashMap<>();
+        Map<String, List<String>> memberNames = new LinkedHashMap<>();
+        for (z.lang.ast.Ast.ClassDecl sig : sigs) {
+            java.util.Set<String> methods = new java.util.TreeSet<>();
+            for (z.lang.ast.Ast.MethodDecl m : sig.methods) if (!"<clinit>".equals(m.name)) methods.add(m.name);
+            methodNames.put(sig.qualifiedName(), new ArrayList<>(methods));
+            java.util.Set<String> fields = new java.util.TreeSet<>();
+            for (z.lang.ast.Ast.FieldDecl f : sig.fields) fields.add(f.name);
+            memberNames.put(sig.qualifiedName(), new ArrayList<>(fields));
+        }
+        natives.setReflectMetadata(methodNames, memberNames);
         Vm vm = new Vm(code, System.out::println, null, () -> store,
                 natives, library.classes());
+        natives.setReflector(new NativeRegistry.Reflector() {
+            @Override public ZObject newInstance(String className, List<Object> args) {
+                return vm.newObject(className, args);
+            }
+            @Override public Object invoke(ZObject object, String methodName, List<Object> args) {
+                return vm.callMethod(object, methodName, args);
+            }
+            @Override public Object invokeStatic(String className, String methodName, List<Object> args) {
+                return vm.callStatic(className, methodName, args);
+            }
+        });
         vm.runMain(Collections.emptyList());
     }
 }

@@ -1,0 +1,58 @@
+package std.test;
+
+import std.concurrent.Callable;
+import std.lang.AssertionError;
+
+extern boolean object.equals(Object a, Object b);
+
+/** 轻量断言库：供 Z 源码测试使用，失败统一抛 AssertionError。 */
+public class Assert {
+    public static void assertTrue(boolean condition) {
+        if (!condition) throw new AssertionError("期望 true");
+    }
+
+    public static void assertTrue(boolean condition, String message) {
+        if (!condition) throw new AssertionError(message);
+    }
+
+    public static void assertFalse(boolean condition) {
+        if (condition) throw new AssertionError("期望 false");
+    }
+
+    public static void assertEquals(Object expected, Object actual) {
+        if (!object.equals(expected, actual)) {
+            throw new AssertionError("期望 " + expected + "，实际 " + actual);
+        }
+    }
+
+    public static void assertEquals(int expected, int actual) {
+        if (expected != actual) throw new AssertionError("期望 " + expected + "，实际 " + actual);
+    }
+
+    public static void assertEquals(long expected, long actual) {
+        if (expected != actual) throw new AssertionError("期望 " + expected + "，实际 " + actual);
+    }
+
+    public static void assertEquals(String expected, String actual) {
+        if (!expected.equals(actual)) {
+            throw new AssertionError("期望 " + expected + "，实际 " + actual);
+        }
+    }
+
+    public static void assertNull(Object value) {
+        if (value != null) throw new AssertionError("期望 null，实际 " + value);
+    }
+
+    public static void assertNotNull(Object value) {
+        if (value == null) throw new AssertionError("期望非 null");
+    }
+
+    public static void assertThrows(Callable action) {
+        try {
+            action.call();
+        } catch (Throwable expected) {
+            return;
+        }
+        throw new AssertionError("期望抛出异常，但执行成功");
+    }
+}

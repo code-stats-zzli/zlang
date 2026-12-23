@@ -90,6 +90,35 @@ public final class Vm {
         this.library = library == null ? Collections.emptyMap() : library;
         this.staticStore = staticStore == null ? new StaticStore() : staticStore;
         this.callback = callback;
+        if (this.natives != null) initReflection();
+    }
+
+    /** 装配基于已加载 Z 类字节码的受限反射元数据与回调。 */
+    private void initReflection() {
+        java.util.Map<String, java.util.List<String>> methods = new java.util.LinkedHashMap<>();
+        java.util.Map<String, java.util.List<String>> members = new java.util.LinkedHashMap<>();
+        java.util.ArrayList<Bytecode.ClassCode> all = new java.util.ArrayList<>(program.classes.values());
+        all.addAll(library.values());
+        for (Bytecode.ClassCode cc : all) {
+            java.util.Set<String> names = new java.util.TreeSet<>();
+            for (Bytecode.MethodCode m : cc.methods.values()) if (!"<clinit>".equals(m.name)) names.add(m.name);
+            methods.put(cc.name, new java.util.ArrayList<>(names));
+            java.util.Set<String> fields = new java.util.TreeSet<>();
+            for (Bytecode.FieldCode f : cc.fields) fields.add(f.name);
+            members.put(cc.name, new java.util.ArrayList<>(fields));
+        }
+        natives.setReflectMetadata(methods, members);
+        natives.setReflector(new NativeRegistry.Reflector() {
+            @Override public ZObject newInstance(String className, List<Object> args) {
+                return Vm.this.newObject(className, args);
+            }
+            @Override public Object invoke(ZObject object, String methodName, List<Object> args) {
+                return Vm.this.callMethod(object, methodName, args);
+            }
+            @Override public Object invokeStatic(String className, String methodName, List<Object> args) {
+                return Vm.this.callStatic(className, methodName, args);
+            }
+        });
     }
 
     public StaticStore staticStore() { return staticStore; }

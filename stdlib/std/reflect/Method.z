@@ -1,0 +1,24 @@
+package std.reflect;
+
+/** 方法元数据描述符（受限反射：仅暴露已加载 Z 类的方法名）。 */
+public class Method {
+    private String declaringClass;
+    private String name;
+
+    public Method(String declaringClass, String name) {
+        this.declaringClass = declaringClass;
+        this.name = name;
+    }
+
+    public String getName() {
+        return this.name;
+    }
+
+    public String getDeclaringClass() {
+        return this.declaringClass;
+    }
+
+    public String toString() {
+        return this.declaringClass + "." + this.name;
+    }
+}

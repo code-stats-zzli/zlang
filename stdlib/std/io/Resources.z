@@ -1,0 +1,34 @@
+package std.io;
+
+import std.lang.FileNotFoundException;
+
+extern boolean io.fileExists(String path);
+extern String io.fileRead(String path);
+extern byte[] io.fileReadBytes(String path);
+extern long io.fileSize(String path);
+
+/** 类路径资源加载：在宿主授权根目录内按相对路径查找只读资源。 */
+public class Resources {
+    public static boolean exists(String name) {
+        return io.fileExists(name);
+    }
+
+    public static long size(String name) {
+        if (!io.fileExists(name)) throw new FileNotFoundException("资源不存在: " + name);
+        return io.fileSize(name);
+    }
+
+    public static String readText(String name) {
+        if (!io.fileExists(name)) throw new FileNotFoundException("资源不存在: " + name);
+        return io.fileRead(name);
+    }
+
+    public static byte[] readBytes(String name) {
+        if (!io.fileExists(name)) throw new FileNotFoundException("资源不存在: " + name);
+        return io.fileReadBytes(name);
+    }
+
+    public static String find(String name) {
+        return io.fileExists(name) ? name : null;
+    }
+}

@@ -117,7 +117,7 @@ class StdlibLibraryTest {
     @Test
     void stdlibContainsAllClassesWithSignatures() throws IOException {
         ZbcLibrary library = buildStdlib();
-        assertEquals(152, library.size());
+        assertEquals(157, library.size());
         List<String> expected = Arrays.asList(
                 "std.codec.Base64", "std.codec.Charsets", "std.codec.Hex", "std.codec.UrlCodec", "std.codec.Zip",
                 "std.concurrent.AtomicInt", "std.concurrent.AtomicLong", "std.concurrent.Callable",
@@ -129,7 +129,7 @@ class StdlibLibraryTest {
                 "std.io.ByteArrayInputStream", "std.io.ByteArrayOutputStream", "std.io.Console", "std.io.File",
                 "std.io.FileInputStream", "std.io.FileOutputStream", "std.io.FileReader", "std.io.Files",
                 "std.io.FileWriter", "std.io.InputStream", "std.io.ObjectSerializer", "std.io.OutputStream",
-                "std.io.Path", "std.io.PrintStream", "std.io.RandomAccessFile", "std.io.Reader", "std.io.StderrStream", "std.io.Stdio",
+                "std.io.Path", "std.io.PrintStream", "std.io.RandomAccessFile", "std.io.Resources", "std.io.Reader", "std.io.StderrStream", "std.io.Stdio",
                 "std.io.StdoutStream", "std.io.Writer", "std.json.Json", "std.json.JsonParser",
                 "std.json.JsonValue", "std.json.ObjectJson", "std.lang.ArithmeticException",
                 "std.lang.ArrayIndexOutOfBoundsException", "std.lang.ArrayStoreException", "std.lang.AssertionError",
@@ -151,8 +151,9 @@ class StdlibLibraryTest {
                 "std.lang.TimeoutException", "std.lang.UnsupportedEncodingException",
                 "std.lang.UnsupportedOperationException", "std.lang.VirtualMachineError", "std.log.Logger",
                 "std.math.Math", "std.math.MathExt", "std.net.HttpClient", "std.net.Socket", "std.net.Uri",
-                "std.reflect.Annotations", "std.regex.Matcher", "std.regex.Pattern", "std.regex.Regex",
-                "std.text.Strings", "std.time.Clock", "std.time.DateTimeFormatter", "std.time.Duration",
+                "std.reflect.Annotations", "std.reflect.Class",
+                "std.reflect.Field", "std.reflect.Method", "std.regex.Matcher", "std.regex.Pattern", "std.regex.Regex",
+                "std.test.Assert", "std.text.Strings", "std.time.Clock", "std.time.DateTimeFormatter", "std.time.Duration",
                 "std.time.Instant", "std.time.LocalDate", "std.time.LocalDateTime", "std.time.Time",
                 "std.time.ZoneId", "std.time.ZonedDateTime",
                 "std.util.ArrayDeque", "std.util.ArrayIterator", "std.util.ArrayList",
