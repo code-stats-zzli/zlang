@@ -1,0 +1,44 @@
+package std.time;
+
+extern String str.valueOf(int v);
+extern long time.now();
+
+/** 年份值对象（Java 8 Year）。 */
+public class Year {
+    private final int value;
+
+    public Year(int value) {
+        if (value < -999999999 || value > 999999999) throw new DateTimeException("非法年份: " + str.valueOf(value));
+        this.value = value;
+    }
+
+    public static Year of(int value) { return new Year(value); }
+
+    public static Year now() {
+        return Year.of(LocalDate.ofEpochDay(time.now() / 86400000L).getYear());
+    }
+
+    public int getValue() { return this.value; }
+
+    public static boolean isLeap(int year) {
+        return (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    }
+
+    public boolean isLeap() { return isLeap(this.value); }
+    public int length() { return isLeap() ? 366 : 365; }
+
+    public Year plus(long years) { return Year.of((int) ((long) this.value + years)); }
+    public Year minus(long years) { return plus(-years); }
+
+    public LocalDate atDay(int dayOfYear) {
+        return LocalDate.of(this.value, 1, 1).plusDays(dayOfYear - 1);
+    }
+
+    public YearMonth atMonth(int month) { return YearMonth.of(this.value, month); }
+    public LocalDate atMonthDay(MonthDay monthDay) { return monthDay.atYear(this.value); }
+
+    public boolean isAfter(Year other) { return this.value > other.value; }
+    public boolean isBefore(Year other) { return this.value < other.value; }
+
+    public String toString() { return str.valueOf(this.value); }
+}

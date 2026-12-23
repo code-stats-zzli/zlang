@@ -1878,14 +1878,17 @@ public final class Sema {
             Ast.ClassDecl c = classes.get(full);
             if (c == null) continue;
             if (c.isInterface) {
-                for (ZType parent : c.interfaces) {
-                    String fullParent = resolve(parent.className);
-                    if (fullParent == null) fullParent = parent.className;
+                for (int idx = 0; idx < c.interfaces.size(); idx++) {
+                    String rawParent = c.interfaces.get(idx);
+                    String fullParent = resolve(rawParent);
+                    if (fullParent == null) fullParent = rawParent;
                     Ast.ClassDecl parentDecl = classes.get(fullParent);
+                    List<ZType> parentArgs = idx < c.interfaceTypeArgs.size()
+                            ? c.interfaceTypeArgs.get(idx) : java.util.Collections.emptyList();
                     Map<String, ZType> next = new java.util.LinkedHashMap<>();
                     if (parentDecl != null) {
                         for (int i = 0; i < parentDecl.typeParams.size(); i++) {
-                            ZType arg = i < parent.typeArgs.size() ? parent.typeArgs.get(i) : ZType.OBJECT;
+                            ZType arg = i < parentArgs.size() ? parentArgs.get(i) : ZType.OBJECT;
                             next.put(parentDecl.typeParams.get(i), Generics.substitute(arg, subst));
                         }
                     }
@@ -1893,7 +1896,7 @@ public final class Sema {
                 }
             }
             for (Ast.MethodDecl m : c.methods) {
-                if (m.isStatic || m.isExtern || m.body != null || "<clinit>".equals(m.name)) continue;
+                if (m.isStatic || m.isExtern || m.isDefault || m.body != null || "<clinit>".equals(m.name)) continue;
                 StringBuilder key = new StringBuilder(m.name).append('(');
                 for (Ast.Param p : m.params) key.append(Generics.substitute(p.type, subst).erase().descriptor()).append(',');
                 if (seenSignatures.add(key.toString())) found.add(new FunctionalSam(m, c, subst));

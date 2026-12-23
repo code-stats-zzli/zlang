@@ -1,0 +1,81 @@
+package std.time;
+
+extern String str.valueOf(int v);
+extern String str.valueOfLong(long v);
+
+/** 以年/月/日表示的日期间隔（Java 8 Period）。 */
+public class Period {
+    public static final Period ZERO = new Period(0, 0, 0);
+
+    private final int years;
+    private final int months;
+    private final int days;
+
+    public Period(int years, int months, int days) {
+        this.years = years;
+        this.months = months;
+        this.days = days;
+    }
+
+    public static Period of(int years, int months, int days) {
+        return new Period(years, months, days);
+    }
+
+    public static Period ofYears(int years) { return new Period(years, 0, 0); }
+    public static Period ofMonths(int months) { return new Period(0, months, 0); }
+    public static Period ofWeeks(int weeks) { return new Period(0, 0, weeks * 7); }
+    public static Period ofDays(int days) { return new Period(0, 0, days); }
+
+    public static Period between(LocalDate start, LocalDate end) {
+        int y = end.getYear() - start.getYear();
+        int m = end.getMonth() - start.getMonth();
+        int d = end.getDayOfMonth() - start.getDayOfMonth();
+        if (d < 0) {
+            m = m - 1;
+            LocalDate prev = end.minusMonths(1);
+            d = end.getDayOfMonth() + prev.lengthOfMonth() - start.getDayOfMonth();
+        }
+        if (m < 0) { y = y - 1; m = m + 12; }
+        return new Period(y, m, d);
+    }
+
+    public int getYears() { return this.years; }
+    public int getMonths() { return this.months; }
+    public int getDays() { return this.days; }
+
+    public long toTotalMonths() { return (long) this.years * 12L + (long) this.months; }
+
+    public boolean isZero() { return this.years == 0 && this.months == 0 && this.days == 0; }
+    public boolean isNegative() { return this.years < 0 || this.months < 0 || this.days < 0; }
+
+    public Period plus(Period other) {
+        return new Period(this.years + other.years, this.months + other.months, this.days + other.days);
+    }
+
+    public Period minus(Period other) {
+        return new Period(this.years - other.years, this.months - other.months, this.days - other.days);
+    }
+
+    public Period multipliedBy(int scalar) {
+        return new Period(this.years * scalar, this.months * scalar, this.days * scalar);
+    }
+
+    public Period negated() { return multipliedBy(-1); }
+
+    public LocalDate addTo(LocalDate date) {
+        return date.plusDays(toTotalMonths()).plusDays(this.days);
+    }
+
+    public LocalDate subtractFrom(LocalDate date) {
+        return date.plusDays(-toTotalMonths()).plusDays(-this.days);
+    }
+
+    public String toString() {
+        if (isZero()) return "P0D";
+        String out = "P";
+        if (this.years != 0) out = out + str.valueOf(this.years) + "Y";
+        if (this.months != 0) out = out + str.valueOf(this.months) + "M";
+        if (this.days != 0) out = out + str.valueOf(this.days) + "D";
+        return out;
+    }
+}

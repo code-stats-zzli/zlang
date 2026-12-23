@@ -1,0 +1,71 @@
+package std.time;
+
+extern long time.now();
+
+/** 带 UTC 偏移量的时间（Java 8 OffsetTime）。 */
+public class OffsetTime {
+    private final LocalTime time;
+    private final ZoneOffset offset;
+
+    public OffsetTime(LocalTime time, ZoneOffset offset) {
+        this.time = time;
+        this.offset = offset;
+    }
+
+    public static OffsetTime of(LocalTime time, ZoneOffset offset) {
+        return new OffsetTime(time, offset);
+    }
+
+    public static OffsetTime of(int hour, int minute, int second, int nano, ZoneOffset offset) {
+        return new OffsetTime(LocalTime.of(hour, minute, second, nano), offset);
+    }
+
+    public static OffsetTime now() {
+        return now(ZoneOffset.UTC);
+    }
+
+    public static OffsetTime now(ZoneOffset offset) {
+        long millis = time.now() + (long) offset.getTotalSeconds() * 1000L;
+        long ofDay = millis % 86400000L;
+        if (ofDay < 0L) ofDay = ofDay + 86400000L;
+        return new OffsetTime(LocalTime.fromMillisOfDay(ofDay), offset);
+    }
+
+    public LocalTime toLocalTime() { return this.time; }
+    public ZoneOffset getOffset() { return this.offset; }
+    public int getHour() { return this.time.getHour(); }
+    public int getMinute() { return this.time.getMinute(); }
+    public int getSecond() { return this.time.getSecond(); }
+
+    public long toEpochSecond(LocalDate date) {
+        return date.toEpochDay() * 86400L + this.time.toSecondOfDay() - (long) this.offset.getTotalSeconds();
+    }
+
+    public OffsetTime withOffsetSameInstant(ZoneOffset target) {
+        long delta = (long) (target.getTotalSeconds() - this.offset.getTotalSeconds());
+        return new OffsetTime(this.time.plusSeconds(delta), target);
+    }
+
+    public OffsetTime withOffsetSameLocal(ZoneOffset target) {
+        return new OffsetTime(this.time, target);
+    }
+
+    public OffsetTime plusHours(long hours) { return new OffsetTime(this.time.plusHours(hours), this.offset); }
+    public OffsetTime plusMinutes(long minutes) { return new OffsetTime(this.time.plusMinutes(minutes), this.offset); }
+    public OffsetTime plusSeconds(long seconds) { return new OffsetTime(this.time.plusSeconds(seconds), this.offset); }
+    public OffsetTime minusHours(long hours) { return plusHours(-hours); }
+    public OffsetTime minusMinutes(long minutes) { return plusMinutes(-minutes); }
+    public OffsetTime minusSeconds(long seconds) { return plusSeconds(-seconds); }
+
+    public boolean isBefore(OffsetTime other) {
+        return toEpochSecond(LocalDate.of(1970, 1, 1)) < other.toEpochSecond(LocalDate.of(1970, 1, 1));
+    }
+
+    public boolean isAfter(OffsetTime other) {
+        return toEpochSecond(LocalDate.of(1970, 1, 1)) > other.toEpochSecond(LocalDate.of(1970, 1, 1));
+    }
+
+    public String toString() {
+        return this.time.toString() + this.offset.getId();
+    }
+}
