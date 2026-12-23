@@ -296,6 +296,19 @@ public final class Interpreter {
         return Generics.erase(type, names, bounds);
     }
 
+    /** 把强转类型中的类级类型变量擦除为上界/Object，供运行期 cast 使用。 */
+    private ZType eraseCastType(ZType type, Env env) {
+        Ast.ClassDecl owner = null;
+        String className = (String) env.get("$class");
+        if (className != null) owner = classDecl(className);
+        if (owner == null) {
+            Object self = env.get("$this");
+            if (self instanceof ZObject) owner = classDecl(((ZObject) self).className);
+        }
+        if (owner == null || owner.typeParams.isEmpty()) return type.erase();
+        return eraseGen(type, owner, null);
+    }
+
     /** 活跃调用帧的 GC 根视图，供宿主在多解释器共享堆时注册/注销。 */
     public Iterable<Object> rootSource() { return rootSource; }
 
@@ -811,7 +824,8 @@ public final class Interpreter {
         }
         if (expr instanceof Ast.Cast) {
             Ast.Cast c = (Ast.Cast) expr;
-            return Values.cast(eval(c.value, env), c.type, table());
+            ZType castType = eraseCastType(c.type, env);
+            return Values.cast(eval(c.value, env), castType, table());
         }
         if (expr instanceof Ast.Ternary) {
             Ast.Ternary t = (Ast.Ternary) expr;

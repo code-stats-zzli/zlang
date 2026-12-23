@@ -182,7 +182,7 @@ public final class Compiler {
         cc.typeParams.addAll(cls.typeParams);
         cc.typeBounds.putAll(cls.typeBounds);
         for (Ast.FieldDecl f : cls.fields) {
-            Bytecode.FieldCode fc = new Bytecode.FieldCode(f.name, f.type.erase());
+            Bytecode.FieldCode fc = new Bytecode.FieldCode(f.name, eraseGeneric(f.type, cls, null));
             fc.annotations.putAll(annotationData(f.annotations));
             if (f.isStatic) cc.staticFields.add(fc);
             else cc.fields.add(fc);
@@ -248,13 +248,15 @@ public final class Compiler {
         Emitter e = new Emitter();
         e.ownerClass = cls.qualifiedName();
         e.ownerStaticFields = staticFieldNames.getOrDefault(e.ownerClass, java.util.Collections.emptySet());
+        e.typeParams = cls.typeParams;
+        e.typeBounds = cls.typeBounds;
         e.locals.add("$this");
         if (ctor != null) {
             for (Ast.Param p : ctor.params) {
                 mc.params.add(p.name);
-                mc.paramTypes.add(p.type.erase());
+                mc.paramTypes.add(eraseGeneric(p.type, cls, null));
                 e.locals.add(p.name);
-                e.localTypes.put(p.name, p.type.erase());
+                e.localTypes.put(p.name, eraseGeneric(p.type, cls, null));
             }
         }
         Ast.SuperCall explicit = firstSuperCall(ctor);
