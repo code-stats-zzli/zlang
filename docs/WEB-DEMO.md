@@ -81,17 +81,30 @@ INSERT INTO Counter (value) VALUES (10) RETURN OID;  → SQL results：@1
 SELECT OID, value FROM Counter;  → SQL results：@1 | 10
 ```
 
-### 控制台交互示例剧本
+### 交互控制台示例（分组可选）
 
-三个 SQL 交互面板（顶层「SQL」页、运行态中栏「SQL」页、「SQL命令」页控制台）上方的「交互示例」按钮共用 `js/repl-console.js` 中 `App.Repl.scenarios`，每步都是一条真实的 Z 语句或 SQL 命令，通过 `POST /api/shell` 逐条串行执行，任一步失败即中止；三个面板共享同一个 `sessionId`，在任一面板定义的变量与对象在其他面板立即可见：
+三个交互控制台（顶层「交互控制台」页、运行态中栏「交互控制台」页、「命令手册」页左侧控制台）上方的分类下拉与示例按钮共用 `js/repl-console.js` 中 `App.Repl.groups` 与 `App.Repl.scenarios`，可按「全部示例 / Z 语言 / 数据与热更新」筛选；每步都是一条真实的 Z 语句或 SQL 命令，通过 `POST /api/shell` 逐条串行执行，任一步失败即中止；三个面板共享同一个 `sessionId`，在任一面板定义的变量与对象在其他面板立即可见。
+
+**Z 语言分组（纯 Z，零 SQL）**
 
 | 按钮 | 覆盖能力 | 主要步骤 |
 |---|---|---|
 | Z 变量与表达式 | 变量跨输入保留、裸变量/表达式回显、不重放历史 | `int x = 10;` → `x` → `x = x + 5;` → `x;` → `x * 2;` |
+| 类与继承多态 | 父类构造器链、子类重写与动态分派 | `public class ZAnimal ...` → `public class ZDog extends ZAnimal ...` → `ZAnimal pet = new ZDog("Rex");` → `pet.speak();` |
+| 泛型与集合 | 自定义泛型类与标准库 `ArrayList` | `public class ZBox<T> ...` → `ZBox<String> box = ...` → `box.get();` → `list.add(...)` → `list.size();` |
+| Lambda 函数式 | `std.util.function.Function` 与 Lambda 实现 | `Function<String, Integer> f = (String s) -> s.length();` → `f.apply("hello");` |
+| 异常与 finally | 抛出、捕获与 `finally` 块 | `public static void risky(int n) ...` → `risky(4);` → `try { risky(-1); } catch ... finally ...` |
+| 锁与原子计数 | `synchronized` 保护 `AtomicInt`、`Mutex` 可重入锁 | `synchronized (hits) { ... }` → `hits.get();` → `m.lock();` → `m.tryLock();` |
+| 标准库日期与 HashMap | `LocalDate` 日期运算与 `HashMap` 存取 | `LocalDate.of(2026, 12, 24)` → `plusDays(7)` → `map.put("a", 1);` → `map.get("a");` |
+
+**数据与热更新分组（Z + SQL）**
+
+| 按钮 | 覆盖能力 | 主要步骤 |
+|---|---|---|
 | SQL 建类 ↔ Z 对象 | SQL Catalog 类在 Z 中 `new`，SQL 立即查到 | `CREATE OR REPLACE CLASS ScCounter ...` → `ScCounter c = new ScCounter(x);` → `SELECT` |
 | 运行中加方法 | `ALTER CLASS ADD METHOD` 热更新后 Z 侧调用 | `ALTER CLASS ScCounter ADD METHOD inc AS $$...$$;` → `c.inc();` → `SELECT` |
 | @OID 操作 SQL 对象 | `@LAST` 自动替换为 `INSERT ... RETURN OID` 返回的真实 OID | `INSERT ... RETURN OID;` → `@LAST.inc();` → `@LAST.value;` → `SELECT` |
 | 事务与回滚 | `BEGIN` / `ROLLBACK` 后查询确认事务内插入未落库 | `BEGIN;` → `INSERT ... (99);` → `ROLLBACK;` → `SELECT` |
 | 源码建类 + CALL | `CREATE OR REPLACE CLASS ... FROM SOURCE` + `CALL @LAST.step()` | `FROM SOURCE $$...$$;` → `INSERT ... RETURN OID;` → `CALL @LAST.step();` |
 
-`@LAST` 是前端占位符：执行时由 `extractOid()` 从最近一条 `INSERT ... RETURN OID` 的结果中提取真实 OID 并替换，因此会话中已有对象时也不会写死 `@1`。`ZDemoServiceScenarioTest` 用同样的替换规则逐条回放全部 6 组剧本，保证示例与内核能力不脱节。
+`@LAST` 是前端占位符：执行时由 `extractOid()` 从最近一条 `INSERT ... RETURN OID` 的结果中提取真实 OID 并替换，因此会话中已有对象时也不会写死 `@1`。`ZDemoServiceScenarioTest` 用同样的替换规则逐条回放全部 13 组示例，保证示例与内核能力不脱节。
