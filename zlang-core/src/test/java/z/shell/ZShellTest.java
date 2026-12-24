@@ -78,6 +78,27 @@ class ZShellTest {
     }
 
     @Test
+    void zCanReferenceSqlInsertedObjectByOid(@TempDir Path dir) throws Exception {
+        SqlEngine sql = SqlEngine.open(dir, line -> {});
+        List<String> out = new ArrayList<>();
+        ZShell shell = new ZShell(sql, out::add);
+
+        shell.execute("CREATE CLASS Counter (value int DEFAULT 0);");
+        shell.execute("ALTER CLASS Counter ADD METHOD inc AS "
+                + "\"public int inc() { this.value = this.value + 1; return this.value; }\";");
+        shell.execute("INSERT INTO Counter (value) VALUES (10) RETURN OID;");
+
+        out.clear();
+        shell.execute("@1.value;");
+        assertTrue(out.contains("10"), out.toString());
+        out.clear();
+        shell.execute("@1.inc();");
+        assertTrue(out.contains("11"), out.toString());
+        shell.execute("SELECT OID, value FROM Counter;");
+        assertTrue(out.stream().anyMatch(s -> s.contains("11")), out.toString());
+    }
+
+    @Test
     void failedZInputIsRolledBackWithoutBreakingSession(@TempDir Path dir) throws Exception {
         SqlEngine sql = SqlEngine.open(dir, line -> {});
         List<String> out = new ArrayList<>();
