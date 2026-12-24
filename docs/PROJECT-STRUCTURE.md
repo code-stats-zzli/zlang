@@ -21,7 +21,7 @@ graph TD
 | `z.lang` / `z.compiler` / `z.runtime` / `z.vm` | **稳定内核**：Lexer/Parser/Sema/Compiler/Interpreter/VM | 不得依赖 `engine` / `db` / `host` / `web` |
 | `z.db.data.*` | 数据面板编排层 | 可依赖语言层；语言层不反向依赖 |
 | `z.host` | 宿主编排门面 | 只做编排，不写语言/SQL/存储规则 |
-| `z.shell` | 统一交互 shell 编排层 | 复用 `z.engine` / `z.db.data.*` 门面，只做分流与会话缓冲 |
+| `z.shell` | 统一交互 shell 编排层 | 复用 `z.engine.ReplSession` / `z.db.data.*` 门面，做分流、续行缓冲、Catalog 同步与 @OID 改写 |
 | `zlang-web` | HTTP 边界与演示台 | 依赖 `zlang-core`，反向禁止 |
 | `z.legacy` | 归档 v1 前端 | 不被生产代码依赖，仅历史单测 |
 | `stdlib/` | 标准类库（Z 源码 + `.zbc`） | 通过 `extern` 白名单调用原生函数 |
@@ -94,7 +94,7 @@ zlang/                          Spring Boot 父子多模块
   spec/ docs/                   设计规格、架构、AI 使用说明
 ```
 
-依赖单向：`lang/compiler/runtime/vm` 是唯一语言内核；`z.db.data` 调用语言层做校验，语言层不依赖数据引擎；`z.shell` 只复用 `z.engine` 与 `z.db.data.*` 门面；`zlang-web` 依赖 `zlang-core`，反向不依赖；`legacy` 不被生产代码依赖。
+依赖单向：`lang/compiler/runtime/vm` 是唯一语言内核（`Sema.Session` 与 `Interpreter.globalEnv` 承载增量 REPL 会话）；`z.db.data` 调用语言层做校验，语言层不依赖数据引擎；`z.engine.ZEngine.ReplSession` 组合语言会话与对象表；`z.shell` 只复用 `z.engine` 与 `z.db.data.*` 门面；`zlang-web` 依赖 `zlang-core`，反向不依赖；`legacy` 不被生产代码依赖。
 
 #### 5.2 测试结构
 
