@@ -1,6 +1,7 @@
 package z.db.data.store;
 
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -40,7 +41,7 @@ public final class RuntimeDirectory {
         props.setProperty("format", FORMAT_VERSION);
         props.setProperty("lastSeq", String.valueOf(seq));
         props.setProperty("createdAt", java.time.Instant.now().toString());
-        try (var out = Files.newOutputStream(meta)) {
+        try (OutputStream out = Files.newOutputStream(meta)) {
             props.store(out, "Z2 runtime directory");
         }
     }

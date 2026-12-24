@@ -92,7 +92,7 @@ public final class FsService {
 
     public String readAllText(String path) {
         try {
-            return Files.readString(within(path), StandardCharsets.UTF_8);
+            return new String(Files.readAllBytes(within(path)), StandardCharsets.UTF_8);
         } catch (IOException e) {
             throw new IllegalStateException("读取文件失败: " + path, e);
         }
@@ -110,7 +110,7 @@ public final class FsService {
         try {
             Path target = within(path);
             ensureParent(target);
-            Files.writeString(target, text, StandardCharsets.UTF_8);
+            Files.write(target, text.getBytes(StandardCharsets.UTF_8));
         } catch (IOException e) {
             throw new IllegalStateException("写入文件失败: " + path, e);
         }
@@ -120,7 +120,7 @@ public final class FsService {
         try {
             Path target = within(path);
             ensureParent(target);
-            Files.writeString(target, text, StandardCharsets.UTF_8,
+            Files.write(target, text.getBytes(StandardCharsets.UTF_8),
                     StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         } catch (IOException e) {
             throw new IllegalStateException("追加文件失败: " + path, e);

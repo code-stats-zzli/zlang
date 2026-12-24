@@ -70,7 +70,7 @@ class DualModeParityTest {
             args.add(command[i]);
         }
         Process process = new ProcessBuilder(args).redirectErrorStream(true).start();
-        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        String output = new String(readAll(process.getInputStream()), StandardCharsets.UTF_8);
         return new RunResult(process.waitFor(), output);
     }
 
@@ -106,6 +106,14 @@ class DualModeParityTest {
                 }
             });
         }
+    }
+
+    private static byte[] readAll(java.io.InputStream in) throws IOException {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = in.read(buf)) >= 0) out.write(buf, 0, n);
+        return out.toByteArray();
     }
 
     private static final class RunResult {

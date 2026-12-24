@@ -4,7 +4,7 @@
 
 ## 1. 环境要求
 
-- **JDK 11+**（`java -version` 确认）；项目自带 Maven Wrapper，**无需全局安装 Maven**。
+- **JDK 1.8+**（`java -version` 确认）；项目自带 Maven Wrapper，**无需全局安装 Maven**。
 - Windows 使用 `.\mvnw.cmd`，macOS / Linux / Git Bash 使用 `./mvnw`。
 
 ## 2. 获取并构建

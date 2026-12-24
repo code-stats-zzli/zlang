@@ -117,7 +117,8 @@ class NetworkAndFormatTest {
             engine.loadSource(source);
             engine.runMain();
             assertEquals(expected, String.join("\n", interpreted), "HTTP 源码直跑输出不符");
-            assertEquals("downloaded!", Files.readString(root.resolve("dl/data.txt")));
+            assertEquals("downloaded!", new String(Files.readAllBytes(root.resolve("dl/data.txt")),
+                    StandardCharsets.UTF_8));
 
             List<String> compiled = new ArrayList<>();
             NativeRegistry natives = NativeRegistry.withCapabilities(null, root, null, true);

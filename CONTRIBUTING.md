@@ -4,7 +4,7 @@
 
 ## 1. 开发环境
 
-- JDK 11+，项目自带 Maven Wrapper（`./mvnw` / `.\mvnw.cmd`），无需全局 Maven。
+- JDK 1.8+，项目自带 Maven Wrapper（`./mvnw` / `.\mvnw.cmd`），无需全局 Maven。
 - 推荐 IntelliJ IDEA：直接打开仓库根目录，运行配置已内置 `Z5 启动器`、`Z7 源码引擎 + SQL 调试`、`Z6 zdb 内嵌数据库` 等（详见 [CLI 参考](docs/CLI-REFERENCE.md#44-在-intellij-idea-中运行)）。
 
 ## 2. 构建与测试

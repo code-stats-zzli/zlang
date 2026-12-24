@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <!-- Spring Boot 2.7.18 作为父 pom：提供依赖版本管理与插件；
-         保持 Java 11 编译级别，兼容原 zlang 内核。 -->
+         保持 Java 1.8 编译级别，兼容 JDK 8 运行环境。 -->
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
@@ -28,8 +28,9 @@
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-        <java.version>11</java.version>
-        <maven.compiler.release>11</maven.compiler.release>
+        <java.version>1.8</java.version>
+        <maven.compiler.source>1.8</maven.compiler.source>
+        <maven.compiler.target>1.8</maven.compiler.target>
         <junit.version>5.11.4</junit.version>
         <!-- 多模块下 project.basedir 指向子模块；测试资源仍在仓库根目录，用显式根路径 -->
         <repo.root>${project.basedir}/..</repo.root>

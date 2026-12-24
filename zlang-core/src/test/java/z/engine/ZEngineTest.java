@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -72,7 +73,7 @@ class ZEngineTest {
             assertTrue(engine.loadedClasses().contains("Renderer"));
             assertFalse(engine.loadedFunctions().contains("render"), "示例不应保留顶层函数级调用");
             engine.runMain();
-            assertEquals(List.of("11"), lines);
+            assertEquals(Arrays.asList("11"), lines);
 
             // 模拟编辑器保存：只改 render.z，再次加载整目录。
             Files.write(work.resolve("render.z"),
@@ -83,7 +84,7 @@ class ZEngineTest {
             LoadResult second = engine.loadDirectory(work);
             assertEquals(1, second.reloadCount);
             engine.runMain();
-            assertEquals(List.of("17"), lines);
+            assertEquals(Arrays.asList("17"), lines);
         } finally {
             deleteRecursively(work);
         }
@@ -96,7 +97,7 @@ class ZEngineTest {
         ZEngine engine = ZEngine.withOutput(lines::add);
         engine.loadFile(source);
         engine.runMain();
-        assertEquals(List.of("299"), lines);
+        assertEquals(Arrays.asList("299"), lines);
         assertNotEquals(0, engine.gcCount(), "源码模式应触发共享堆上的 GC");
         assertTrue(engine.liveCount() > 0);
     }

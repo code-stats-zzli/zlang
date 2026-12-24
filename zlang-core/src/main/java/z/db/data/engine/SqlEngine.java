@@ -8,6 +8,7 @@ import z.runtime.ZObject;
 import z.db.data.sql.SqlAst;
 import z.db.data.sql.SqlParser;
 import z.db.data.store.Catalog;
+import z.db.data.store.CommandLog;
 import z.db.data.store.ClassDef;
 import z.db.data.store.ObjectStore;
 import z.db.data.store.RuntimeDirectory;
@@ -363,7 +364,7 @@ public final class SqlEngine {
 
     private SqlResult showCommands() {
         List<Map<String, Object>> rows = new ArrayList<>();
-        for (var entry : dir.log.readAll()) {
+        for (CommandLog.Entry entry : dir.log.readAll()) {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("seq", entry.seq);
             row.put("schemaVersion", entry.schemaVersion);

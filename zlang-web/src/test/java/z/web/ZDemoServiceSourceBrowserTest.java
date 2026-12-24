@@ -27,7 +27,7 @@ class ZDemoServiceSourceBrowserTest {
             assertFalse(browser.isEmpty(), "应返回白名单目录");
             Map<String, Object> dir = browser.stream()
                     .filter(d -> "v2-directory".equals(d.get("id")))
-                    .findFirst().orElseThrow();
+                    .findFirst().orElseThrow(() -> new AssertionError("期望元素不存在"));
             List<Map<String, Object>> files = (List<Map<String, Object>>) dir.get("files");
             assertTrue(files.stream().anyMatch(f -> "model.z".equals(f.get("name"))), String.valueOf(files));
             assertTrue(files.stream().anyMatch(f -> String.valueOf(f.get("content")).contains("class ScoreBoard")),
@@ -47,7 +47,7 @@ class ZDemoServiceSourceBrowserTest {
             List<Map<String, Object>> classes = (List<Map<String, Object>>) sql.get("classes");
             Map<String, Object> cls = classes.stream()
                     .filter(c -> "ScoreBoard".equals(c.get("name")))
-                    .findFirst().orElseThrow();
+                    .findFirst().orElseThrow(() -> new AssertionError("期望元素不存在"));
             assertTrue(String.valueOf(cls.get("ddl")).contains("CREATE OR REPLACE CLASS"),
                     String.valueOf(cls.get("ddl")));
             assertTrue(((List<Map<String, Object>>) cls.get("fields")).stream()
@@ -101,7 +101,7 @@ class ZDemoServiceSourceBrowserTest {
                     && "class:Edge".equals(e.get("from")) && "class:Node".equals(e.get("to"))),
                     String.valueOf(edges));
             Map<String, Object> edgeObj = nodes.stream()
-                    .filter(n -> "Edge".equals(n.get("className"))).findFirst().orElseThrow();
+                    .filter(n -> "Edge".equals(n.get("className"))).findFirst().orElseThrow(() -> new AssertionError("期望元素不存在"));
             Set<String> nodeIds = nodes.stream()
                     .filter(n -> "Node".equals(n.get("className")))
                     .map(n -> "oid:" + n.get("oid")).collect(Collectors.toSet());
@@ -168,7 +168,7 @@ class ZDemoServiceSourceBrowserTest {
 
             Map<String, Object> model = targets.stream()
                     .filter(t -> "examples/v2/directory-demo/model.z".equals(t.get("path")))
-                    .findFirst().orElseThrow();
+                    .findFirst().orElseThrow(() -> new AssertionError("期望元素不存在"));
             assertEquals(Boolean.FALSE, model.get("hasMain"), "模型文件本身不应伪造 main");
             assertEquals(Boolean.TRUE, model.get("runnable"), "模型文件应指向同目录真实入口");
             assertEquals("examples/v2/directory-demo/main.z", model.get("entry"));

@@ -69,7 +69,7 @@ class ZbcLibraryTest {
         assertEquals(1, sig.fields.size());
         assertEquals(ZType.INT, sig.fields.get(0).type);
         assertEquals("label", sig.methods.stream().filter(m -> m.name.equals("label"))
-                .findFirst().orElseThrow().name);
+                .findFirst().orElseThrow(() -> new AssertionError("缺少 label 方法")).name);
 
         byte[] bundle = Zbc3.writeLibrary(java.util.Collections.singletonMap(cls.name, cls));
         assertEquals(1, Zbc3.readLibrary(bundle).size());

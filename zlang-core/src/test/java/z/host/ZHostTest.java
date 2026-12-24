@@ -101,7 +101,8 @@ class ZHostTest {
         Map<String, Object> sql = (Map<String, Object>) snapshot.get("sqlEngine");
         List<Map<String, Object>> classes = (List<Map<String, Object>>) sql.get("classes");
         Map<String, Object> edge = classes.stream()
-                .filter(c -> "Edge".equals(c.get("name"))).findFirst().orElseThrow();
+                .filter(c -> "Edge".equals(c.get("name"))).findFirst()
+                .orElseThrow(() -> new AssertionError("缺少 Edge 类"));
         assertEquals(3, edge.get("fieldCount"));
         assertEquals(1, edge.get("methodCount"));
         assertTrue(String.valueOf(edge.get("ddl")).contains("CREATE OR REPLACE CLASS Edge"));

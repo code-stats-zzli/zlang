@@ -2,6 +2,7 @@ package z.compiler;
 
 import z.lang.ast.Ast;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -133,15 +134,23 @@ public final class ZbcLibrary {
     public static ZbcLibrary standard() throws IOException {
         try (InputStream in = ZbcLibrary.class.getResourceAsStream("/z/stdlib/stdlib.zbc")) {
             if (in == null) return empty();
-            ZbcLibrary lib = loadBundle(in.readAllBytes());
+            ZbcLibrary lib = loadBundle(readAll(in));
             try (InputStream manifest = ZbcLibrary.class.getResourceAsStream("/z/stdlib/zlib.json")) {
                 if (manifest != null) {
                     return of(lib.classes,
-                            ZbcManifest.parse(new String(manifest.readAllBytes(), StandardCharsets.UTF_8)));
+                            ZbcManifest.parse(new String(readAll(manifest), StandardCharsets.UTF_8)));
                 }
             }
             return lib;
         }
+    }
+
+    private static byte[] readAll(InputStream in) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = in.read(buf)) >= 0) out.write(buf, 0, n);
+        return out.toByteArray();
     }
 
     /** 加载目录下所有 *.zbc（递归，按路径排序），并解析 zlib.json 与依赖。 */

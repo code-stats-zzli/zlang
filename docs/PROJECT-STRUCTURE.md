@@ -29,9 +29,9 @@ graph TD
 
 | 项目 | 当前值 | 说明 |
 |---|---|---|
-| JDK | 11+ | `maven.compiler.release=11` |
+| JDK | 1.8+ | `maven.compiler.source/target=1.8` |
 | Maven | Wrapper（无需全局安装） | `./mvnw` / `.\mvnw.cmd` |
-| Spring Boot | 2.7.18（父 pom 依赖管理） | 仅 `zlang-web` 使用；2.7.x 已进入维护末期，3.x 迁移需 Java 17+，见「工程待办」 |
+| Spring Boot | 2.7.18（父 pom 依赖管理） | 仅 `zlang-web` 使用；当前保持 Java 8 兼容，后续升级需同步评估运行环境 |
 | ZBC3 | v9 | `zlib.json` `minZbcVersion=9` |
 | z.stdlib | 3.5.0（212 类） | 构建时内嵌 `z/stdlib/stdlib.zbc` |
 | License | GPL-2.0 | 见根目录 `LICENSE` |
@@ -39,7 +39,7 @@ graph TD
 ## 工程待办（CI / 依赖 / 文档）
 
 - **CI 徽章**：`.github/workflows/ci.yml` 已提供完整验证命令（`./mvnw clean verify`、`bash stdlib/test.sh`、`bash tests/run-tests.sh`）；接入 CI 服务后即可显示实时构建状态。
-- **Spring Boot 2.7.18**：长期安全更新受限。建议后续将 `zlang-core` 与父 pom 的依赖管理解耦，或规划 Spring Boot 3.x + Java 17+ 迁移。
+- **Spring Boot 2.7.18**：长期安全更新受限。建议后续将 `zlang-core` 与父 pom 的依赖管理解耦，再评估更高版本的运行时升级。
 - **两套 SQL AST**：Z SQL 与 zdb 关系表 SQL 尚未合并；`z.db` 仍是独立纯内存关系表引擎。
 
 ### 五、其他

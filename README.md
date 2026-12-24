@@ -1,8 +1,8 @@
 # Z 语言：可实时修改的嵌入式语言内核
 
-> Java 11 实现，编译执行、源码直跑与 SQL 热更新共享同一套 AST、类型系统与对象堆。
+> Java 8 实现，编译执行、源码直跑与 SQL 热更新共享同一套 AST、类型系统与对象堆。
 
-![Java 11](https://img.shields.io/badge/Java-11%2B-blue)
+![Java 8](https://img.shields.io/badge/Java-8%2B-blue)
 ![ZBC3 v9](https://img.shields.io/badge/ZBC3-v9-orange)
 ![标准库](https://img.shields.io/badge/z.stdlib-3.5.0%20%7C%20212%20classes-green)
 ![JUnit](https://img.shields.io/badge/JUnit-185%20passed-brightgreen)
@@ -70,7 +70,7 @@ value | step
 
 ## 快速开始
 
-环境：**JDK 11+**（自带 Maven Wrapper，无需安装 Maven）。
+环境：**JDK 1.8+**（自带 Maven Wrapper，无需安装 Maven）。
 
 ```bash
 git clone https://gitee.com/zhouzuoli/zlang.git

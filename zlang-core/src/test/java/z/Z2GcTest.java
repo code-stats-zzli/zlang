@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class Z2GcTest {
     @Test
     void gcCollectsWhileLiveObjectSurvives() throws Exception {
-        String source = new String(Files.readAllBytes(Path.of("examples/gc_stress.z")), StandardCharsets.UTF_8);
+        String source = new String(Files.readAllBytes(java.nio.file.Paths.get("examples/gc_stress.z")), StandardCharsets.UTF_8);
         Ast.Program program = Parser.parse(source);
         Sema.check(program);
 
@@ -28,7 +28,7 @@ class Z2GcTest {
         List<String> output = new ArrayList<>();
         new Interpreter(program, output::add, heap).runMain(new ArrayList<>());
 
-        assertEquals(List.of("299"), output, "GC 不应影响存活对象的值");
+        assertEquals(java.util.Arrays.asList("299"), output, "GC 不应影响存活对象的值");
         assertTrue(heap.gcCount() > 0, "300 次分配应触发 GC");
         assertTrue(heap.liveCount() > 0, "应仍有存活对象");
     }

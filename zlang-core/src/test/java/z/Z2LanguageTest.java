@@ -76,7 +76,7 @@ class Z2LanguageTest {
     }
 
     private static void assertExample(String path, List<String> expected) throws Exception {
-        Path p = Path.of(path);
+        Path p = java.nio.file.Paths.get(path);
         assertTrue(Files.exists(p), "缺少 Java 语法示例: " + path);
         String text = new String(Files.readAllBytes(p), StandardCharsets.UTF_8);
         assertTrue(text.contains("public"), "示例必须使用 Java 语法: " + path);

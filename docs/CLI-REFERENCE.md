@@ -92,4 +92,4 @@ EXIT;
 
 `z.Launcher` 的 Program arguments 支持：`--all` / `--dir <path>` / `--demo` / `--sql` / `--zdb` / `--debug` / `--help`。
 
-> 若报 `找不到或无法加载主类 IDEA`：删除被填成字面量 `IDEA` 的旧配置，改用上面内置项；`Project SDK` 选 JDK 11+，working directory 为 `$PROJECT_DIR$`。
+> 若报 `找不到或无法加载主类 IDEA`：删除被填成字面量 `IDEA` 的旧配置，改用上面内置项；`Project SDK` 选 JDK 1.8+，working directory 为 `$PROJECT_DIR$`。
