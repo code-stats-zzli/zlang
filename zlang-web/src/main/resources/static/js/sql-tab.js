@@ -29,7 +29,7 @@
 
       var replOut = App.$('sqlReplOutput');
       var replInput = App.$('sqlReplInput');
-      App.Repl.renderScenarios(App.$('sqlReplScenarios'), replOut);
+      App.Repl.bindGroupFilter(App.$('sqlReplGroup'), App.$('sqlReplScenarios'), replOut);
       function runRepl() {
         var command = String(replInput.value || '').trim();
         if (!command) return;

@@ -67,7 +67,7 @@
 
       var replOut = App.$('runtimeReplOutput');
       var replInput = App.$('runtimeReplInput');
-      App.Repl.renderScenarios(App.$('runtimeReplScenarios'), replOut);
+      App.Repl.bindGroupFilter(App.$('runtimeReplGroup'), App.$('runtimeReplScenarios'), replOut);
       function runRuntimeRepl() {
         var command = String(replInput.value || '').trim();
         if (!command) return;
