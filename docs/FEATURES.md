@@ -1,0 +1,260 @@
+# 语言与 SQL 特性全览
+
+> 从 [README](../README.md) 下沉的详细能力说明：单一内核、类 Java 语法、SQL 实时修改、标准库与并发安全边界。
+
+### 一、核心特点（先看这里）
+
+#### 特点 1：实时运行，改完即跑
+
+源码不需要先编译成字节码才能跑。加载 → 类型检查 → 直接解释执行，也可以走编译后的 `.zbc`。更关键的是**运行目录可热重载**：改了源码重新加载，对象堆、GC、函数表都在同一个引擎里延续。
+
+```bash
+java -jar zlang-core/target/z.jar                         # 零参数：加载示例立即运行
+java -jar zlang-core/target/z.jar --demo                  # 动态渲染热重载演示
+```
+
+#### 特点 2：像 SQL 一样修改语言本身
+
+这是 Z 与其他嵌入式语言最大的不同。类不是编译期写死的结构，而是**可持久化的数据**：
+
+```sql
+-- 运行中创建一个类
+CREATE CLASS Counter (value int DEFAULT 0, step int DEFAULT 1);
+
+-- 运行中给这个类加一个方法（方法体就是一段 Z 源码）
+ALTER CLASS Counter ADD METHOD doubleValue AS
+  "public int doubleValue() { return this.value * 2; }";
+
+-- 运行中插入对象、调用刚加的方法
+INSERT INTO Counter (value, step) VALUES (10, 2) RETURN OID;
+CALL @1.doubleValue();        -- 立刻返回 20
+SELECT OID, value FROM Counter WHERE value >= 10;
+```
+
+每一次 DDL 都会把类定义**重新渲染成 Z 源码，再走同一套 `Parser + Sema` 校验**。所以"改类"和"写源码"用的是同一个类型系统，不会出现两套规则漂移。字段类型也能改，已有对象自动迁移：
+
+```sql
+ALTER CLASS Counter MODIFY FIELD step FROM int TO long;   -- checked 转换，溢出则回滚
+ALTER CLASS Counter ADD FIELD tag char DEFAULT 'A';       -- 老对象补默认值
+ALTER CLASS Counter DROP FIELD tag;
+```
+
+#### 特点 3：SQL 建的类，源码里直接 `new`
+
+`z.host.ZHost` 把 SQL Catalog 里的类渲染成 Z 源码，拼在你的程序前面。于是 SQL 定义的类型对源码完全可见：
+
+```java
+ZHost host = new ZHost(Paths.get(".zrun"));
+host.sql("CREATE CLASS Acc (total int DEFAULT 0);");
+host.execute("public static void main() { Acc a = new Acc(2); print(a.total); }");
+```
+
+#### 特点 4：批量执行与源码直跑（`RUN`）
+
+SQL 不只是查数据，还能**执行逻辑**：
+
+```sql
+ALTER CLASS Acc ADD METHOD bump AS $$public int bump(int x) {
+  this.total = this.total + x;
+  return this.total;
+}$$;
+RUN CLASS Acc CALL bump(2);          -- 遍历该类所有实例执行方法
+
+RUN SOURCE $$public static void main() { print(42); }$$;   -- 直接跑一段 Z 程序
+```
+
+`$$...$$` 是原样代码块，里面的换行、`"`、`;` 都不用转义。`RUN` 是执行求值，不写 WAL，重启不会重放历史执行。
+
+#### 特点 5：单一内核，双语法，八类型
+
+- **一种内核，两种语法**：类 Java 语法是当前示例与生成代码的默认语法；早期 `fn/var/->` v1 语法仅保留兼容和历史回归，后续废弃。两者解析到同一套 AST，共享类型检查器与解释器。
+- **八种基础类型**：`byte short int long float double char boolean`，含 checked 类型转换。
+- **双执行模式**：同一程序可在 AST 解释器与字节码 VM 上跑出逐字节一致的结果（有测试保证不漂移）。
+- **对象堆 + GC**：标记-清除、可插拔根集、free list 复用。
+- **持久化恢复**：`.zrun` 目录存类定义、对象数据、WAL、快照，重启后自动恢复。
+
+#### 特点 6：独立类库（按类编译 `.zbc`，调用方无需源码）
+
+- **命名空间**：`package` / `import` / 全限定名；`import std.util.Counter;` 后可直接 `new Counter(...)`、`Counter.of(9)`。
+- **语言地基**：`T[]` 数组与下标、`extern` 原生函数白名单、类继承 `extends` 与虚方法重写、`abstract` 类与方法、`static` 字段与 `static {}`、`final` 类/方法/字段/参数、`synchronized` 对象/数组监视器、接口 `implements`、`try/catch/finally/throw` 与 `try (AutoCloseable r = ...)`、类级泛型 `<T>`（类型擦除）、`enum` 枚举与 `switch`、`@interface` 注解与运行期读取、8 个包装类与自动装箱拆箱、构造器重载与 `this(...)` 委托、增强 `for (T x : array | iterable)`、`instanceof` 类型判断。
+- **稳定编译产物**：ZBC3 v9 二进制格式（magic + 常量池 + 类型化签名 + 注解元数据 + `final`/`abstract`/`@interface` 标记 + 全部构造器签名 + 类/方法级泛型参数与上界 + 未擦除的方法泛型签名 + 接口 `default` 标记 + `throwsTypes` 受检异常声明），按类产出 `.zbc`；`Sema` 直接从 `.zbc` 读取符号表，调用方**不需要库源码**。
+- **双模式一致**：源码直跑通过 `LibraryBridge` 调用同一份 `.zbc`，编译执行由 `Vm` 直接执行；库对象与源码对象共享同一 `ObjectTable` 与统一 OID；类库回调源码对象（如 `Comparator`）通过 `Vm.MethodCallback` 回派解释器。
+- **标准目录**：标准类库源码与构建工具统一放在 `stdlib/`（按 package 分子目录，共 212 个 Z 源码类），不放 `examples/`；`String` 仍由内核内置，异常体系由 `stdlib/std/lang/` 的 Z 源码实现（内核仅保留未加载类库时的兼容引导签名）。
+
+```bash
+./mvnw clean package            # 自动把 212 个标准类打成 z/stdlib/stdlib.zbc 内嵌进 zlang-core/target/z.jar
+bash stdlib/build.sh            # stdlib/std/**/*.z -> build/stdlib/lib/**/*.zbc（212 个标准类，z.stdlib 3.5.0）
+bash stdlib/test.sh             # Z 源码级标准库测试（ztest，61 个用例）
+bash examples/zbc/build.sh      # 构建标准库 -> app.zbc2 -> 运行，输出覆盖全部标准库
+```
+
+**开箱即用（无需 `--lib` 与外部 `.zbc`）**：`z.jar` 已内嵌完整标准库（`/z/stdlib/stdlib.zbc`，含 212 个类与 `zlib.json`）。
+
+```bash
+java -jar zlang-core/target/z.jar --stdlib Main.z                 # 源码直跑 + 全量标准库
+java -jar zlang-core/target/z.jar --stdlib demos/dynamic-render    # 目录加载运行
+java -cp zlang-core/target/z.jar z.compiler.Main --stdlib Main.z -o Main.zbc2
+java -cp zlang-core/target/z.jar z.vm.Main Main.zbc2 --stdlib      # 编译执行同样自带标准库
+java -cp zlang-core/target/z.jar z.engine.ZTestMain --stdlib stdlib/tests/reflection_tools.z
+# Java 宿主 API：ZEngine.withStandardLibrary(System.out::println) 或 ZbcLibrary.standard()
+```
+
+#### 特点 6A：标准类库（`stdlib/`，Z 语言实现）
+
+| 包 | 主要内容 |
+|---|---|
+| `std.lang` | 8 个包装类（`Boolean/Byte/Character/Short/Integer/Long/Float/Double`，含 `parseInt/parseLong/compare` 等 Java 风格别名）、`StringBuilder`（`char[]` 可变缓冲）、`System`（`out/err` 标准流、时间、属性、`arraycopy`、受控 `exit`）与 41 个异常/错误类（`Throwable/Exception/RuntimeException/Error/...` 及其子类） |
+| `std.util` | `function.*`（Java 8 全部 43 个函数式接口）、`Stream`、`List/ArrayList`、`Map/HashMap`、`Set/HashSet`、`Objects`、`Optional`、`Arrays.sort`、`ArrayUtil`、`Counter`、`IntList`、`Pair`、`StringList`；`Iterator/Iterable/Comparator/Queue/Deque`、`ArrayListIterator/HashSetIterator/ArrayIterator`、`Collections`（sort/reverse/shuffle/fill/max/min）、`LinkedList`、`ArrayDeque`、`LinkedHashMap`、`TreeMap`、`TreeSet` |
+| `std.text` | `Strings`（`split/join/format/startsWith/endsWith/repeat/...`）与内置 `String` 扩展 |
+| `std.reflect` | `Annotations`（运行期读取类/方法/字段注解与 `@interface` 默认值）、`Class/Method/Field`（受限反射：只操作已加载 Z 类与 Z 对象，禁止触达宿主 Java 类） |
+| `std.io` | `AutoCloseable`、`InputStream/OutputStream`、`Reader/Writer` 基础接口；`ByteArray*`、`FileInputStream/FileOutputStream`、`FileReader/FileWriter`、`BufferedReader/BufferedWriter`、`PrintStream`、`StdoutStream/StderrStream` 继承实现；`File/Path/Files/Stdio/Console`；`ObjectSerializer` 长度前缀二进制对象序列化；`RandomAccessFile` 随机访问；`Resources` 授权根目录只读资源查询与读取 |
+| `std.net` / `std.codec` / `std.regex` | `HttpClient`（GET/POST/HEAD/文件下载，支持 HTTPS）、`Socket`、`Uri`；`Base64/Hex/UrlCodec/Charsets/Zip`；`Pattern/Matcher/Regex` |
+| `std.json` / `std.log` | `JsonValue` 值树 + `JsonParser` 递归下降解析/序列化；`ObjectJson` 任意 Z 对象 ↔ JSON 无损编解码；`Logger` 级别日志 |
+| `std.time` | `Clock/Time`、`Duration`、`Instant`、`LocalDate`、`LocalTime`、`LocalDateTime`、`Period`、`ZoneOffset`、`OffsetTime`、`OffsetDateTime`、`Year`、`YearMonth`、`MonthDay`、`Month`、`DayOfWeek`、`ChronoUnit`、`DateTimeFormatter`、`ZoneId`/`ZonedDateTime`、`DateTimeException` |
+| `std.math` / `std.concurrent` / `std.test` | `Math/MathExt`；`Mutex/AtomicInt/AtomicLong/Thread/ReentrantLock/Semaphore/CountDownLatch/ConcurrentHashMap/ThreadLocal/Callable/Future/ExecutorService`；`Assert`（`assertTrue/assertEquals/assertThrows` 等断言库） |
+
+#### 特点 7：多线程与并发
+
+- **宿主地基**：`ExecutionGate` 读写锁（多读者并发、单写者独占，写锁作 GC 安全点）；`ObjectStore` 线程安全 OID 与字符串驻留；`ObjectHeap` 同步分配/回收，支持多解释器帧共同注册 GC 根；`StaticStore` 按类初始化互斥量。
+- **语言级同步**：`synchronized (objOrArray) { ... }` 绑定可重入对象监视器，源码直跑与 ZBC3 字节码 VM 共用 `Monitors`；异常、`return`、`break`、`continue` 均安全释放监视器。
+- **标准并发库**：`std.concurrent`（`Mutex` / `AtomicInt` / `Thread`），配合 `concurrent.*` 原生白名单；`Thread("worker")` 启动独立 Z 调用帧执行无参顶层函数或 `ClassName.staticMethod`，共享统一对象表、静态字段与监视器。
+- **安全边界**：`NativeRegistry.standard()` 注册全部官方签名（保证标准库离线编译），但文件系统与网络能力在运行期默认拒绝，需宿主显式授权：`ZEngine.withFileSystem(root)` / `ZEngine.withCapabilities(sink, fsRoot, args, allowNetwork)` 或 CLI `--fs-root dir`、`--net`、`--args ...`；所有路径被限制在授权根目录内，禁止 `../` 穿越。线程启动器仅由 `ZEngine` 装配，编译与类库加载可离线完成。
+
+```java
+import std.concurrent.AtomicInt;
+import std.concurrent.Thread;
+
+public class Shared { public static AtomicInt counter = new AtomicInt(0); }
+public static void worker() {
+    for (int i = 0; i < 200; i++) Shared.counter.incrementAndGet();
+}
+public static void main() {
+    Thread[] ts = new Thread[4];
+    for (int i = 0; i < 4; i++) { ts[i] = new Thread("worker"); ts[i].start(); }
+    for (int i = 0; i < 4; i++) ts[i].join();
+    print(Shared.counter.get()); // 800
+}
+```
+
+
+### 三、功能操作
+
+#### 3.1 语言能写什么
+
+```java
+public class Counter {
+    private int value;
+    private int step;
+
+    public Counter(int value, int step) {
+        this.value = value;
+        this.step = step;
+    }
+
+    public int inc() {
+        this.value = this.value + this.step;
+        return this.value;
+    }
+}
+
+public static int factorial(int n) {
+    if (n <= 1) return 1;
+    return n * factorial(n - 1);
+}
+
+public static void main() {
+    byte b = 1;  short s = 2;  int i = b + s;
+    long l = i + 3L;  float f = 1.5f;  double d = f + 2.0d;
+    char c = 'A';  boolean ok = true;
+    Counter counter = new Counter(10, 2);
+    print(counter.inc());
+    for (int k = 0; k < 3; k++) print(k);
+}
+```
+
+已实现：类 / 字段 / 构造器 / 方法 / 方法重载（按签名区分）/ 访问控制、`if/else`、`for/while/do/break/continue`、三元、复合赋值、强转、位运算、递归、方法链、短路逻辑、对象引用、标准库 `String` 与 GC。
+
+**标准库 `String`（ZObject 类）**：`"hello"` 字面量按内容驻留进统一 `ObjectStore`（占 oid、进关系图、计入 `count(String)`）；`+` 拼接生成非驻留新对象，由 GC 回收；`==` 按内容比较；内置方法 `length / charAt / substring / equals / isEmpty / indexOf / concat / parseInt / toString`；`print(String)` 输出原文；SQL 字段类型 `String` 支持默认值与持久化往返。规格见 `spec/String-standard-library-design.md`，示例见 `demos/string-demo/main.z`。
+
+**内置 `count(类名)`**：查询统一数据平面中该类的当前实例数，返回 `int`。参数是类名标识符（如 `count(Sensor)`、`count(String)`），源码直跑与编译执行两种模式都支持。循环示例 `demos/live-graph/main.z` 就用它自行判断——每类达到 100 个实例即 `return` 不再 `new`，对象数量由示例代码掌控，而非引擎底层强制拦截。
+
+**统一对象表**：`ObjectHeap` 直接建在 `ObjectStore` 上，运行时 `new` 的对象与 SQL `INSERT` 的对象共用唯一 oid 分配器，不再有静态 `ZObject.NEXT_OID` 与事后搬运。
+
+#### 3.2 SQL 能做什么
+
+**类与 Schema**
+
+```sql
+CREATE CLASS Counter (value int DEFAULT 0, step int DEFAULT 1);
+CREATE OR REPLACE CLASS Counter FROM SOURCE "public class Counter { ... }";
+DESCRIBE CLASS Counter;
+SHOW CLASSES;
+DROP CLASS Counter;
+ALTER CLASS Counter ADD FIELD tag char DEFAULT 'A';
+ALTER CLASS Counter DROP FIELD tag;
+ALTER CLASS Counter MODIFY FIELD step FROM int TO long;
+ALTER CLASS Counter ADD METHOD doubleValue AS "public int doubleValue() { return this.value * 2; }";
+ALTER CLASS Counter DROP METHOD doubleValue;
+```
+
+**对象增删改查**
+
+```sql
+INSERT INTO Counter (value, step) VALUES (10, 2) RETURN OID;
+SELECT OID, value, step FROM Counter WHERE value >= 10 AND step < 5;
+UPDATE Counter SET value = 99 WHERE OID = @1;
+DELETE FROM Counter WHERE OID = @1;
+```
+
+`WHERE` 支持 `= != <> < <= > >=`、`IS NULL / IS NOT NULL`、`AND / OR`。字段支持八种基础类型与 `String` 引用类型，字面量含 `123 / 123L / 1.5f / 1.5d / 'A' / "hello" / true / false / null / @1`。
+
+**调用方法 / 批量执行**
+
+```sql
+CALL @1.inc();
+CALL @1.setStep(5);
+RUN CLASS Acc CALL bump(2);
+RUN SOURCE $$public static void main() { print(42); }$$;
+```
+
+**事务与持久化**
+
+```sql
+BEGIN;
+INSERT INTO Counter (value) VALUES (1);
+COMMIT;        -- ROLLBACK 丢弃变更；COMMIT 先写 WAL 再安装
+CHECKPOINT;    -- 写全量快照
+SHOW COMMANDS;
+SHOW STATUS;
+EXIT;
+```
+
+失败命令不写 WAL，只读命令不写 WAL，重启从 `.zrun` 恢复。
+
+#### 3.3 宿主 API（统一数据引擎）
+
+数据面板已整体迁入 `z.db.data.*`，zdb 现由一个统一引擎同时承载两套执行能力：
+
+| 门面 | 用途 | 特点 |
+|---|---|---|
+| `z.host.ZHost` | 源码引擎 + SQL 数据面板 | SQL 建的类源码可见、批量 RUN、运行态快照（含 SQL 执行日志） |
+| `z.host.SourceClasses` | 源码类块抽取 | 按 `class` 声明切出完整类块，Web 代码页创建类与命令行调试入口共用 |
+| `z.db.ZdbDataEngine` | 统一数据引擎 | 一个实例同时跑对象数据面板与关系表两套 SQL |
+| `z.db.ZdbEngine` | 纯关系表引擎 | `CREATE TABLE`、B+Tree 索引、表锁、UndoLog、JDBC |
+
+```java
+try (ZdbDataEngine engine = ZdbDataEngine.open(Paths.get(".zrun"))) {
+    // 对象数据面板：可持久化、可实时改类、CALL 源码方法
+    engine.dataSql("CREATE CLASS Counter (value int DEFAULT 0); INSERT INTO Counter (value) VALUES (10);");
+    // 关系表：内存表 SQL
+    engine.tableSqlAndPrint("CREATE TABLE t (id INT PRIMARY KEY);", System.out);
+}
+```
+
+包结构映射（旧入口 `z.sql.Main` 保留为薄适配，转发到新实现）：
+
+```text
+z.sql.*      → z.db.data.sql.*       SQL AST / Lexer / Parser / 多语句切分 / ZsqlMain
+z.console.*  → z.db.data.engine.*    SqlEngine / SqlResult / SchemaSource / Repl
+z.store.*    → z.db.data.store.*     Catalog / ClassDef / ObjectStore / 持久化 / JSON
+```

@@ -4,3 +4,23 @@
 {"seq":4,"schemaVersion":1,"normalized":"INSERT INTO Counter (value, step) VALUES (0, 0) RETURN OID;","ts":"2026-12-10T11:03:46.636503300Z"}
 {"seq":5,"schemaVersion":1,"normalized":"INSERT INTO Point (x, y) VALUES (0, 0) RETURN OID;","ts":"2026-12-10T11:03:46.640007300Z"}
 {"seq":6,"schemaVersion":1,"normalized":"INSERT INTO Box (value) VALUES (0) RETURN OID;","ts":"2026-12-10T11:03:46.642455200Z"}
+{"seq":7,"schemaVersion":2,"normalized":"CREATE OR REPLACE CLASS Counter FROM SOURCE \"public class Counter {\\n private int value;\\n private int step;\\n\\n public Counter(int value, int step) {\\n this.value = value;\\n this.step = step;\\n }\\n\\n public int inc() {\\n this.value = this.value + this.step;\\n return this.value;\\n }\\n\\n public long asLong() {\\n long result = this.value;\\n return result;\\n }\\n}\";","ts":"2026-12-24T00:59:57.983543400Z"}
+{"seq":8,"schemaVersion":2,"normalized":"CREATE OR REPLACE CLASS Point FROM SOURCE \"public class Point {\\n public int x;\\n public int y;\\n\\n public Point(int a, int b) {\\n this.x = a;\\n this.y = b;\\n }\\n\\n public int sum() {\\n return this.x + this.y;\\n }\\n\\n public void move(int dx, int dy) {\\n this.x = this.x + dx;\\n this.y = this.y + dy;\\n }\\n}\";","ts":"2026-12-24T00:59:58.000557400Z"}
+{"seq":9,"schemaVersion":2,"normalized":"CREATE OR REPLACE CLASS Box FROM SOURCE \"public class Box {\\n public int value;\\n\\n public Box(int v) {\\n this.value = v;\\n }\\n}\";","ts":"2026-12-24T00:59:58.004620600Z"}
+{"seq":10,"schemaVersion":2,"normalized":"DELETE FROM Counter WHERE OID = @1;","ts":"2026-12-24T00:59:58.012967500Z"}
+{"seq":11,"schemaVersion":2,"normalized":"INSERT INTO Counter (value, step) VALUES (0, 0) RETURN OID;","ts":"2026-12-24T00:59:58.022287400Z"}
+{"seq":12,"schemaVersion":2,"normalized":"DELETE FROM Point WHERE OID = @2;","ts":"2026-12-24T00:59:58.025375100Z"}
+{"seq":13,"schemaVersion":2,"normalized":"INSERT INTO Point (x, y) VALUES (0, 0) RETURN OID;","ts":"2026-12-24T00:59:58.027599900Z"}
+{"seq":14,"schemaVersion":2,"normalized":"DELETE FROM Box WHERE OID = @3;","ts":"2026-12-24T00:59:58.029682Z"}
+{"seq":15,"schemaVersion":2,"normalized":"INSERT INTO Box (value) VALUES (0) RETURN OID;","ts":"2026-12-24T00:59:58.032972300Z"}
+{"seq":16,"schemaVersion":2,"normalized":"UPDATE Counter SET step = 2 WHERE OID = @1","ts":"2026-12-24T00:59:58.114338900Z"}
+{"seq":17,"schemaVersion":3,"normalized":"CREATE OR REPLACE CLASS Counter FROM SOURCE \"public class Counter {\\n private int value;\\n private int step;\\n\\n public Counter(int value, int step) {\\n this.value = value;\\n this.step = step;\\n }\\n\\n public int inc() {\\n this.value = this.value + this.step;\\n return this.value;\\n }\\n\\n public long asLong() {\\n long result = this.value;\\n return result;\\n }\\n}\";","ts":"2026-12-24T01:00:02.081079500Z"}
+{"seq":18,"schemaVersion":3,"normalized":"CREATE OR REPLACE CLASS Point FROM SOURCE \"public class Point {\\n public int x;\\n public int y;\\n\\n public Point(int a, int b) {\\n this.x = a;\\n this.y = b;\\n }\\n\\n public int sum() {\\n return this.x + this.y;\\n }\\n\\n public void move(int dx, int dy) {\\n this.x = this.x + dx;\\n this.y = this.y + dy;\\n }\\n}\";","ts":"2026-12-24T01:00:02.090123200Z"}
+{"seq":19,"schemaVersion":3,"normalized":"CREATE OR REPLACE CLASS Box FROM SOURCE \"public class Box {\\n public int value;\\n\\n public Box(int v) {\\n this.value = v;\\n }\\n}\";","ts":"2026-12-24T01:00:02.093339700Z"}
+{"seq":20,"schemaVersion":3,"normalized":"DELETE FROM Counter WHERE OID = @4;","ts":"2026-12-24T01:00:02.099630700Z"}
+{"seq":21,"schemaVersion":3,"normalized":"INSERT INTO Counter (value, step) VALUES (0, 0) RETURN OID;","ts":"2026-12-24T01:00:02.105996300Z"}
+{"seq":22,"schemaVersion":3,"normalized":"DELETE FROM Point WHERE OID = @5;","ts":"2026-12-24T01:00:02.109557400Z"}
+{"seq":23,"schemaVersion":3,"normalized":"INSERT INTO Point (x, y) VALUES (0, 0) RETURN OID;","ts":"2026-12-24T01:00:02.111566Z"}
+{"seq":24,"schemaVersion":3,"normalized":"DELETE FROM Box WHERE OID = @6;","ts":"2026-12-24T01:00:02.113565400Z"}
+{"seq":25,"schemaVersion":3,"normalized":"INSERT INTO Box (value) VALUES (0) RETURN OID;","ts":"2026-12-24T01:00:02.115438700Z"}
+{"seq":26,"schemaVersion":3,"normalized":"UPDATE Counter SET step = 2 WHERE OID = @4","ts":"2026-12-24T01:00:02.151726500Z"}

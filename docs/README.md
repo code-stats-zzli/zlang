@@ -1,0 +1,41 @@
+# 文档索引
+
+按读者角色组织。第一次接触建议从 [快速开始](QUICKSTART.md) 与 [语言与 SQL 特性全览](FEATURES.md) 入手。
+
+## 使用者
+
+| 文档 | 内容 |
+|---|---|
+| [快速开始](QUICKSTART.md) | 环境要求、构建、30 秒体验、源码直跑 / 编译执行 / SQL 热改最小路径 |
+| [语言与 SQL 特性全览](FEATURES.md) | 单一内核、核心特点、类 Java 语法、SQL 语法、标准库清单、并发与安全边界 |
+| [CLI 参考](CLI-REFERENCE.md) | 全部命令行入口、SQL 控制台实操、IntelliJ IDEA 运行配置 |
+| [示例清单](../examples/README.md) | 按能力分类的示例、运行命令与 v1 兼容示例说明 |
+| [Web 演示台](WEB-DEMO.md) | HTML/JS 演示台功能与 REST API 列表 |
+
+## 贡献者
+
+| 文档 | 内容 |
+|---|---|
+| [项目结构与边界](PROJECT-STRUCTURE.md) | 模块依赖图、目录结构、依赖约束、测试结构、兼容性矩阵、工程待办 |
+| [贡献指南](../CONTRIBUTING.md) | 开发环境、测试命令、PR 流程、Z 源码格式约定 |
+| [AI 维护规则](../AGENTS.md) | 不可违反的分层边界、工作方式与验证清单 |
+| [行为准则](../CODE_OF_CONDUCT.md) | 社区互动基本规范 |
+| [架构目标与扩展点](ARCHITECTURE.md) | 目标架构设计 |
+| [AI 使用说明](AI-USAGE.md) | 详细任务路由、任务卡模板与代码生成规则 |
+| [单模块架构与路线图](../DESIGN.md) | 历史设计文档 |
+
+## 集成者
+
+| 文档 | 内容 |
+|---|---|
+| [公共 API 稳定性政策](API-STABILITY.md) | 对外入口成熟度（stable / experimental / frozen）与语义化版本策略 |
+| [架构目标与扩展点](ARCHITECTURE.md) | 内核边界、扩展点与集成方式 |
+| [Web 演示台 REST API](WEB-DEMO.md#rest-api) | HTTP 接口契约与运行态快照 |
+| [ZBC3 格式规格](../spec/zbc-format.md) | 字节码二进制格式（第 5 节为 ZBC3 按类格式） |
+
+## 设计规格（`spec/`）
+
+- [Z2 完整设计](../spec/Z2-Java-SQL-Design.md)：Java 语法、八类型、SQL 实时修改
+- [String 标准库设计](../spec/String-standard-library-design.md)
+- [Schema 引擎设计](../spec/schema-engine-design.md) · [SQL 命令引擎设计](../spec/sql-command-engine-design.md)
+- [Z-Language v1 规格](../spec/Z-Language.md)（历史兼容语法）
