@@ -69,15 +69,13 @@
     },
     {
       id: 'locks', group: 'lang', title: '锁与原子计数',
-      desc: '用 synchronized 保护原子计数，并用 Mutex 演示可重入锁。',
+      desc: '用 synchronized 保护原子计数，并演示同一次执行内的可重入锁。',
       steps: [
         'std.concurrent.AtomicInt hits = new std.concurrent.AtomicInt(0);',
         'synchronized (hits) { hits.incrementAndGet(); hits.incrementAndGet(); }',
         'hits.get();',
         'std.concurrent.Mutex m = new std.concurrent.Mutex();',
-        'm.lock();',
-        'm.tryLock();',
-        'm.unlock();'
+        'synchronized (m) { print(m.tryLock()); }'
       ]
     },
     {
@@ -184,18 +182,47 @@
     return null;
   }
 
+  /** help 是本地指令，四个终端行为一致，不占用会话状态。 */
+  function helpText(topic) {
+    var key = String(topic || '').trim().toLowerCase();
+    if (key === 'examples' || key === '示例' || key === '交互示例') {
+      var lines = [];
+      GROUPS.forEach(function (g) {
+        if (g.id === 'all') return;
+        lines.push('【' + g.title + '】');
+        SCENARIOS.forEach(function (sc) {
+          if (sc.group === g.id) lines.push('  ' + sc.title + '（' + sc.steps.length + ' 步）— ' + sc.desc);
+        });
+      });
+      return lines.join('\n') + '\n在终端上方按分类点击交互示例按钮可一键逐条运行。';
+    }
+    return 'help             显示本帮助\n'
+      + 'help examples     列出全部 Z 语言与数据交互示例\n'
+      + 'Z 语句            可直接输入 int x = 1; / x + 2; 与 SQL 混用，声明与赋值回显 [OK]，表达式回显结果\n'
+      + 'SQL 命令          支持 SELECT / INSERT / CREATE CLASS / ALTER CLASS / CALL / RUN / 事务等\n'
+      + '交互示例          上方下拉按「Z 语言 / 数据与热更新」筛选，一键运行 ' + SCENARIOS.length + ' 组示例';
+  }
+
   /** 提交单条 Z 或 SQL 命令到 /api/shell 并渲染到指定输出区，done 回传响应与是否成功。 */
   function submit(command, out, done) {
     appendEntry(out, 'command', '> ' + command);
+    if (/^help(\s|$)/i.test(String(command || '').trim())) {
+      appendEntry(out, 'info', helpText(String(command).trim().replace(/^help\s*/i, '')));
+      if (App.refreshStatus) App.refreshStatus();
+      if (done) done({ ok: true, shell: { output: [], results: [] } }, true);
+      return;
+    }
     App.api('/api/shell', { sessionId: App.sessionId, input: command }, function (data) {
       var failed = !data || data.ok === false;
       var shell = !failed ? (data.shell || {}) : {};
       var results = shell.results || [];
+      var errLines = (shell.output || []).filter(function (line) { return String(line).indexOf('错误:') === 0; });
       if (!failed) {
-        failed = results.some(function (r) { return r && r.ok === false; });
+        failed = errLines.length > 0 || results.some(function (r) { return r && r.ok === false; });
       }
       if (failed) {
-        appendEntry(out, 'error', '[ERR] ' + ((data && (data.error || data.message)) || '执行失败'));
+        appendEntry(out, 'error', '[ERR] ' + ((data && (data.error || data.message))
+          || errLines.join('\n') || '执行失败'));
       } else {
         var queries = App.queryRows ? App.queryRows(results) : [];
         if (queries.length && App.queryTablesHtml) {

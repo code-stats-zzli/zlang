@@ -287,7 +287,7 @@
     }
   ];
 
-  /** 多步交互示例由公共 App.Repl 提供，三个交互控制台共用同一份定义。 */
+  /** 多步交互示例由公共 App.Repl 提供，三个 Z + SQL 交互终端共用同一份定义。 */
   var SHELL_SCENARIOS = App.Repl.scenarios;
 
   var ALL_COMMANDS = [];
@@ -719,7 +719,7 @@
         + '输入时自动提示    关键字 / 类 / 字段 / 对象数据 / 方法\n'
         + 'Tab              采纳当前提示；↑/↓ 切换提示\n'
         + 'Enter            执行当前命令；Ctrl+Enter 直接执行\n'
-        + '交互控制台示例    上方下拉按「Z 语言 / 数据与热更新」筛选，一键运行 ' + SHELL_SCENARIOS.length + ' 组示例\n'
+        + '交互示例          上方下拉按「Z 语言 / 数据与热更新」筛选，一键运行 ' + SHELL_SCENARIOS.length + ' 组示例\n'
         + '右侧手册          全部 ' + ALL_COMMANDS.length + ' 条 SQL 命令，每条可复制或填入控制台');
       return;
     }
@@ -751,7 +751,18 @@
     } catch (e) { saved = null; }
     if (saved) applyWidth(parseInt(saved, 10));
 
+    /** 纵向堆叠时宽度偏好无效，清除内联尺寸，避免把宽度当作高度压扁控制台。 */
+    function isRowLayout() {
+      return workbench && window.getComputedStyle
+        && window.getComputedStyle(workbench).flexDirection === 'row';
+    }
+
     function applyWidth(width) {
+      if (!isRowLayout()) {
+        pane.style.width = '';
+        pane.style.flexBasis = '';
+        return;
+      }
       if (!isFinite(width)) return;
       var rect = workbench.getBoundingClientRect ? workbench.getBoundingClientRect() : { left: 0, width: 900 };
       var min = 260;
@@ -762,6 +773,7 @@
     }
 
     splitter.onmousedown = function (e) {
+      if (!isRowLayout()) return;
       dragging = true;
       splitter.classList.add('dragging');
       if (document.body) document.body.classList.add('sql-doc-resizing');

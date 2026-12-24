@@ -115,12 +115,10 @@ class ZDemoServiceScenarioTest {
                     "synchronized (hits) { hits.incrementAndGet(); hits.incrementAndGet(); }",
                     "hits.get();",
                     "std.concurrent.Mutex m = new std.concurrent.Mutex();",
-                    "m.lock();",
-                    "m.tryLock();",
-                    "m.unlock();"
+                    "synchronized (m) { print(m.tryLock()); }"
             });
             assertTrue(output(steps.get(2)).contains("2"), String.valueOf(steps.get(2)));
-            assertTrue(output(steps.get(5)).contains("true"), String.valueOf(steps.get(5)));
+            assertTrue(output(steps.get(4)).contains("true"), String.valueOf(steps.get(4)));
         } finally {
             service.destroy();
         }
@@ -263,7 +261,7 @@ class ZDemoServiceScenarioTest {
                 if (oid != null) lastOid = oid;
             } else {
                 List<String> output = output(step);
-                assertFalse(output.stream().anyMatch(s -> s.startsWith("错误:")), command + " => " + output);
+                assertFalse(output.stream().anyMatch(s -> s.contains("错误:")), command + " => " + output);
             }
             results.add(step);
         }
