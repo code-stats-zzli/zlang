@@ -135,7 +135,7 @@ java -cp zlang-core/target/z.jar z.engine.ZTestMain --stdlib stdlib/tests/reflec
 - **自动分流**：`ShellRouter` 按首标识符把 16 种 SQL 命令交给 `SqlEngine.sql()`，其余按 Z 脚本执行；`EXIT` 结束会话。
 - **真增量 REPL**：`Sema.Session` 全局符号表与 `Interpreter.globalEnv` 跨输入保留，变量、函数、类直接交互编程；每条输入只执行当前片段、不重放历史，因此 `new` 与方法调用不会重复产生对象。裸变量 `x`、`x;`、`c.value;`、`x + 1;` 与 `@1.inc();` 直接回显；失败片段回滚，不污染会话。
 - **共享对象与类热同步**：SQL Catalog 类在 Z 侧直接可用，`ALTER CLASS` 后自动同步类定义且不丢失变量；Z 创建的对象可由 SQL `SELECT` 查询，SQL 已插入的对象可在 Z 中用 `@<OID>` 直接读写字段或调用方法。
-- **批处理与 Web**：`--file session.zsh` 与 `--sql "..."` 复用同一逐行分流逻辑；Web 端 `POST /api/shell` 按 `sessionId` 隔离并复用同一持久会话，顶层「SQL」页、运行态「SQL」页和「SQL命令」页控制台均提供逐条 REPL 与 6 组一键交互示例，变量与对象跨面板互通。详见 [CLI 参考](CLI-REFERENCE.md#45-统一交互-shell-的输入分流规则)与 [Web 演示](WEB-DEMO.md)。
+- **批处理与 Web**：`--file session.zsh` 与 `--sql "..."` 复用同一逐行分流逻辑，REPL 启动时加载内嵌标准类库（212 个类）；Web 端 `POST /api/shell` 按 `sessionId` 隔离并复用同一持久会话，顶层「交互控制台」页、运行态「交互控制台」页和「命令手册」页左侧控制台均提供逐条 REPL 与 13 组一键示例，可按「Z 语言 / 数据与热更新」筛选，变量与对象跨面板互通。详见 [CLI 参考](CLI-REFERENCE.md#45-统一交互-shell-的输入分流规则)与 [Web 演示](WEB-DEMO.md)。
 
 #### 特点 7：多线程与并发
 
