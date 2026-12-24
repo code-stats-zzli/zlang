@@ -136,13 +136,22 @@ public final class ZShell {
             String code = bindOidRefs(snippet.trim());
             if (SessionBuffer.isDeclaration(code)) {
                 repl.declare(code);
+                out.accept(acknowledge(snippet));
             } else {
                 Object value = repl.eval(code);
                 if (expression && value != null) out.accept(Values.print(value));
+                else out.accept(acknowledge(snippet));
             }
         } catch (RuntimeException e) {
             out.accept("错误: " + e.getMessage());
         }
+    }
+
+    /** 声明、赋值与语句成功执行后也给出明确回显，避免交互界面看起来像没执行。 */
+    private static String acknowledge(String snippet) {
+        String single = snippet.trim();
+        if (single.indexOf('\n') >= 0) return "[OK] 多行片段已执行";
+        return single.length() > 120 ? "[OK] " + single.substring(0, 120) + "..." : "[OK] " + single;
     }
 
     /** 把 Z 输入里的 @OID 绑定到会话变量，直接引用 SQL 已存在的对象。 */

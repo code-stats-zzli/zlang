@@ -138,4 +138,31 @@ class ZShellTest {
         assertTrue(out.contains("5"), out.toString());
         assertFalse(out.contains("99"), out.toString());
     }
+
+    @Test
+    void everyStatementProducesVisibleOutput(@TempDir Path dir) throws Exception {
+        SqlEngine sql = SqlEngine.open(dir, line -> {});
+        List<String> out = new ArrayList<>();
+        ZShell shell = new ZShell(sql, out::add);
+
+        shell.execute("int n = 4;");
+        assertTrue(out.contains("[OK] int n = 4;"), out.toString());
+
+        out.clear();
+        shell.execute("n = n + 1;");
+        assertTrue(out.contains("[OK] n = n + 1;"), out.toString());
+
+        out.clear();
+        shell.execute("std.util.ArrayList<String> items = new std.util.ArrayList<String>();");
+        assertTrue(out.stream().anyMatch(s -> s.startsWith("[OK]")), out.toString());
+
+        out.clear();
+        shell.execute("items.add(\"a\");");
+        assertTrue(out.stream().anyMatch(s -> s.startsWith("[OK]")), out.toString());
+
+        out.clear();
+        shell.execute("n * 2;");
+        assertTrue(out.contains("10"), out.toString());
+        assertFalse(out.stream().anyMatch(s -> s.startsWith("[OK]")), out.toString());
+    }
 }
