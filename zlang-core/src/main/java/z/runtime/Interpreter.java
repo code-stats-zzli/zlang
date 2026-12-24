@@ -35,6 +35,8 @@ public final class Interpreter {
     private final StaticStore staticStore;
     /** 活动调用帧的局部环境，作为 GC 根集。 */
     private final Deque<Env> activeEnvs = new ArrayDeque<>();
+    /** 交互会话的持久全局环境：跨语句保留变量，并常驻 GC 根集。 */
+    private final Env globalEnv = new Env(null);
     /** GC 根集视图：遍历所有活动帧链中的对象引用。 */
     private final Iterable<Object> rootSource = () -> new Iterator<Object>() {
         private final Iterator<Env> envs = activeEnvs.iterator();
@@ -107,6 +109,7 @@ public final class Interpreter {
         this.bridge = bridge;
         this.staticStore = staticStore == null ? new StaticStore() : staticStore;
         if (heap != null) heap.addRootSource(rootSource);
+        activeEnvs.push(globalEnv);
         for (Ast.ClassDecl c : z.lang.Sema.builtinClasses()) {
             // 已加载类库提供了同名类时不再注册内核兼容引导类，避免遮蔽 std.lang.* 标准异常。
             if (bridge != null
@@ -259,6 +262,39 @@ public final class Interpreter {
         Ast.MethodDecl main = functions.get("main");
         if (main == null) throw new IllegalStateException("找不到顶层 main 函数");
         return call(main, null, args);
+    }
+
+    /** 增量注册交互会话新增的类与顶层函数，保留已有全局变量的运行时值。 */
+    public void installDeclarations(Ast.Program decl) {
+        for (Ast.ClassDecl c : decl.classes) {
+            classes.put(c.qualifiedName(), c);
+            List<String> parents = new ArrayList<>();
+            for (String raw : c.directParents()) {
+                String full = resolveClassName(raw);
+                parents.add(full == null ? raw : full);
+            }
+            directParents.put(c.qualifiedName(), parents);
+        }
+        for (Ast.MethodDecl f : decl.functions) functions.put(f.name, f);
+    }
+
+    /** 在持久全局环境上增量执行语句，返回最后一条表达式语句的值。 */
+    public Object evalRepl(List<Ast.Stmt> statements) {
+        Object last = null;
+        for (Ast.Stmt s : statements) {
+            if (s instanceof Ast.ExprStmt) {
+                last = eval(((Ast.ExprStmt) s).expr, globalEnv);
+            } else {
+                exec(s, globalEnv);
+                last = null;
+            }
+        }
+        return last;
+    }
+
+    /** 在持久全局环境上求值裸表达式并回传结果值。 */
+    public Object evalReplExpression(Ast.Expr expr) {
+        return eval(expr, globalEnv);
     }
 
     public Object call(Ast.MethodDecl method, ZObject self, List<Object> args) {
