@@ -42,6 +42,35 @@ class ZDemoServiceShellTest {
         }
     }
 
+    @SuppressWarnings("unchecked")
+    @Test
+    void shellKeepsVariablesWithoutReplayingSideEffects() {
+        ZDemoService service = new ZDemoService();
+        String session = service.newSession();
+        try {
+            Map<String, Object> created = service.shell(session, "CREATE CLASS Counter (value int DEFAULT 0);");
+            assertTrue(allOk((List<Map<String, Object>>) created.get("results")));
+            service.shell(session, "int x = 10;");
+            service.shell(session, "Counter c = new Counter(x);");
+
+            Map<String, Object> echo = service.shell(session, "x;");
+            assertTrue(((List<String>) echo.get("output")).contains("10"), String.valueOf(echo));
+            service.shell(session, "x = x + 5;");
+            echo = service.shell(session, "x");
+            assertTrue(((List<String>) echo.get("output")).contains("15"), String.valueOf(echo));
+
+            Map<String, Object> oid = service.shell(session, "@1.value;");
+            assertTrue(((List<String>) oid.get("output")).contains("10"), String.valueOf(oid));
+
+            Map<String, Object> select = service.shell(session, "SELECT OID, value FROM Counter;");
+            String rows = String.valueOf(select.get("results"));
+            assertTrue(rows.contains("@1") && rows.contains("10"), rows);
+            assertTrue(!rows.contains("@2"), rows);
+        } finally {
+            service.destroy();
+        }
+    }
+
     private static boolean allOk(List<Map<String, Object>> results) {
         return results != null && !results.isEmpty()
                 && results.stream().allMatch(r -> Boolean.TRUE.equals(r.get("ok")));
