@@ -58,6 +58,9 @@ class ZShellTest {
         out.clear();
         shell.execute("x");
         assertTrue(out.contains("10"), out.toString());
+        out.clear();
+        shell.execute("x;");
+        assertTrue(out.contains("10"), out.toString());
         shell.execute("x = x + 5;");
         out.clear();
         shell.execute("x");
