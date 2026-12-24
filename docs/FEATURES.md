@@ -118,20 +118,24 @@ java -cp zlang-core/target/z.jar z.engine.ZTestMain --stdlib stdlib/tests/reflec
 `java -jar zlang-core/target/z.jar --shell --dir .zrun` 进入单一交互会话，同一终端混输 Z 语句与 SQL 命令，共享同一 `ObjectStore`：
 
 ```text
-> int x = 2;
-> x + 3;
-5
 > CREATE CLASS Counter (value int DEFAULT 0);
-> INSERT INTO Counter (value) VALUES (10) RETURN OID;
-@1
+> ALTER CLASS Counter ADD METHOD inc AS "public int inc() { this.value = this.value + 1; return this.value; }";
+> int x = 10;
+> x
+10
 > Counter c = new Counter(x);
+> x = x + 5;
+> x;
+15
+> @1.inc();
+11
 > SELECT OID, value FROM Counter;
 ```
 
 - **自动分流**：`ShellRouter` 按首标识符把 16 种 SQL 命令交给 `SqlEngine.sql()`，其余按 Z 脚本执行；`EXIT` 结束会话。
-- **跨行状态**：`SessionBuffer` 按括号配平判断续行，累积顶层声明与 `main()` 语句，裸表达式自动回显；失败片段回滚，不污染历史。
-- **共享对象**：Z 输入前拼上 Catalog 类定义并交给绑定同一 `ObjectStore` 的 `ZEngine`；Z 创建的对象可由 SQL `SELECT` 查询，SQL 建的类在 Z 侧直接可用。
-- **批处理**：`--file session.zsh` 与 `--sql "..."` 复用同一逐行分流逻辑。详见 [CLI 参考](CLI-REFERENCE.md#45-统一交互-shell-的输入分流规则)。
+- **真增量 REPL**：`Sema.Session` 全局符号表与 `Interpreter.globalEnv` 跨输入保留，变量、函数、类直接交互编程；每条输入只执行当前片段、不重放历史，因此 `new` 与方法调用不会重复产生对象。裸变量 `x`、`x;`、`c.value;`、`x + 1;` 与 `@1.inc();` 直接回显；失败片段回滚，不污染会话。
+- **共享对象与类热同步**：SQL Catalog 类在 Z 侧直接可用，`ALTER CLASS` 后自动同步类定义且不丢失变量；Z 创建的对象可由 SQL `SELECT` 查询，SQL 已插入的对象可在 Z 中用 `@<OID>` 直接读写字段或调用方法。
+- **批处理与 Web**：`--file session.zsh` 与 `--sql "..."` 复用同一逐行分流逻辑；Web 端 `POST /api/shell` 按 `sessionId` 隔离并复用同一持久会话。详见 [CLI 参考](CLI-REFERENCE.md#45-统一交互-shell-的输入分流规则)与 [Web 演示](WEB-DEMO.md)。
 
 #### 特点 7：多线程与并发
 
