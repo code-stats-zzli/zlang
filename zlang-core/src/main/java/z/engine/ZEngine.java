@@ -2,6 +2,7 @@ package z.engine;
 
 import z.compiler.ZbcLibrary;
 import z.engine.api.LoadResult;
+import z.lang.ast.Ast;
 import z.runtime.ObjectTable;
 
 import java.io.IOException;
@@ -188,6 +189,18 @@ public final class ZEngine {
 
     public Object runMain() {
         return kernel.runMain();
+    }
+
+    /** 开启持久化交互会话：与引擎共享对象表、类库与静态存储，变量跨输入保留。 */
+    public ReplSession repl() {
+        return new ReplSession();
+    }
+
+    /** 增量 REPL 会话句柄；每次 eval 只执行当前输入，不重放历史。 */
+    public final class ReplSession {
+        public void declare(String source) { kernel.replDeclare(source); }
+        public Object eval(String source) { return kernel.replEval(source); }
+        public void syncClasses(List<Ast.ClassDecl> classes) { kernel.replSyncClasses(classes); }
     }
 
     /** main / invoke 之后仍存活的真实对象；宿主可据此同步到 SQL 对象库与关系图。 */

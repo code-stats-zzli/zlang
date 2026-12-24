@@ -19,6 +19,7 @@ import z.vm.Vm;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -43,6 +44,8 @@ final class EngineKernel {
     private Ast.Program program;
     private Interpreter interpreter;
     private ObjectHeap heap;
+    private ZbcLibrary library = ZbcLibrary.empty();
+    private Sema.Session replSession;
 
     EngineKernel(Consumer<String> output) {
         this(output, null, null, null, null, false);
@@ -89,6 +92,7 @@ final class EngineKernel {
 
     private void installLocked(List<String> sources, ZbcLibrary library) {
         ZbcLibrary libs = library == null ? ZbcLibrary.empty() : library;
+        this.library = libs;
         List<Ast.ClassDecl> classes = new ArrayList<>();
         List<Ast.MethodDecl> functions = new ArrayList<>();
         List<Ast.ExternDecl> externs = new ArrayList<>();
@@ -300,6 +304,69 @@ final class EngineKernel {
     }
 
     Ast.Program program() { return program; }
+
+    private Sema.Session ensureReplSession() {
+        if (replSession == null) {
+            List<Ast.ClassDecl> external = new ArrayList<>();
+            if (library != null) external.addAll(library.signatures());
+            if (program != null) external.addAll(program.classes);
+            replSession = new Sema.Session(external, NativeRegistry.standard());
+        }
+        return replSession;
+    }
+
+    /** 增量注册 REPL 中新增的类与顶层函数。 */
+    void replDeclare(String source) {
+        gate.read(() -> {
+            requireLoaded();
+            Ast.Program decl = Parser.parse(source);
+            ensureReplSession().checkDeclarations(decl);
+            interpreter.installDeclarations(decl);
+            List<Ast.ClassDecl> classes = new ArrayList<>(program.classes);
+            classes.addAll(decl.classes);
+            List<Ast.MethodDecl> functions = new ArrayList<>(program.functions);
+            functions.addAll(decl.functions);
+            program = new Ast.Program(program.packageName, program.imports, classes, functions, program.externs);
+            return null;
+        });
+    }
+
+    /** 在持久会话上增量执行语句，返回最后一条表达式语句的值。 */
+    Object replEval(String source) {
+        return gate.read(() -> {
+            requireLoaded();
+            String body = source.trim();
+            if (!body.endsWith(";") && !body.endsWith("}")) body += ";";
+            List<Ast.Stmt> stmts = Parser.parse("public static void main() { " + body + " }")
+                    .functions.get(0).body.statements;
+            Sema.Session sema = ensureReplSession();
+            sema.checkStatements(stmts);
+            Object value = interpreter.evalRepl(stmts);
+            sema.commitStatements(stmts);
+            return value;
+        });
+    }
+
+    /** 用最新类定义替换动态类（如 SQL Catalog 变更），保留会话全局变量。 */
+    void replSyncClasses(List<Ast.ClassDecl> classes) {
+        gate.read(() -> {
+            requireLoaded();
+            ensureReplSession().replaceClasses(classes);
+            Ast.Program decl = new Ast.Program("", Collections.emptyList(), classes,
+                    Collections.emptyList(), Collections.emptyList());
+            interpreter.installDeclarations(decl);
+            List<Ast.ClassDecl> merged = new ArrayList<>(program.classes);
+            for (Ast.ClassDecl c : classes) {
+                String full = c.qualifiedName();
+                merged.removeIf(x -> x.qualifiedName().equals(full));
+                merged.add(c);
+            }
+            program = new Ast.Program(program.packageName, program.imports, merged,
+                    program.functions, program.externs);
+            return null;
+        });
+    }
+
     int gcCount() { return heap == null ? 0 : heap.gcCount(); }
     int liveCount() { return heap == null ? 0 : heap.liveCount(); }
     int maxCallDepth() { return 0; }
