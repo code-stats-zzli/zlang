@@ -868,13 +868,21 @@
 
   function showHelp(topic) {
     var key = String(topic || '').trim().toLowerCase();
+    if (key === 'examples' || key === '示例' || key === '交互示例') {
+      appendEntry('info', SHELL_SCENARIOS.map(function (sc, i) {
+        return (i + 1) + '. ' + sc.title + '（' + sc.steps.length + ' 步）— ' + sc.desc;
+      }).join('\n') + '\n点击控制台上方「交互示例」按钮可一键逐条运行。');
+      return;
+    }
     if (!key) {
       appendEntry('info', 'help             显示本帮助\n'
+        + 'help examples     列出全部多步交互示例\n'
         + 'help <命令名>     查看某条命令的语法与示例\n'
         + 'Z 语句             可直接输入 int x = 1; / x + 2; 与 SQL 混用\n'
         + '输入时自动提示    关键字 / 类 / 字段 / 对象数据 / 方法\n'
         + 'Tab              采纳当前提示；↑/↓ 切换提示\n'
         + 'Enter            执行当前命令；Ctrl+Enter 直接执行\n'
+        + '交互示例          控制台上方按钮可一键运行 ' + SHELL_SCENARIOS.length + ' 组多步 Z + SQL 剧本\n'
         + '右侧手册          全部 ' + ALL_COMMANDS.length + ' 条命令，每条可复制或填入控制台');
       return;
     }
