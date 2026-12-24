@@ -93,3 +93,16 @@ EXIT;
 `z.Launcher` 的 Program arguments 支持：`--all` / `--dir <path>` / `--demo` / `--sql` / `--zdb` / `--debug` / `--help`。
 
 > 若报 `找不到或无法加载主类 IDEA`：删除被填成字面量 `IDEA` 的旧配置，改用上面内置项；`Project SDK` 选 JDK 1.8+，working directory 为 `$PROJECT_DIR$`。
+
+#### 4.5 统一交互 shell 的输入分流规则
+
+`z.shell.ShellRouter` 按首个标识符把输入分到不同执行器，只做路由、不解析语法：
+
+| 首标识符 | 分类 | 去向 |
+|---|---|---|
+| `SELECT` `INSERT` `UPDATE` `DELETE` `CREATE` `ALTER` `DROP` `SHOW` `DESCRIBE` `CALL` `RUN` `BEGIN` `COMMIT` `ROLLBACK` `CHECKPOINT`（大小写不敏感） | `SQL` | `SqlEngine.sql()` |
+| `EXIT` | `EXIT` | 结束会话 |
+| 其余首标识符或非标识符开头 | `Z` | Z 脚本执行器 |
+| 空行或全为 `--` / `//` 注释 | `EMPTY` / `COMMENT` | 忽略 |
+
+SQL 动词集合与 `SqlAst.Command` 的 16 种命令一一对应，Z 关键字与 SQL 动词无重叠。
