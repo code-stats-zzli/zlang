@@ -625,22 +625,35 @@ main: 4 次 join() → 等待所有 java.lang.Thread 结束
 ```text
 逐行输入 / --file / --sql
   → ShellRouter.classify        // 首标识符分流：SQL / Z / EXIT / EMPTY / COMMENT
-  → SQL：SqlEngine.sql(command)
+  → SQL：SqlEngine.sql(command) // Catalog 变更时由 ZShell 重新渲染类定义
     Z ：SessionBuffer.appendLine（括号/花括号配平 + 字符串/注释忽略）
-      → 拼 SchemaSource.renderClass(catalog.all()) + buffer.program()
-      → ZEngine.withStore(printed::add, () -> sql.store()).loadSource → runMain
-      → 只输出本次新增 print 行；成功 commit，失败 rollback
+      → @OID 改写为会话绑定变量（从 sql.store().get(oid) 取对象）
+      → 声明：ZEngine.ReplSession.declare → Parser.parse → Sema.Session.checkDeclarations
+                                                  → Interpreter.installDeclarations
+      → 语句：ZEngine.ReplSession.eval    → Parser.parse(main 包装)
+                                                  → Sema.Session.checkStatements（试检）
+                                                  → Interpreter.evalRepl（持久 globalEnv）
+                                                  → Sema.Session.commitStatements
+      → 裸表达式回显 Values.print(value)
 ```
 
-### 16.2 状态与边界
+### 16.2 持久会话的关键机制
+
+- **运行时持久环境**：`Interpreter.globalEnv` 在构造时常驻 `activeEnvs` 与 GC 根集，语句执行不再每次 `new Env(null)`；`evalRepl` 逐条执行当前输入，历史语句不重放，因此 `new` 与方法调用只产生一次副作用。
+- **类型检查持久会话**：`Sema.Session` 跨输入保留类表、函数表与 `TypeEnv globalEnv`。`checkStatements` 在 `new TypeEnv(globalEnv)` 试检作用域中检查，只有运行时成功后 `commitStatements` 才把新变量纳入全局符号表；`checkDeclarations` / `replaceClasses` 失败时回滚类表。
+- **Catalog 热同步**：`ZShell.ensureRepl()` 比较 `SchemaSource.renderClass` 渲染结果，变化时调用 `ReplSession.syncClasses` → `Sema.Session.replaceClasses` + `Interpreter.installDeclarations`，替换类定义而不清空 `globalEnv`。
+- **OID 对象绑定**：Z 输入中的 `@<数字>` 被改写为 `_sql_oid_<n>`，由 `ReplSession.bind` 同时向 `Interpreter.globalEnv` 写入对象值、向 `Sema.Session.defineGlobal` 写入 `ZType.ref(className)`，从而可直接读写 SQL 已插入对象的字段与方法。
+- **裸表达式回显**：`isBareExpression` 区分裸表达式与语句，返回 `evalRepl` 的值并用 `Values.print` 输出；`print(...)` 直接走引擎输出，不重复回显。
+
+### 16.3 状态与边界
 
 - `ShellRouter` 的 16 个 SQL 动词与 `SqlAst.Command` 一一对应；只做路由，不写 SQL 或语言解析规则。
-- `SessionBuffer` 区分顶层声明（类、函数）与 `main()` 语句，每次 Z 输入按历史重放，因此局部变量、顶层函数与语句历史跨行保留；裸表达式（如 `x + 2`）包装成 `print(x + 2);` 回显。
-- `ZShell` 属宿主编排层，依赖 `z.engine`、`z.db.data.engine`、`z.db.data.store` 等现有门面，不修改 `lang`/`compiler`/`runtime`/`db.data.sql`/`db.data.store` 任何规则。
+- `SessionBuffer` 只负责多行续行判断与片段累积；声明与语句的符号表由 `Sema.Session` / `Interpreter` 维护。
+- 增量 REPL 涉及 `z.lang.Sema.Session`、`z.runtime.Interpreter` 持久环境与 `z.engine.ZEngine.ReplSession`；`z.shell` 仍是宿主编排层，不定义语言/SQL/存储规则。
 - 单进程内 Z 与 SQL 串行交替、共享 `ObjectStore`；多进程并行须各用独立 `--dir`（`RuntimeDirectory` 无文件锁）。
-- 不要在 shell 里重复声明与 SQL Catalog 同名的类，应使用 `CREATE OR REPLACE CLASS ... FROM SOURCE`。
+- `ALTER CLASS` 生成全参构造器，新增字段后需用新参数表 `new` 对象；Web 端 `/api/shell` 复用同一会话实例，按 `sessionId` 隔离。
 
-源码速查：`z/shell/ShellRouter.java` · `SessionBuffer.java` · `ZShell.java` · `ZShellMain.java`。
+源码速查：`z/shell/ShellRouter.java` · `SessionBuffer.java` · `ZShell.java` · `ZShellMain.java` · `z/lang/Sema.java`（`Session`）· `z/runtime/Interpreter.java`（`evalRepl`）· `z/engine/ZEngine.java`（`ReplSession`）。
 
 ---
 
