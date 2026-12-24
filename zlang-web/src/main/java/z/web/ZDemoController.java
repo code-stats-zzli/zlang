@@ -121,6 +121,12 @@ public class ZDemoController {
         return call(() -> ok("results", service.sql(str(body, "sessionId"), str(body, "sql"))));
     }
 
+    /** 统一交互 shell：同一终端混输 Z 语句与 SQL 命令。 */
+    @PostMapping("/shell")
+    public Map<String, Object> shell(@RequestBody Map<String, Object> body) {
+        return call(() -> ok("shell", service.shell(str(body, "sessionId"), str(body, "input"))));
+    }
+
     /** 内置示例列表。 */
     @GetMapping("/examples")
     public Map<String, Object> examples() {
