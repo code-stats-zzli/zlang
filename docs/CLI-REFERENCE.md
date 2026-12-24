@@ -41,6 +41,10 @@ java -cp zlang-core/target/z.jar z.sql.Main --dir .zrun --file examples/sql/run-
 # ── 源码引擎 + SQL 调试控制台（加载示例后立即调试）──
 java -cp zlang-core/target/z.jar z.EngineSqlDebugMain              # 进入 REPL
 java -jar zlang-core/target/z.jar --debug                          # 统一启动器转发
+
+# ── Z 脚本 + SQL 统一交互 shell ──
+java -jar zlang-core/target/z.jar --shell --dir .zrun              # 混输 Z 语句与 SQL 命令
+java -cp zlang-core/target/z.jar z.shell.ZShellMain --sql "int x = 2; x + 3; SHOW CLASSES;"
 java -cp zlang-core/target/z.jar z.EngineSqlDebugMain --sql "SHOW CLASSES; CALL @1.inc();"
 
 # ── zdb 内嵌内存数据库 ──
