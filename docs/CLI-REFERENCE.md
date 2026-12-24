@@ -108,3 +108,5 @@ EXIT;
 SQL 动词集合与 `SqlAst.Command` 的 16 种命令一一对应，Z 关键字与 SQL 动词无重叠。
 
 Z 输入由 `z.shell.SessionBuffer` 缓冲：按括号/花括号配平判断多行续行（忽略字符串与注释），把顶层类与函数声明归入声明区、其余语句归入 `main()` 语句区，拼成一份完整 Z 程序交给引擎；执行失败时丢弃当前片段，不污染会话历史。
+
+`z.shell.ZShell` 负责编排：SQL 命令直接调用 `SqlEngine.sql()`；Z 输入前面拼上 `SchemaSource` 渲染的 SQL Catalog 类定义，再交给绑定同一 `ObjectStore` 的 `ZEngine` 加载执行。裸表达式（如 `x + 2`）自动包装为 `print(x + 2);` 回显。每次 Z 输入按会话历史重放，只输出本次新增的 `print` 行；SQL 创建的对象与类在 Z 侧可见，Z 创建的对象可由 SQL `SELECT` 查询。不要在 shell 中重复声明与 SQL Catalog 同名的类，改用 `CREATE OR REPLACE CLASS ... FROM SOURCE`。
