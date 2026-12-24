@@ -116,6 +116,7 @@ Z 输入由 `z.shell.SessionBuffer` 按括号/花括号配平判断多行续行�
 - **变量与声明持久化**：`Sema.Session` 的全局符号表与 `Interpreter.globalEnv` 跨输入保留，`int x = 10;` 之后可直接 `x`、`x;`、`x + 1;`、`x = x + 5;`，也可 `public static int twice(int n) { ... }` 后再调用；历史语句不重放，`new` 与方法调用只执行一次。
 - **裸表达式回显**：`x`、`x;`、`c.value;`、`x + 1;`、`@1.inc();` 等直接求值并回显；`print(...)` 只输出一次。类型错误或运行异常只影响当前片段，不污染会话变量。
 - **SQL 与 Z 共享对象**：SQL 命令走 `SqlEngine.sql()`；Z 侧启动时以 `SchemaSource.renderClass` 加载全部 Catalog 类，之后 `ALTER CLASS` / `CREATE CLASS` 会同步类定义且不丢失会话变量。Z 里 `new` 的对象可由 SQL `SELECT` 查询；SQL 已插入的对象可在 Z 中用 `@<OID>` 直接引用（如 `@1.value;`、`@1.inc();`），也可用 `ALTER CLASS ... ADD METHOD` 为 Catalog 类补方法后直接调用。
+- **内嵌标准类库**：REPL 启动时加载 212 个标准类，可直接用 `std.util.ArrayList`、`std.util.function.Function`、`std.time.LocalDate` 等；会话中无包名的本地或 Catalog 类短名优先于标准库同名类（如 `Counter` 优先指向 Catalog 类而非 `std.util.Counter`）。
 - **串行边界**：同一宿主内 Z 与 SQL 串行交替、共享同一 `ObjectStore`；多进程并行须各用独立 `--dir`。
 
 示例：
