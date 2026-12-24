@@ -8,6 +8,7 @@ import z.engine.ZEngine;
 import z.engine.api.LoadResult;
 import z.runtime.Values;
 import z.runtime.ZObject;
+import z.shell.ZShell;
 import z.db.data.sql.SqlStatements;
 import z.db.data.store.Catalog;
 import z.db.data.store.ClassDef;
@@ -71,6 +72,7 @@ public final class ZHost {
 
     private volatile ZEngine zEngine;
     private volatile SqlEngine sqlEngine;
+    private volatile ZShell shell;
     private volatile List<String> loadedSourceNames = new ArrayList<>();
     private volatile String loadedSource;
     private volatile LoadResult loadResult;
@@ -373,6 +375,20 @@ public final class ZHost {
     }
 
     // ==================== SQL 数据平面 ====================
+
+    /** 在统一 shell 会话中执行 Z 输入；会话缓冲与 SQL 数据平面共享同一 ObjectStore。 */
+    public Map<String, Object> shell(String input) {
+        synchronized (lock) {
+            SqlEngine engine = ensureSqlEngine();
+            if (shell == null) shell = new ZShell(engine, this::recordOutput);
+            output.clear();
+            boolean active = shell.execute(input == null ? "" : input);
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("output", new ArrayList<>(output));
+            m.put("active", active);
+            return m;
+        }
+    }
 
     public List<Map<String, Object>> sql(String command) {
         synchronized (lock) {
