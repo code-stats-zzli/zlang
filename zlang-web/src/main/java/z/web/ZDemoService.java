@@ -5,6 +5,7 @@ import org.springframework.stereotype.Service;
 import z.compiler.ZbcLibrary;
 import z.host.SourceClasses;
 import z.host.ZHost;
+import z.shell.ShellRouter;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -571,6 +572,23 @@ public class ZDemoService implements DisposableBean {
 
     public List<Map<String, Object>> sql(String sessionId, String sql) {
         return host(sessionId).sql(sql == null ? "" : sql);
+    }
+
+    /** 统一 shell 输入：SQL 走数据面板结果集，Z 走会话缓冲输出行。 */
+    public Map<String, Object> shell(String sessionId, String input) {
+        String text = input == null ? "" : input.trim();
+        ShellRouter.Kind kind = ShellRouter.classify(text);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("kind", kind.name());
+        if (kind == ShellRouter.Kind.SQL) {
+            result.put("results", host(sessionId).sql(text));
+        } else if (kind == ShellRouter.Kind.Z) {
+            result.putAll(host(sessionId).shell(text));
+        } else {
+            result.put("output", new ArrayList<String>());
+            result.put("active", kind != ShellRouter.Kind.EXIT);
+        }
+        return result;
     }
 
     public Map<String, Object> status(String sessionId) {
