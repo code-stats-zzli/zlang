@@ -1,0 +1,71 @@
+package z.shell;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import z.db.data.engine.SqlEngine;
+
+import java.io.BufferedReader;
+import java.io.StringReader;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** ZShell 混合执行：Z 与 SQL 共享 ObjectStore、表达式回显、异常回滚与 EXIT。 */
+class ZShellTest {
+
+    @Test
+    void zAndSqlShareObjectStoreAndSessionState(@TempDir Path dir) throws Exception {
+        SqlEngine sql = SqlEngine.open(dir, line -> {});
+        List<String> out = new ArrayList<>();
+        ZShell shell = new ZShell(sql, out::add);
+
+        assertTrue(shell.execute("CREATE CLASS Counter (value int DEFAULT 0);"));
+        assertTrue(shell.execute("INSERT INTO Counter (value) VALUES (10) RETURN OID;"));
+        assertEquals(1, sql.store().ofClass("Counter").size());
+
+        assertTrue(shell.execute("int x = 2;"));
+        assertTrue(shell.execute("x + 3;"));
+        assertTrue(out.contains("5"), out.toString());
+
+        assertTrue(shell.execute("public static int twice(int n) { return n * 2; }"));
+        assertTrue(shell.execute("print(twice(x));"));
+        assertTrue(out.contains("4"), out.toString());
+
+        assertTrue(shell.execute("Counter c = new Counter(7);"));
+        assertEquals(2, sql.store().ofClass("Counter").size(), out.toString());
+        assertTrue(sql.store().ofClass("Counter").stream()
+                .anyMatch(o -> "7".equals(String.valueOf(o.fields.get("value")))), out.toString());
+
+        assertTrue(shell.execute("SELECT OID, value FROM Counter;"));
+        assertTrue(out.stream().anyMatch(s -> s.contains("7")), out.toString());
+    }
+
+    @Test
+    void failedZInputIsRolledBackWithoutBreakingSession(@TempDir Path dir) throws Exception {
+        SqlEngine sql = SqlEngine.open(dir, line -> {});
+        List<String> out = new ArrayList<>();
+        ZShell shell = new ZShell(sql, out::add);
+
+        assertTrue(shell.execute("int y = 6;"));
+        assertTrue(shell.execute("int bad = ;"));
+        assertTrue(out.stream().anyMatch(s -> s.startsWith("错误:")), out.toString());
+
+        assertTrue(shell.execute("y + 1;"));
+        assertTrue(out.contains("7"), out.toString());
+    }
+
+    @Test
+    void runReadsInterleavedLinesUntilExit(@TempDir Path dir) throws Exception {
+        SqlEngine sql = SqlEngine.open(dir, line -> {});
+        List<String> out = new ArrayList<>();
+        ZShell shell = new ZShell(sql, out::add);
+        String input = "int a = 4;\na + 1;\nSHOW CLASSES;\nEXIT;\nprint(99);\n";
+        shell.run(new BufferedReader(new StringReader(input)));
+        assertTrue(out.contains("5"), out.toString());
+        assertFalse(out.contains("99"), out.toString());
+    }
+}
