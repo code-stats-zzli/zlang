@@ -463,7 +463,9 @@ textarea:focus { border-color: var(--accent); }
 .repl-scenario-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .sql-console-scenario-btn { font-size: 11px; padding: 3px 8px; }
 .sql-console-scenario-btn.running { opacity: .6; cursor: progress; }
-.sql-repl-output { flex: 0 0 auto; min-height: 120px; max-height: 220px; }
+.sql-repl-output { flex: 0 0 auto; min-height: 160px; max-height: 300px; }
+.sql-script-head { margin-top: 12px; }
+.output-col:has(.query-result.active) > .output { height: 150px; }
 
 .sql-console-output {
   flex: 1 1 140px; min-height: 140px; overflow: auto; background: #0b1020;

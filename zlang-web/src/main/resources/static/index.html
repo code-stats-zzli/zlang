@@ -56,9 +56,9 @@
       <div class="editor-col">
         <div class="col-head">
           <h2>Z + SQL 交互终端</h2>
-          <div>
-            <select id="sqlExample" class="sel"></select>
-            <button id="runSqlBtn" class="btn primary">▶ 执行</button>
+          <div class="doc-tools">
+            <button id="sqlReplHelpBtn" class="btn ghost mini">help</button>
+            <button id="sqlReplClearBtn" class="btn ghost mini">清屏</button>
           </div>
         </div>
         <div class="sql-console-scenarios"><span class="muted">交互示例</span><select id="sqlReplGroup" class="sel mini repl-group-sel" title="选择示例分类"></select><span id="sqlReplScenarios" class="repl-scenario-buttons"></span></div>
@@ -68,13 +68,20 @@
           <input id="sqlReplInput" class="sql-console-input" type="text" autocomplete="off" spellcheck="false" placeholder="例如：int x = 10; / x / SELECT OID, value FROM Counter;" />
           <button id="sqlReplRunBtn" class="btn primary mini">执行</button>
         </div>
+        <div class="col-head sql-script-head">
+          <h2>批量 SQL 脚本</h2>
+          <div>
+            <select id="sqlExample" class="sel"></select>
+            <button id="runSqlBtn" class="btn primary">▶ 执行</button>
+          </div>
+        </div>
         <textarea id="sqlCode" spellcheck="false"></textarea>
-        <div class="hint">上方为逐条 Z + SQL 交互 REPL；下方为批量 SQL 脚本（CREATE CLASS / ALTER / INSERT / SELECT / CALL / RUN / 事务），改动立即生效并可持久化。</div>
+        <div class="hint">上方为逐条 Z + SQL 交互 REPL，回显留在终端内；下方批量脚本（CREATE CLASS / ALTER / INSERT / SELECT / CALL / RUN / 事务）的结果显示在右侧「结果」，改动立即生效并可持久化。</div>
       </div>
       <div class="output-col">
-        <div class="col-head"><h2>结果</h2><button id="clearSqlOut" class="btn ghost">清空</button></div>
-        <pre id="sqlOut" class="output">// SQL 执行结果显示在这里</pre>
-        <div id="sqlResultTable" class="query-result"><div class="muted empty">查询类结果以表格显示</div></div>
+        <div class="col-head"><h2>结果（批量 SQL 脚本）</h2><button id="clearSqlOut" class="btn ghost">清空</button></div>
+        <pre id="sqlOut" class="output">// 批量 SQL 脚本执行结果显示在这里</pre>
+        <div id="sqlResultTable" class="query-result" data-empty="查询类结果以表格显示"><div class="muted empty">查询类结果以表格显示</div></div>
       </div>
     </div>
   </section>

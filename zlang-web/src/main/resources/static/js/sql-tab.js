@@ -34,21 +34,15 @@
         var command = String(replInput.value || '').trim();
         if (!command) return;
         replInput.value = '';
-        App.Repl.submit(command, replOut, function (data) {
-          if (!data || !data.shell) return;
-          var sql = data.shell.results || [];
-          var out = App.$('sqlOut');
-          if (sql.length) {
-            var queries = App.queryRows(sql);
-            out.textContent = !data.ok ? App.format(data)
-              : (queries.length ? '共 ' + queries.length + ' 条查询，结果见下方表格' : App.formatSqlResults(sql));
-            App.renderQueryTables('sqlResultTable', sql);
-          } else {
-            out.textContent = (data.shell.output || []).join('\n');
-          }
-        });
+        App.Repl.submit(command, replOut);
       }
       App.$('sqlReplRunBtn').onclick = runRepl;
+      App.$('sqlReplHelpBtn').onclick = function () { App.Repl.submit('help', replOut); };
+      App.$('sqlReplClearBtn').onclick = function () {
+        replOut.innerHTML = '<div class="sql-console-entry welcome">'
+          + 'Z + SQL 交互终端：可输入 int x = 10;、x、SELECT ...；按「Z 语言 / 数据与热更新」筛选示例并一键运行，变量与对象同当前会话其他面板共享。'
+          + '</div>';
+      };
       replInput.addEventListener('keydown', function (e) {
         if (e.key === 'Enter') { e.preventDefault(); runRepl(); }
       });
