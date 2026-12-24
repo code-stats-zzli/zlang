@@ -2195,6 +2195,40 @@ public final class Sema {
             }
         }
 
+        /** 用最新类定义替换动态类（如 SQL Catalog 变更），保留全局变量与函数。 */
+        public void replaceClasses(List<Ast.ClassDecl> replacements) {
+            Map<String, Ast.ClassDecl> classesCopy = new HashMap<>(sema.classes);
+            Map<String, List<String>> parentsCopy = new HashMap<>(sema.parentMap);
+            Map<String, List<String>> shortsCopy = new HashMap<>();
+            for (Map.Entry<String, List<String>> e : sema.shortNames.entrySet()) {
+                shortsCopy.put(e.getKey(), new ArrayList<>(e.getValue()));
+            }
+            try {
+                for (Ast.ClassDecl c : replacements) {
+                    String full = c.qualifiedName();
+                    Ast.ClassDecl old = sema.classes.remove(full);
+                    sema.parentMap.remove(full);
+                    if (old != null) {
+                        String shortName = full.contains(".") ? full.substring(full.lastIndexOf('.') + 1) : full;
+                        List<String> list = sema.shortNames.get(shortName);
+                        if (list != null) {
+                            list.remove(full);
+                            if (list.isEmpty()) sema.shortNames.remove(shortName);
+                        }
+                    }
+                    sema.registerClass(c);
+                }
+                for (Ast.ClassDecl c : replacements) sema.parentMap.put(c.qualifiedName(), c.directParents());
+                sema.canonicalizeParents();
+                for (Ast.ClassDecl c : replacements) sema.checkClass(c);
+            } catch (RuntimeException e) {
+                sema.classes.clear(); sema.classes.putAll(classesCopy);
+                sema.parentMap.clear(); sema.parentMap.putAll(parentsCopy);
+                sema.shortNames.clear(); sema.shortNames.putAll(shortsCopy);
+                throw e;
+            }
+        }
+
         /** 试检语句，不改变全局符号表。 */
         public void checkStatements(List<Ast.Stmt> stmts) {
             runStatements(stmts, new TypeEnv(globalEnv));
