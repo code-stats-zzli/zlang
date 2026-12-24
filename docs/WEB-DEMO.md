@@ -80,3 +80,18 @@ INSERT INTO Counter (value) VALUES (10) RETURN OID;  → SQL results：@1
 @1.value;                   → Z 输出：["10"]
 SELECT OID, value FROM Counter;  → SQL results：@1 | 10
 ```
+
+### 控制台交互示例剧本
+
+SQL 命令页控制台上方的「交互示例」按钮对应 `sql-doc-tab.js` 中 `SHELL_SCENARIOS`，每步都是一条真实的 Z 语句或 SQL 命令，通过 `POST /api/shell` 逐条串行执行，任一步失败即中止：
+
+| 按钮 | 覆盖能力 | 主要步骤 |
+|---|---|---|
+| Z 变量与表达式 | 变量跨输入保留、裸变量/表达式回显、不重放历史 | `int x = 10;` → `x` → `x = x + 5;` → `x;` → `x * 2;` |
+| SQL 建类 ↔ Z 对象 | SQL Catalog 类在 Z 中 `new`，SQL 立即查到 | `CREATE OR REPLACE CLASS ScCounter ...` → `ScCounter c = new ScCounter(x);` → `SELECT` |
+| 运行中加方法 | `ALTER CLASS ADD METHOD` 热更新后 Z 侧调用 | `ALTER CLASS ScCounter ADD METHOD inc AS $$...$$;` → `c.inc();` → `SELECT` |
+| @OID 操作 SQL 对象 | `@LAST` 自动替换为 `INSERT ... RETURN OID` 返回的真实 OID | `INSERT ... RETURN OID;` → `@LAST.inc();` → `@LAST.value;` → `SELECT` |
+| 事务与回滚 | `BEGIN` / `ROLLBACK` 后查询确认事务内插入未落库 | `BEGIN;` → `INSERT ... (99);` → `ROLLBACK;` → `SELECT` |
+| 源码建类 + CALL | `CREATE OR REPLACE CLASS ... FROM SOURCE` + `CALL @LAST.step()` | `FROM SOURCE $$...$$;` → `INSERT ... RETURN OID;` → `CALL @LAST.step();` |
+
+`@LAST` 是前端占位符：执行时由 `extractOid()` 从最近一条 `INSERT ... RETURN OID` 的结果中提取真实 OID 并替换，因此会话中已有对象时也不会写死 `@1`。`ZDemoServiceScenarioTest` 用同样的替换规则逐条回放全部 6 组剧本，保证示例与内核能力不脱节。
