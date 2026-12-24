@@ -111,6 +111,26 @@ EXIT;
 
 SQL 动词集合与 `SqlAst.Command` 的 16 种命令一一对应，Z 关键字与 SQL 动词无重叠。
 
-Z 输入由 `z.shell.SessionBuffer` 缓冲：按括号/花括号配平判断多行续行（忽略字符串与注释），把顶层类与函数声明归入声明区、其余语句归入 `main()` 语句区，拼成一份完整 Z 程序交给引擎；执行失败时丢弃当前片段，不污染会话历史。
+Z 输入由 `z.shell.SessionBuffer` 按括号/花括号配平判断多行续行（忽略字符串与注释），然后交给持久化 REPL 会话 `ZEngine.ReplSession` **只执行当前片段**：
 
-`z.shell.ZShell` 负责编排：SQL 命令直接调用 `SqlEngine.sql()`；Z 输入前面拼上 `SchemaSource` 渲染的 SQL Catalog 类定义，再交给绑定同一 `ObjectStore` 的 `ZEngine` 加载执行。裸表达式（如 `x + 2`）自动包装为 `print(x + 2);` 回显。每次 Z 输入按会话历史重放，只输出本次新增的 `print` 行；SQL 创建的对象与类在 Z 侧可见，Z 创建的对象可由 SQL `SELECT` 查询。不要在 shell 中重复声明与 SQL Catalog 同名的类，改用 `CREATE OR REPLACE CLASS ... FROM SOURCE`。
+- **变量与声明持久化**：`Sema.Session` 的全局符号表与 `Interpreter.globalEnv` 跨输入保留，`int x = 10;` 之后可直接 `x`、`x;`、`x + 1;`、`x = x + 5;`，也可 `public static int twice(int n) { ... }` 后再调用；历史语句不重放，`new` 与方法调用只执行一次。
+- **裸表达式回显**：`x`、`x;`、`c.value;`、`x + 1;`、`@1.inc();` 等直接求值并回显；`print(...)` 只输出一次。类型错误或运行异常只影响当前片段，不污染会话变量。
+- **SQL 与 Z 共享对象**：SQL 命令走 `SqlEngine.sql()`；Z 侧启动时以 `SchemaSource.renderClass` 加载全部 Catalog 类，之后 `ALTER CLASS` / `CREATE CLASS` 会同步类定义且不丢失会话变量。Z 里 `new` 的对象可由 SQL `SELECT` 查询；SQL 已插入的对象可在 Z 中用 `@<OID>` 直接引用（如 `@1.value;`、`@1.inc();`），也可用 `ALTER CLASS ... ADD METHOD` 为 Catalog 类补方法后直接调用。
+- **串行边界**：同一宿主内 Z 与 SQL 串行交替、共享同一 `ObjectStore`；多进程并行须各用独立 `--dir`。
+
+示例：
+
+```text
+> CREATE CLASS Counter (value int DEFAULT 0);
+> ALTER CLASS Counter ADD METHOD inc AS "public int inc() { this.value = this.value + 1; return this.value; }";
+> int x = 10;
+> x
+10
+> Counter c = new Counter(x);
+> x = x + 5;
+> x;
+15
+> @1.inc();
+11
+> SELECT OID, value FROM Counter;
+```
