@@ -471,38 +471,76 @@ eval(Ast.Expr expr, Env env)  → 求值并返回运行时对象
 
 ## 12. 多线程与锁的执行机制
 
-### 12.1 线程启动链路
+### 12.1 设计定位
+
+Z 语言不实现自己的操作系统线程或调度算法，而是把宿主 JDK 的 `java.lang.Thread`、`ReentrantLock` 与 `ReentrantReadWriteLock` 封装为受控入口：每个 Z 线程拥有**独立的解释器调用帧**，共享**同一套内核状态**。跨线程共享的 `ZObject` 必须由 `synchronized` 或 `Mutex` 保护。
+
+### 12.2 线程启动链路
 
 ```text
 new Thread("worker").start()              // stdlib/std/concurrent/Thread.z
-  → concurrent.threadStart(target)        // NativeRegistry
-  → ZThreads.start(target)                // z/engine/ZThreads.java
-  → new java.lang.Thread(...)
-  → ExecutionGate.read(() -> child.callTarget(target))
+  → extern concurrent.threadStart(target) // NativeRegistry.registerConcurrent
+  → ThreadLauncher.start(target)          // z.runtime 契约，runtime 不依赖 engine
+  → ZThreads.start(target)                // z.engine.ZThreads，AtomicLong 分配 id
+  → new java.lang.Thread(..., "z-thread-N")
+  → gate.read(() -> {
+       Interpreter child = new Interpreter(同一 program/heap/staticStore/natives...);
+       child.callTarget(target);          // 独立 Env 与调用栈
+     })
 ```
 
-`child.callTarget(target)` 支持无参顶层函数与 `ClassName.staticMethod`。子线程拥有**独立的 `Interpreter` 调用帧**（独立 `Env` 与局部调用栈），并把自己的 `rootSource` 注册进 `ObjectHeap` 作为 GC 根；线程结束注销。所有子帧共享：
+关键实现细节：
 
-- `Ast.Program`（类与方法定义）；
-- `ObjectTable` / `ObjectHeap`（对象与 OID）；
-- `StaticStore`（静态字段）；
-- `Monitors`（对象监视器）；
-- `NativeRegistry` / `LibraryBridge`；
-- `ExecutionGate`（执行门）。
+- `Thread(String target)` 只保存 target 字符串，支持**无参顶层函数**和 `ClassName.staticMethod` 两种形式。`Interpreter.callTarget` 对含 `.` 的目标先 `ensureInitialized(cls)` 再 `selectMethod(..., staticOnly=true)`，否则 `callFunction(target, [])`。
+- `ZThreads` 用 `ConcurrentHashMap<Long, java.lang.Thread>` 维护线程表，`join` / `isAlive` / `activeCount` 直接委托 `java.lang.Thread.join()/isAlive()`。
+- `NativeRegistry.registerConcurrent` 注册 7 个原生函数：`threadStart`、`threadJoin`、`threadAlive`、`threadActiveCount`、`threadId`（返回 `Thread.currentThread().getId()`）、`sleep`（`Thread.sleep`）、`yield`（`Thread.yield`）。
+- 子线程内未捕获的 `ZThrowSignal` / `RuntimeException` 被就地捕获并输出到宿主输出流（`"z-thread-N 未捕获异常: ..."`），不会终止宿主 JVM；`finally` 中注销 `child.rootSource()`。
 
-`join` / `isAlive` / `activeCount` 由 `ZThreads` 维护。`stdlib/std/concurrent/` 共 12 个类：`Thread`、`Mutex`、`AtomicInt`、`ReentrantLock`、`CountDownLatch`、`Semaphore`、`ExecutorService`、`Future`、`BlockingQueue` 等。
+### 12.3 线程私有与全线程共享
 
-### 12.2 三层锁
+| 归属 | 状态 | 并发依据 |
+|---|---|---|
+| 线程私有 | `Interpreter` 实例、`activeEnvs`（`ArrayDeque`）、`Env` 链、调用栈、`rootSource` | 局部作用域天然线程私有；不复用父解释器避免非线程安全队列竞争 |
+| 全线程共享 | `Ast.Program` 类表、`ObjectTable`/`ObjectStore`、`ObjectHeap`、`StaticStore`、`Monitors`、`NativeRegistry`、`LibraryBridge`、`ExecutionGate` | `ObjectStore` 用 `ConcurrentSkipListMap` + `ConcurrentHashMap` + `AtomicLong`；`ObjectHeap.rootSources` 用 `CopyOnWriteArrayList`，`alloc/collect` 为 `synchronized`；`ZObject.fields` 为 `Collections.synchronizedMap` |
+
+`Interpreter` 构造时把 `rootSource` 注册进 `ObjectHeap`，使 GC 根集覆盖所有活跃子线程的局部引用；线程退出时注销，避免已结束线程的栈继续钉住对象。
+
+### 12.4 三层锁
 
 | 层次 | 实现 | 语义 |
 |---|---|---|
-| 语言级 `synchronized (obj)` | `Monitors.enter/exit` 从 `ZObject.monitor` 或 `ZArray.monitor` 取绑定的 `ReentrantLock` | 按线程可重入；解释器 `try/finally` 释放；编译器生成 `MONITOR_ENTER` + 异常处理器（`MONITOR_EXIT; RETHROW`），VM 在 `RETURN` 与异常展开时统一释放 |
-| 标准库 `Mutex` / `AtomicInt` | `concurrent.mutex*` 原生函数直接调 `Monitors.enter/exit/tryLock` | `synchronized (m)` 与 `m.lock()` 使用同一把锁；`AtomicInt` 的自增/读取包在 `synchronized (this)` 内保证读-改-写原子性 |
-| 宿主执行门 `ExecutionGate` | `ReentrantReadWriteLock(true)`（公平） | 多读者并发、单写者独占；`atSafepoint` 用写锁等待所有调用帧结束，作为 GC 等 STW 操作的安全窗口 |
+| 对象监视器 | `ZObject.monitor` / `ZArray.monitor` 各持一把 `new ReentrantLock(true)`（公平、可重入）；`Monitors.enter/exit` 按对象取锁，`exit` 校验 `isHeldByCurrentThread()` | 锁与对象运行时身份一一绑定；`Sema` 拒绝基本类型作为锁 |
+| 语言级 `synchronized (obj)` | 源码直跑：`Interpreter.exec(Synchronized)` 用 `try/finally` 包住 `Monitors.enter/exit`；编译执行：`Compiler` 生成 `MONITOR_ENTER(done)` + body + `MONITOR_EXIT` + 异常处理器 `MONITOR_EXIT; RETHROW`，`Vm` 用 `frame.monitors` 栈记录 `MonitorScope`，在 `RETURN`/`HALT`/跳转/异常展开时统一释放 | `return`、`break`、`continue`、抛异常均不泄漏监视器；同对象嵌套可重入 |
+| 标准库同步原语 | `Mutex.lock/tryLock/unlock` 经 `concurrent.mutex*` 直调 `Monitors.enter/exit/tryLock`；`AtomicInt` 的读-改-写包在 `synchronized (this)` 内 | `synchronized (m)` 与 `m.lock()` 用的是同一把锁；`CountDownLatch.await` 通过 `yield` 协作等待 |
+| 宿主执行门 | `ExecutionGate` 的 `ReentrantReadWriteLock(true)` | `runMain`/`invoke`/`liveObjects` 与各 Z 子线程取读锁，可真正并行；`install`（热重载）与 `atSafepoint`（GC）取写锁独占，等待所有在途帧退出 |
 
-### 12.3 双模式并发一致性
+`stdlib/std/concurrent/` 共 12 个类：`Thread`、`Mutex`、`AtomicInt`、`AtomicLong`、`ReentrantLock`、`CountDownLatch`、`Semaphore`、`ExecutorService`、`Callable`、`Future`、`BlockingQueue`、`ThreadLocal`。
 
-源码直跑与字节码 VM 共享 `ObjectHeap` 与 `Monitors`，因此同一对象的 `synchronized` 在两种模式下互斥，不会互相死锁。
+### 12.5 完整并发执行轨迹
+
+```text
+main: for i in 0..3 → new Thread("worker").start()
+  每个 worker 子线程：
+    gate.read → 新 Interpreter → callTarget("worker")
+      → Shared.counter.incrementAndGet()（200 次）
+        → synchronized (this) → Monitors.enter(counter.monitor)
+          → this.value = this.value + 1
+        → finally / MONITOR_EXIT → Monitors.exit(counter.monitor)
+main: 4 次 join() → 等待所有 java.lang.Thread 结束
+  打印 Shared.counter.get() → 800
+```
+
+这对应 `ConcurrencyTest.stdlibThreadsShareAtomicIntAndMutex`：4 个子线程各累加 200 次，结果确定性地为 `800`；主线程随后 `Shared.gate.lock()`（可重入，故同一线程再 `tryLock()` 返回 `true`），而子线程 `probe` 的 `tryLock()` 返回 `false`。
+
+### 12.6 双模式并发一致性
+
+源码直跑与字节码 VM 共享 `ObjectHeap` 与 `Monitors`，锁挂在同一个 `ZObject.monitor` 上。因此即使一个线程解释执行源码、另一个线程执行 `.zbc` 字节码，同一对象的 `synchronized` 依然互斥，不会各自持锁导致竞态或死锁。
+
+### 12.7 能力边界
+
+- `Thread` 的 target 只能是**无参**顶层函数或 `ClassName.staticMethod`，不能传 Lambda/Runnable；Z 线程没有返回值通道，结果需经共享对象或静态字段交换。
+- 仅支持 `synchronized (obj)` 块语句，没有方法级 `synchronized` 修饰符；`volatile` 仅作为修饰符标志解析保留，未提供独立内存屏障语义，可见性依赖显式同步。
+- `ExecutorService` 为协作式执行器（在当前调用线程执行 `Callable`，`threads` 参数仅作 API 兼容）；`CountDownLatch.await` 为 `yield` 自旋；未提供 `wait/notify/notifyAll`。
 
 ---
 
