@@ -113,6 +113,26 @@ java -cp zlang-core/target/z.jar z.engine.ZTestMain --stdlib stdlib/tests/reflec
 | `std.time` | `Clock/Time`、`Duration`、`Instant`、`LocalDate`、`LocalTime`、`LocalDateTime`、`Period`、`ZoneOffset`、`OffsetTime`、`OffsetDateTime`、`Year`、`YearMonth`、`MonthDay`、`Month`、`DayOfWeek`、`ChronoUnit`、`DateTimeFormatter`、`ZoneId`/`ZonedDateTime`、`DateTimeException` |
 | `std.math` / `std.concurrent` / `std.test` | `Math/MathExt`；`Mutex/AtomicInt/AtomicLong/Thread/ReentrantLock/Semaphore/CountDownLatch/ConcurrentHashMap/ThreadLocal/Callable/Future/ExecutorService`；`Assert`（`assertTrue/assertEquals/assertThrows` 等断言库） |
 
+#### 特点 6B：统一交互 shell（Z 脚本 + SQL）
+
+`java -jar zlang-core/target/z.jar --shell --dir .zrun` 进入单一交互会话，同一终端混输 Z 语句与 SQL 命令，共享同一 `ObjectStore`：
+
+```text
+> int x = 2;
+> x + 3;
+5
+> CREATE CLASS Counter (value int DEFAULT 0);
+> INSERT INTO Counter (value) VALUES (10) RETURN OID;
+@1
+> Counter c = new Counter(x);
+> SELECT OID, value FROM Counter;
+```
+
+- **自动分流**：`ShellRouter` 按首标识符把 16 种 SQL 命令交给 `SqlEngine.sql()`，其余按 Z 脚本执行；`EXIT` 结束会话。
+- **跨行状态**：`SessionBuffer` 按括号配平判断续行，累积顶层声明与 `main()` 语句，裸表达式自动回显；失败片段回滚，不污染历史。
+- **共享对象**：Z 输入前拼上 Catalog 类定义并交给绑定同一 `ObjectStore` 的 `ZEngine`；Z 创建的对象可由 SQL `SELECT` 查询，SQL 建的类在 Z 侧直接可用。
+- **批处理**：`--file session.zsh` 与 `--sql "..."` 复用同一逐行分流逻辑。详见 [CLI 参考](CLI-REFERENCE.md#45-统一交互-shell-的输入分流规则)。
+
 #### 特点 7：多线程与并发
 
 - **宿主地基**：`ExecutionGate` 读写锁（多读者并发、单写者独占，写锁作 GC 安全点）；`ObjectStore` 线程安全 OID 与字符串驻留；`ObjectHeap` 同步分配/回收，支持多解释器帧共同注册 GC 根；`StaticStore` 按类初始化互斥量。
