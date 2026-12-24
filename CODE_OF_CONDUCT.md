@@ -22,4 +22,4 @@
 
 维护者可删除、编辑或拒绝不符合本准则的评论、提交与 Issue，并在必要时临时或永久封禁贡献者。如遇问题，请通过仓库 Issue 或私信联系维护者；报告将被保密处理。
 
-本准则参照 [Contributor Covenant](https://www.contributor-covenant.org/) 精简拟定。
+本准则参照开源社区通行规范精简拟定。

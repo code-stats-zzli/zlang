@@ -38,7 +38,7 @@ graph TD
 
 ## 工程待办（CI / 依赖 / 文档）
 
-- **CI 徽章**：`.github/workflows/ci.yml` 已提供完整验证命令（`./mvnw clean verify`、`bash stdlib/test.sh`、`bash tests/run-tests.sh`）；GitHub 镜像开启 Actions 后徽章可切为实时状态，Gitee 侧可接入 Gitee Go 复用同一脚本。
+- **CI 徽章**：`.github/workflows/ci.yml` 已提供完整验证命令（`./mvnw clean verify`、`bash stdlib/test.sh`、`bash tests/run-tests.sh`）；接入 CI 服务后即可显示实时构建状态。
 - **Spring Boot 2.7.18**：长期安全更新受限。建议后续将 `zlang-core` 与父 pom 的依赖管理解耦，或规划 Spring Boot 3.x + Java 17+ 迁移。
 - **两套 SQL AST**：Z SQL 与 zdb 关系表 SQL 尚未合并；`z.db` 仍是独立纯内存关系表引擎。
 
@@ -96,7 +96,7 @@ zlang/                          Spring Boot 父子多模块
 
 #### 5.2 测试结构
 
-`./mvnw clean verify` 共 **185 个 JUnit 用例**（core 168 + web 17，184 通过、1 跳过）；`z.db.ZdbPortedSuiteTest` 另驱动 zdb 原仓库 43 个自包含用例；`bash stdlib/test.sh` 运行 61 个 Z 源码级用例，`bash tests/run-tests.sh` 运行 7 个 golden 用例：
+`./mvnw clean verify` 共 **185 个 JUnit 用例**（core 168 + web 17，184 通过、1 跳过）；`z.db.ZdbPortedSuiteTest` 另驱动 43 个自包含移植用例；`bash stdlib/test.sh` 运行 61 个 Z 源码级用例，`bash tests/run-tests.sh` 运行 7 个 golden 用例：
 
 - `z.engine`（9）：示例源码直跑与 golden 一致、目录加载 + 热重载、共享堆 GC。
 - `z.test`（21 个测试类）：golden 编译运行 + 双模式逐字节一致性；覆盖 IO 流与文件安全边界、网络与编解码/正则/JSON、增强 for 与 `instanceof`、枚举/注解/集合/装箱/并发/异常体系/ZBC3 类库、受限反射/资源加载/`.zpak` 分发包与本地仓库、jar 内嵌标准库。
@@ -133,7 +133,6 @@ zlang/                          Spring Boot 父子多模块
 
 - 单一内核：v1 与类 Java 语法共享 AST / 类型检查 / 执行；对外示例、Web 演示与 AI 生成代码统一使用类 Java 语法，v1 语法只保留兼容回归，后续废弃。入口 `z.Launcher`、`z.SourceMain`、`z.compiler.Main`、`z.runtime.Main`、`z.vm.Main`、`z.engine.Main`、`z.sql.Main` 全部可用。
 - 双执行模式经 golden、双模式一致性、v1 兼容三重验证；SQL 平面支持 CRUD、`CALL`、`RUN`、事务、WAL、快照恢复、字段宽化。
-- 从 omni-dev 回迁 `RUN CLASS/RUN SOURCE`、`$$` 块、关键字标识符、`CREATE OR REPLACE` 与 `ADD METHOD` 修复。
 - **zdb 与数据面板已合并**：SQL 执行能力整体迁入 `z.db.data.*`，`ZdbDataEngine` 一个实例同时承载对象数据面板（可持久化/CALL/RUN）与关系表（B+Tree/UndoLog）；旧 `z.sql/z.console/z.store` 包已移除，`z.sql.Main` 保留为薄适配入口。
 - **Spring Boot 父子多模块**：根聚合 + `zlang-core` + `zlang-web`；Web 模块提供 HTML/JS 演示台与 REST API，前端真执行 Z 源码与 SQL。
 - 仍需后续：源码引擎与数据面板共享同一 oid 存储底座（当前 `ZHost` 通过「SQL 类渲染成源码前缀」互通，源码对象与 `.zbc` 库对象已共享 `ObjectTable`，但 SQL 类与源码类仍未合并为同一 Catalog）；SQL 的事务与 zdb UndoLog 尚未合并为一套；动态代理与 FFI 尚未实现。

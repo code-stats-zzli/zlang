@@ -1,6 +1,6 @@
-# Z 语言（Z-Live Kernel）
+# Z 语言：可实时修改的嵌入式语言内核
 
-> 可实时修改的嵌入式语言内核：Java 11 实现，编译执行、源码直跑与 SQL 热更新共享同一套 AST、类型系统与对象堆。
+> Java 11 实现，编译执行、源码直跑与 SQL 热更新共享同一套 AST、类型系统与对象堆。
 
 ![Java 11](https://img.shields.io/badge/Java-11%2B-blue)
 ![ZBC3 v9](https://img.shields.io/badge/ZBC3-v9-orange)
@@ -8,8 +8,6 @@
 ![JUnit](https://img.shields.io/badge/JUnit-185%20passed-brightgreen)
 ![Z 测试](https://img.shields.io/badge/Z%20tests-61%20passed-brightgreen)
 ![License](https://img.shields.io/badge/License-GPL--2.0-lightgrey)
-
-**同名项目区分**：本仓库是 `zhouzuoli/zlang`（Z 语言 / Z-Live Kernel），与 `calvinwilliams/zlang` 无任何关联，请勿混淆。
 
 ---
 
@@ -19,7 +17,30 @@ Z 是一门用 Java 实现的静态类型语言。它的核心能力不是"能�
 
 > **程序在运行中可以直接改——像操作数据库一样，用 SQL 建类、改类、改对象、加方法，改完立刻生效，无需重启、无需重新编译。**
 
-编译执行、源码直跑、SQL 实时修改共享**同一个语言内核**，不会出现两套规则漂移。一个 `zlang-core/target/z.jar` 即为全部运行时（已内嵌 212 个标准类）。
+### 内部关系一览
+
+```text
+                    ┌─────────────────────────────────────┐
+                    │   zlang-web：HTTP 演示台（展示层）  │
+                    └──────────────────┬──────────────────┘
+                                       │ 依赖
+                    ┌──────────────────▼──────────────────┐
+                    │  z.host：宿主门面（ZHost/编排）     │
+                    └───────┬──────────────────────┬──────┘
+                            │                      │
+        ┌───────────────────▼──────┐   ┌───────────▼──────────────────┐
+        │ z.db.data.*：SQL 数据平面│   │ 唯一语言内核（zlang-core）   │
+        │ 对象数据面板 + 关系表    │──▶│ z.lang / z.compiler /        │
+        │ 统一门面 ZdbDataEngine   │校验│ z.runtime / z.vm             │
+        └──────────────────────────┘   └───────────┬──────────────────┘
+                                                   │ 加载
+                                       ┌───────────▼──────────────────┐
+                                       │ stdlib：212 个 Z 源码类      │
+                                       │ 编译为 ZBC3 v9，内嵌 z.jar   │
+                                       └──────────────────────────────┘
+```
+
+三条执行路径——**编译执行**（`.z` → `.zbc` → VM）、**源码直跑**（解析 + 类型检查 + AST 解释）、**SQL 实时修改**（DDL 渲染成 Z 源码 → 同一 `Parser + Sema`）共享同一个内核、对象堆与 GC，不会出现两套规则漂移。一个 `zlang-core/target/z.jar` 即为全部运行时（已内嵌 212 个标准类）。
 
 ## 30 秒体验：一条命令看懂「实时 + 可改」
 
@@ -93,4 +114,4 @@ Windows PowerShell / CMD 使用 `.\mvnw.cmd clean verify`。Web 演示台：`jav
 
 欢迎 Issue 与 PR，请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [行为准则](CODE_OF_CONDUCT.md)。
 
-本项目采用 **GPL-2.0**（见 [LICENSE](LICENSE)）。作为嵌入式引擎，宿主应用通过独立进程或网络边界调用本引擎不触发 GPL 的源码开放义务；若需将引擎静态/动态链接进闭源商业产品，请另行联系作者洽谈商业授权。CI workflow 已提供于 `.github/workflows/ci.yml`（GitHub 镜像自动生效，Gitee Go 可复用同一命令）。
+本项目采用 **GPL-2.0**（见 [LICENSE](LICENSE)）。作为嵌入式引擎，宿主应用通过独立进程或网络边界调用本引擎不触发 GPL 的源码开放义务；若需将引擎静态/动态链接进闭源商业产品，请另行联系作者洽谈商业授权。持续集成验证命令见 `.github/workflows/ci.yml`。
