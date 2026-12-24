@@ -287,6 +287,80 @@
     }
   ];
 
+  /**
+   * 多步交互剧本：每一步是一条真实的 Z 语句或 SQL 命令，逐条走 /api/shell。
+   * @LAST 是占位符，运行时由前一条 INSERT ... RETURN OID 返回的实际 OID 替换。
+   */
+  var SHELL_SCENARIOS = [
+    {
+      id: 'z-vars', title: 'Z 变量与表达式',
+      desc: '体验变量跨输入保留、裸变量/表达式回显，历史语句不重放。',
+      steps: [
+        'int x = 10;',
+        'x',
+        'x = x + 5;',
+        'x;',
+        'x * 2;'
+      ]
+    },
+    {
+      id: 'sql-z-bridge', title: 'SQL 建类 ↔ Z 对象',
+      desc: 'SQL 建类后 Z 直接 new，Z 对象立刻能被 SQL SELECT 查询。',
+      steps: [
+        'CREATE OR REPLACE CLASS ScCounter (value int DEFAULT 0);',
+        'int x = 15;',
+        'ScCounter c = new ScCounter(x);',
+        'c.value;',
+        'SELECT OID, value FROM ScCounter;'
+      ]
+    },
+    {
+      id: 'hot-method', title: '运行中加方法',
+      desc: 'ALTER CLASS ADD METHOD 热更新类，Z 侧直接调用新方法。',
+      steps: [
+        'CREATE OR REPLACE CLASS ScCounter (value int DEFAULT 0);',
+        'ALTER CLASS ScCounter ADD METHOD inc AS $$public int inc() { this.value = this.value + 1; return this.value; }$$;',
+        'ScCounter c = new ScCounter(10);',
+        'c.inc();',
+        'SELECT OID, value FROM ScCounter;'
+      ]
+    },
+    {
+      id: 'oid-bind', title: '@OID 操作 SQL 对象',
+      desc: '用 INSERT 返回的实际 OID 绑定对象，Z 直接调用其方法并改字段。',
+      steps: [
+        'CREATE OR REPLACE CLASS ScCounter (value int DEFAULT 0);',
+        'ALTER CLASS ScCounter ADD METHOD inc AS $$public int inc() { this.value = this.value + 1; return this.value; }$$;',
+        'INSERT INTO ScCounter (value) VALUES (20) RETURN OID;',
+        '@LAST.inc();',
+        '@LAST.value;',
+        'SELECT OID, value FROM ScCounter;'
+      ]
+    },
+    {
+      id: 'tx-rollback', title: '事务与回滚',
+      desc: 'BEGIN 后插入再 ROLLBACK，查询确认事务内对象未落库。',
+      steps: [
+        'CREATE OR REPLACE CLASS ScTick (tick int DEFAULT 0);',
+        'INSERT INTO ScTick (tick) VALUES (1);',
+        'BEGIN;',
+        'INSERT INTO ScTick (tick) VALUES (99);',
+        'ROLLBACK;',
+        'SELECT OID, tick FROM ScTick;'
+      ]
+    },
+    {
+      id: 'from-source', title: '源码建类 + CALL',
+      desc: '从完整 class 源码热建类，INSERT 后按实际 OID CALL 方法。',
+      steps: [
+        'CREATE OR REPLACE CLASS ScTick FROM SOURCE $$public class ScTick { private int tick = 0; public ScTick(int tick) { this.tick = tick; } public int step() { this.tick = this.tick + 1; return this.tick; } }$$;',
+        'INSERT INTO ScTick (tick) VALUES (5) RETURN OID;',
+        'CALL @LAST.step();',
+        'SELECT OID, tick FROM ScTick;'
+      ]
+    }
+  ];
+
   var ALL_COMMANDS = [];
   CATEGORIES.forEach(function (cat) {
     cat.items.forEach(function (item) { ALL_COMMANDS.push(item); });
