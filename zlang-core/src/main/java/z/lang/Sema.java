@@ -2229,6 +2229,11 @@ public final class Sema {
             }
         }
 
+        /** 为宿主绑定的对象声明会话全局变量类型。 */
+        public void defineGlobal(String name, ZType type) {
+            globalEnv.define(name, type);
+        }
+
         /** 试检语句，不改变全局符号表。 */
         public void checkStatements(List<Ast.Stmt> stmts) {
             runStatements(stmts, new TypeEnv(globalEnv));

@@ -5,6 +5,7 @@ import z.compiler.Compiler;
 import z.compiler.ZbcLibrary;
 import z.lang.Parser;
 import z.lang.Sema;
+import z.lang.ZType;
 import z.lang.ast.Ast;
 import z.runtime.AnnotationStore;
 import z.runtime.ExecutionGate;
@@ -344,6 +345,18 @@ final class EngineKernel {
             Object value = interpreter.evalRepl(stmts);
             sema.commitStatements(stmts);
             return value;
+        });
+    }
+
+    /** 在 REPL 会话中绑定宿主对象，供 Z 代码直接引用 SQL 已存在的对象。 */
+    void replBind(String name, Object value) {
+        gate.read(() -> {
+            requireLoaded();
+            ZType type = value instanceof ZObject ? ZType.ref(((ZObject) value).className)
+                    : value == null ? ZType.OBJECT : ZType.ref(value.getClass().getSimpleName());
+            ensureReplSession().defineGlobal(name, type);
+            interpreter.bindReplValue(name, value);
+            return null;
         });
     }
 

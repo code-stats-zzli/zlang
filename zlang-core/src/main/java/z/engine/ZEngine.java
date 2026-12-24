@@ -200,6 +200,7 @@ public final class ZEngine {
     public final class ReplSession {
         public void declare(String source) { kernel.replDeclare(source); }
         public Object eval(String source) { return kernel.replEval(source); }
+        public void bind(String name, Object value) { kernel.replBind(name, value); }
         public void syncClasses(List<Ast.ClassDecl> classes) { kernel.replSyncClasses(classes); }
     }
 
