@@ -454,6 +454,13 @@ textarea:focus { border-color: var(--accent); }
 .sql-doc-splitter:hover, .sql-doc-splitter.dragging { background: #263350; border-color: var(--accent); }
 .sql-doc-resizing, .sql-doc-resizing * { user-select: none !important; cursor: col-resize !important; }
 
+.sql-console-scenarios {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 0 0 auto;
+}
+.sql-console-scenarios > span { font-size: 11px; }
+.sql-console-scenario-btn { font-size: 11px; padding: 3px 8px; }
+.sql-console-scenario-btn.running { opacity: .6; cursor: progress; }
+
 .sql-console-output {
   flex: 1 1 auto; min-height: 160px; overflow: auto; background: #0b1020;
   border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
