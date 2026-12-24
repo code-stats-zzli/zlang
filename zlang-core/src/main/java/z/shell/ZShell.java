@@ -147,16 +147,13 @@ public final class ZShell {
             end++;
         }
         String first = end == 0 ? "" : code.substring(0, end).toUpperCase(Locale.ROOT);
-        if (STATEMENT_KEYWORDS.contains(first)) return false;
+        if (STATEMENT_KEYWORDS.contains(first) || "PRINT".equals(first)) return false;
         for (String type : PRIMITIVE_TYPES) {
             if (code.startsWith(type + " ")) return false;
         }
         if (code.matches("^[A-Za-z_][\\w.\\[\\]]*\\s*(\\+|-|\\*|/|%)?=\\s*.*")) return false;
         if (looksLikeVariableDeclaration(code)) return false;
-        if (SessionBuffer.isDeclaration(code)) return false;
-        if (raw.endsWith(";") && (code.matches("^[A-Za-z_][\\w.]*\\(.*\\)$")
-                || !code.matches(".*[+\\-*/%<>!=&|].*"))) return false;
-        return true;
+        return !SessionBuffer.isDeclaration(code);
     }
 
     private static boolean looksLikeVariableDeclaration(String code) {
