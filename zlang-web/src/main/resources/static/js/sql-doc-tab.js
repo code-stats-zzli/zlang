@@ -661,7 +661,7 @@
     return row;
   }
 
-  /** 控制台只提交一条命令；help 本地处理，其余走真实 /api/sql。 */
+  /** 控制台只提交一条命令；help 本地处理，其余走 /api/shell（Z 与 SQL 一体）。 */
   function consoleCommand(raw) {
     var command = String(raw || '').trim();
     if (!command) return;
@@ -670,16 +670,19 @@
     var input = App.$('sqlConsoleInput');
     if (input) input.value = '';
     if (/^help(\s|$)/i.test(command)) { showHelp(command.replace(/^help\s*/i, '')); return; }
-    App.runSql(command, function (data) {
+    App.api('/api/shell', { sessionId: App.sessionId, input: command }, function (data) {
       if (!data || data.ok === false) {
         appendEntry('error', '[ERR] ' + ((data && (data.error || data.message)) || '执行失败'));
         return;
       }
-      var results = data.results || [];
+      var shell = data.shell || {};
+      var results = shell.results || [];
       var queries = App.queryRows ? App.queryRows(results) : [];
       if (queries.length && App.queryTablesHtml) {
         var box = appendEntry('result', '');
         if (box) box.innerHTML = App.queryTablesHtml(results);
+      } else if (shell.output && shell.output.length) {
+        appendEntry('info', shell.output.join('\n'));
       } else {
         appendEntry('info', App.formatSqlResults ? App.formatSqlResults(results) : 'OK');
       }
@@ -696,6 +699,7 @@
     if (!key) {
       appendEntry('info', 'help             显示本帮助\n'
         + 'help <命令名>     查看某条命令的语法与示例\n'
+        + 'Z 语句             可直接输入 int x = 1; / x + 2; 与 SQL 混用\n'
         + '输入时自动提示    关键字 / 类 / 字段 / 对象数据 / 方法\n'
         + 'Tab              采纳当前提示；↑/↓ 切换提示\n'
         + 'Enter            执行当前命令；Ctrl+Enter 直接执行\n'
