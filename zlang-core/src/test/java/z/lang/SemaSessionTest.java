@@ -48,4 +48,16 @@ class SemaSessionTest {
         sema.checkStatements(statements("Box b = new Box(); int v = b.value;"));
         assertTrue(decl.classes.size() == 1);
     }
+
+    @Test
+    void replaceClassesKeepsGlobalVariables() {
+        Sema.Session sema = session();
+        sema.checkDeclarations(Parser.parse("class Box { int value; }"));
+        sema.checkStatements(statements("int n = 7;"));
+        sema.commitStatements(statements("int n = 7;"));
+
+        sema.replaceClasses(Collections.singletonList(
+                Parser.parse("class Box { int value; int step; }").classes.get(0)));
+        sema.checkStatements(statements("Box b = new Box(); int v = b.step + n;"));
+    }
 }
