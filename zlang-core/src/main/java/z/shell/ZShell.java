@@ -114,6 +114,11 @@ public final class ZShell {
         }
         if (repl == null) {
             engine = ZEngine.withStore(out, () -> sql.store());
+            try {
+                engine.loadStandardLibrary();
+            } catch (IOException e) {
+                out.accept("警告: 标准类库加载失败: " + e.getMessage());
+            }
             engine.loadSource(current.toString() + "public static void main() {}\n", "<shell>");
             repl = engine.repl();
             catalogSources = current.toString();
