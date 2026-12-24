@@ -996,10 +996,17 @@ public final class Interpreter {
                 return StringMethods.invoke(table(), (ZString) object, f.name, args);
             }
             if (object instanceof ZClosure) return callClosure((ZClosure) object, args);
+            Ast.ClassDecl cls = classDecl(object.className);
+            // 无包名的本地/Catalog 类优先于标准库同名类的短名解析。
+            if (cls != null && (!object.className.contains(".")
+                    || bridge == null || !bridge.hasClass(object.className))) {
+                Ast.MethodDecl local = selectMethod(cls, f.name, args, false);
+                if (local == null) throw new IllegalStateException(cls.name + " 没有匹配的方法 " + f.name);
+                return call(local, object, packVarargs(local, cls, args));
+            }
             if (bridge != null && bridge.hasClass(object.className)) {
                 return bridge.callMethod(object, f.name, args);
             }
-            Ast.ClassDecl cls = classDecl(object.className);
             if (cls == null) throw new IllegalStateException("未定义类: " + object.className);
             Ast.MethodDecl m = selectMethod(cls, f.name, args, false);
             if (m == null) throw new IllegalStateException(cls.name + " 没有匹配的方法 " + f.name);

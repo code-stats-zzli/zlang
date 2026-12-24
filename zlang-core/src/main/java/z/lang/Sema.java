@@ -26,6 +26,7 @@ public final class Sema {
     /** 当前作用域可见的类型变量上界（类级 + 方法级），用于把类型变量解析到上界类。 */
     private Map<String, ZType> currentTypeBounds = Collections.emptyMap();
     private boolean inInitializer;
+    private boolean sessionMode;
     private TypeEnv currentEnv = new TypeEnv(null);
     /** 最近一次泛型方法调用解析出的返回类型与类型变量推断结果。 */
     private ZType lastGenericReturn;
@@ -393,6 +394,8 @@ public final class Sema {
         }
         List<String> hits = shortNames.get(raw);
         if (hits != null) {
+            // REPL 会话中无包名的本地/Catalog 类优先于带包名的标准库同名类。
+            if (sessionMode && hits.contains(raw)) return raw;
             // 名字冲突时优先标准库中的带包类，内核兼容引导类仅作裸程序兜底。
             for (String hit : hits) if (hit.contains(".")) return hit;
             if (hits.size() == 1) return hits.get(0);
@@ -2155,6 +2158,7 @@ public final class Sema {
             sema = new Sema(new Ast.Program("", Collections.emptyList(),
                     Collections.emptyList(), Collections.emptyList(), Collections.emptyList()),
                     externalClasses, natives);
+            sema.sessionMode = true;
             sema.registerClass(builtinStringClass());
             for (Ast.ClassDecl builtin : builtinClasses()) sema.registerClass(builtin);
             for (Ast.ClassDecl builtin : builtinAnnotations()) sema.registerClass(builtin);
