@@ -45,6 +45,36 @@ class ZShellTest {
     }
 
     @Test
+    void incrementalReplDoesNotReplaySideEffectsAndEchoesBareVariable(@TempDir Path dir) throws Exception {
+        SqlEngine sql = SqlEngine.open(dir, line -> {});
+        List<String> out = new ArrayList<>();
+        ZShell shell = new ZShell(sql, out::add);
+
+        shell.execute("CREATE CLASS Counter (value int DEFAULT 0);");
+        shell.execute("int x = 10;");
+        shell.execute("Counter c = new Counter(x);");
+        assertEquals(1, sql.store().ofClass("Counter").size());
+
+        out.clear();
+        shell.execute("x");
+        assertTrue(out.contains("10"), out.toString());
+        shell.execute("x = x + 5;");
+        out.clear();
+        shell.execute("x");
+        assertTrue(out.contains("15"), out.toString());
+        shell.execute("x + 1;");
+        assertEquals(1, sql.store().ofClass("Counter").size(), out.toString());
+        assertEquals(10, sql.store().ofClass("Counter").get(0).fields.get("value"));
+
+        shell.execute("ALTER CLASS Counter ADD FIELD step int DEFAULT 2;");
+        shell.execute("Counter d = new Counter(3, 9);");
+        assertEquals(2, sql.store().ofClass("Counter").size(), out.toString());
+        assertTrue(out.stream().noneMatch(s -> s.startsWith("错误:")), out.toString());
+        shell.execute("SELECT OID, value, step FROM Counter;");
+        assertTrue(out.stream().anyMatch(s -> s.contains("9")), out.toString());
+    }
+
+    @Test
     void failedZInputIsRolledBackWithoutBreakingSession(@TempDir Path dir) throws Exception {
         SqlEngine sql = SqlEngine.open(dir, line -> {});
         List<String> out = new ArrayList<>();
