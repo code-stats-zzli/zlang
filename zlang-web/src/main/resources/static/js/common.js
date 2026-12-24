@@ -138,7 +138,11 @@
 
   App.renderQueryTables = function (id, results) {
     var host = App.$(id);
-    if (host) host.innerHTML = App.queryTablesHtml(results);
+    if (!host) return;
+    var sets = App.queryRows(results);
+    host.innerHTML = sets.length ? App.queryTablesHtml(results)
+      : '<div class="muted empty">' + (host.getAttribute('data-empty') || '查询类结果以表格显示') + '</div>';
+    host.classList.toggle('active', sets.length > 0);
   };
 
   App.formatSqlResults = function (results) {
