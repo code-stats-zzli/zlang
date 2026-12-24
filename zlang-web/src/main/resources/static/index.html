@@ -61,8 +61,15 @@
             <button id="runSqlBtn" class="btn primary">▶ 执行</button>
           </div>
         </div>
+        <div id="sqlReplScenarios" class="sql-console-scenarios"><span class="muted">交互示例</span></div>
+        <div id="sqlReplOutput" class="sql-console-output sql-repl-output"><div class="sql-console-entry welcome">Z 与 SQL 一体 REPL：可输入 int x = 10;、x、SELECT ...；点击上方示例一键运行，变量与对象同当前会话其他面板共享。</div></div>
+        <div class="sql-console-input-wrap">
+          <span class="sql-console-prompt">&gt;</span>
+          <input id="sqlReplInput" class="sql-console-input" type="text" autocomplete="off" spellcheck="false" placeholder="例如：int x = 10; / x / SELECT OID, value FROM Counter;" />
+          <button id="sqlReplRunBtn" class="btn primary mini">执行</button>
+        </div>
         <textarea id="sqlCode" spellcheck="false"></textarea>
-        <div class="hint">CREATE CLASS / ALTER / INSERT / SELECT / CALL / RUN / 事务。改动立即生效并可持久化。</div>
+        <div class="hint">上方为逐条 REPL 交互；下方为批量脚本（CREATE CLASS / ALTER / INSERT / SELECT / CALL / RUN / 事务），改动立即生效并可持久化。</div>
       </div>
       <div class="output-col">
         <div class="col-head"><h2>结果</h2><button id="clearSqlOut" class="btn ghost">清空</button></div>

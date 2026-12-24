@@ -460,6 +460,7 @@ textarea:focus { border-color: var(--accent); }
 .sql-console-scenarios > span { font-size: 11px; }
 .sql-console-scenario-btn { font-size: 11px; padding: 3px 8px; }
 .sql-console-scenario-btn.running { opacity: .6; cursor: progress; }
+.sql-repl-output { flex: 0 0 auto; min-height: 110px; max-height: 220px; }
 
 .sql-console-output {
   flex: 1 1 auto; min-height: 160px; overflow: auto; background: #0b1020;
