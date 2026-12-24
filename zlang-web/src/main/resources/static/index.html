@@ -55,21 +55,21 @@
     <div class="split">
       <div class="editor-col">
         <div class="col-head">
-          <h2>SQL 命令</h2>
+          <h2>交互控制台（Z + SQL）</h2>
           <div>
             <select id="sqlExample" class="sel"></select>
             <button id="runSqlBtn" class="btn primary">▶ 执行</button>
           </div>
         </div>
-        <div id="sqlReplScenarios" class="sql-console-scenarios"><span class="muted">交互示例</span></div>
-        <div id="sqlReplOutput" class="sql-console-output sql-repl-output"><div class="sql-console-entry welcome">Z 与 SQL 一体 REPL：可输入 int x = 10;、x、SELECT ...；点击上方示例一键运行，变量与对象同当前会话其他面板共享。</div></div>
+        <div class="sql-console-scenarios"><span class="muted">示例</span><select id="sqlReplGroup" class="sel mini repl-group-sel" title="选择示例分类"></select><span id="sqlReplScenarios" class="repl-scenario-buttons"></span></div>
+        <div id="sqlReplOutput" class="sql-console-output sql-repl-output"><div class="sql-console-entry welcome">Z 与 SQL 一体交互控制台：可输入 int x = 10;、x、SELECT ...；按「Z 语言 / 数据与热更新」筛选示例并一键运行，变量与对象同当前会话其他面板共享。</div></div>
         <div class="sql-console-input-wrap">
           <span class="sql-console-prompt">&gt;</span>
           <input id="sqlReplInput" class="sql-console-input" type="text" autocomplete="off" spellcheck="false" placeholder="例如：int x = 10; / x / SELECT OID, value FROM Counter;" />
           <button id="sqlReplRunBtn" class="btn primary mini">执行</button>
         </div>
         <textarea id="sqlCode" spellcheck="false"></textarea>
-        <div class="hint">上方为逐条 REPL 交互；下方为批量脚本（CREATE CLASS / ALTER / INSERT / SELECT / CALL / RUN / 事务），改动立即生效并可持久化。</div>
+        <div class="hint">上方为逐条 Z + SQL 交互 REPL；下方为批量 SQL 脚本（CREATE CLASS / ALTER / INSERT / SELECT / CALL / RUN / 事务），改动立即生效并可持久化。</div>
       </div>
       <div class="output-col">
         <div class="col-head"><h2>结果</h2><button id="clearSqlOut" class="btn ghost">清空</button></div>
@@ -95,7 +95,7 @@
     <div class="runtime-head">
       <div class="runtime-title">
         <h2>实时运行态</h2>
-        <span class="hint-icon" tabindex="0" role="button" aria-label="布局说明">?<span class="hint-bubble">左：工作目录源码树（默认显示）· 中：类（数据/字段/方法/引用）· SQL · 代码 · 关系图 · SQL命令 · 底：运行日志（含执行记录/循环实例）/SQL执行/查询结果/类列表，可拖动、可切换下方/右方。</span></span>
+        <span class="hint-icon" tabindex="0" role="button" aria-label="布局说明">?<span class="hint-bubble">左：工作目录源码树（默认显示）· 中：类（数据/字段/方法/引用）· 交互控制台 · 代码 · 关系图 · 命令手册 · 底：运行日志（含执行记录/循环实例）/SQL执行/查询结果/类列表，可拖动、可切换下方/右方。</span></span>
       </div>
       <div class="runtime-tools">
         <span class="badge" id="runtimeClock">--:--:--</span>
@@ -127,10 +127,10 @@
         <section class="runtime-center">
           <div class="toplevel-tabs" id="runtimeTopTabs">
             <button type="button" class="toplevel-tab active" data-toptab="class">类</button>
-            <button type="button" class="toplevel-tab" data-toptab="sql">SQL</button>
+            <button type="button" class="toplevel-tab" data-toptab="sql">交互控制台</button>
             <button type="button" class="toplevel-tab" data-toptab="code">代码</button>
             <button type="button" class="toplevel-tab" data-toptab="graph">关系图</button>
-            <button type="button" class="toplevel-tab" data-toptab="sqldoc">SQL命令</button>
+            <button type="button" class="toplevel-tab" data-toptab="sqldoc">命令手册</button>
           </div>
 
           <div class="toplevel-panel active" data-toptab="class">
@@ -162,21 +162,21 @@
           <div class="toplevel-panel" data-toptab="sql">
             <div class="subpanel active" id="centerSql">
               <div class="col-head">
-                <h2>SQL 命令（运行中可改类）</h2>
+                <h2>交互控制台（运行中可改类）</h2>
                 <div>
                   <select id="runtimeSqlExample" class="sel"></select>
                   <button id="runRuntimeSqlBtn" class="btn primary mini">执行</button>
                 </div>
               </div>
-              <div id="runtimeReplScenarios" class="sql-console-scenarios"><span class="muted">交互示例</span></div>
-              <div id="runtimeReplOutput" class="sql-console-output sql-repl-output"><div class="sql-console-entry welcome">Z 与 SQL 一体 REPL：可输入 int x = 10;、x、SELECT ...；点击上方示例一键运行，变量与对象同当前会话其他面板共享。</div></div>
+              <div class="sql-console-scenarios"><span class="muted">示例</span><select id="runtimeReplGroup" class="sel mini repl-group-sel" title="选择示例分类"></select><span id="runtimeReplScenarios" class="repl-scenario-buttons"></span></div>
+              <div id="runtimeReplOutput" class="sql-console-output sql-repl-output"><div class="sql-console-entry welcome">Z 与 SQL 一体交互控制台：可输入 int x = 10;、x、SELECT ...；按分类筛选示例并一键运行，变量与对象同当前会话其他面板共享。</div></div>
               <div class="sql-console-input-wrap">
                 <span class="sql-console-prompt">&gt;</span>
                 <input id="runtimeReplInput" class="sql-console-input" type="text" autocomplete="off" spellcheck="false" placeholder="例如：int x = 10; / x / SELECT OID, value FROM Counter;" />
-                <button id="runtimeReplRunBtn" class="btn primary mini">REPL 执行</button>
+                <button id="runtimeReplRunBtn" class="btn primary mini">执行</button>
               </div>
               <textarea id="runtimeSqlCode" class="sql-textarea" spellcheck="false"></textarea>
-              <div class="muted">上方为逐条 REPL 交互；下方为批量脚本，普通执行进底部「SQL执行」，查询类结果以表格显示在底部「查询结果」页签。</div>
+              <div class="muted">上方为逐条 Z + SQL 交互 REPL；下方为批量脚本，普通执行进底部「SQL执行」，查询类结果以表格显示在底部「查询结果」页签。</div>
             </div>
           </div>
 
@@ -221,7 +221,7 @@
               </div>
               <div class="graph-stage" id="graphStage">
                 <svg id="graphCanvas" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMinYMin meet"></svg>
-                <div id="graphEmpty" class="muted empty">暂无运行类，先在「代码」页加载类或在 SQL 页建类。</div>
+                <div id="graphEmpty" class="muted empty">暂无运行类，先在「代码」页加载类或在交互控制台建类。</div>
               </div>
               <div id="graphTip" class="graph-tip" hidden></div>
             </div>
@@ -232,18 +232,18 @@
               <div class="sql-doc-workbench" id="sqlDocWorkbench">
                 <section class="sql-console-pane" id="sqlConsolePane">
                   <div class="col-head">
-                    <h2>SQL 命令执行 · 控制台</h2>
+                    <h2>交互控制台 · Z + SQL</h2>
                     <div class="doc-tools">
                       <span class="badge" id="sqlConsoleHintCount">提示 0</span>
                       <button id="sqlConsoleHelpBtn" class="btn ghost mini">help</button>
                       <button id="sqlConsoleClearBtn" class="btn ghost mini">清屏</button>
                     </div>
                   </div>
-                  <div id="sqlConsoleScenarios" class="sql-console-scenarios"><span class="muted">交互示例</span></div>
-                  <div id="sqlConsoleOutput" class="sql-console-output"><div class="sql-console-entry welcome">输入 help 查看帮助；输入时自动提示，Tab 采纳、↑/↓ 切换；Enter 执行当前命令，Ctrl+Enter 或「执行」直接提交；点击上方「交互示例」可一键运行多步 Z + SQL 剧本。</div></div>
+                  <div class="sql-console-scenarios"><span class="muted">示例</span><select id="sqlConsoleGroup" class="sel mini repl-group-sel" title="选择示例分类"></select><span id="sqlConsoleScenarios" class="repl-scenario-buttons"></span></div>
+                  <div id="sqlConsoleOutput" class="sql-console-output"><div class="sql-console-entry welcome">输入 help 查看帮助；输入时自动提示，Tab 采纳、↑/↓ 切换；Enter 执行当前命令，Ctrl+Enter 或「执行」直接提交；上方按「Z 语言 / 数据与热更新」筛选示例并一键运行。</div></div>
                   <div class="sql-console-input-wrap">
                     <span class="sql-console-prompt">&gt;</span>
-                    <input id="sqlConsoleInput" class="sql-console-input" type="text" autocomplete="off" spellcheck="false" placeholder="例如：SELECT OID, value FROM Sensor;" />
+                    <input id="sqlConsoleInput" class="sql-console-input" type="text" autocomplete="off" spellcheck="false" placeholder="例如：int x = 10; / x / SELECT OID, value FROM Sensor;" />
                     <button id="sqlConsoleRunBtn" class="btn primary mini">执行</button>
                     <div id="sqlConsoleHints" class="sql-console-hints" hidden></div>
                   </div>
