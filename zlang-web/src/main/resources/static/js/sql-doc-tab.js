@@ -377,6 +377,7 @@
             '已复制全部示例');
         };
       }
+      renderScenarios();
       bindConsole();
       bindSplitter();
       updateHintCount();
@@ -735,32 +736,129 @@
     return row;
   }
 
+  var scenarioRunning = false;
+
+  /** 把多步剧本渲染成控制台上方的一键按钮。 */
+  function renderScenarios() {
+    var host = App.$('sqlConsoleScenarios');
+    if (!host) return;
+    SHELL_SCENARIOS.forEach(function (sc) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn ghost mini sql-console-scenario-btn';
+      btn.textContent = sc.title;
+      btn.title = sc.desc + '（' + sc.steps.length + ' 步）';
+      btn.onclick = function () { runScenario(sc, btn); };
+      host.appendChild(btn);
+    });
+  }
+
+  /** 从 /api/shell 的结果集中提取最近一次 INSERT ... RETURN OID 的真实 OID。 */
+  function extractOid(results) {
+    if (!Array.isArray(results)) return null;
+    for (var i = 0; i < results.length; i++) {
+      var rows = results[i] && results[i].rows;
+      if (Array.isArray(rows)) {
+        for (var j = 0; j < rows.length; j++) {
+          var keys = Object.keys(rows[j] || {});
+          for (var k = 0; k < keys.length; k++) {
+            if (keys[k].toUpperCase() === 'OID') {
+              var m = /@?(\d+)/.exec(String(rows[j][keys[k]]));
+              if (m) return '@' + m[1];
+            }
+          }
+        }
+      }
+      var text = String((results[i] && (results[i].message || results[i].status)) || '');
+      var hit = /@(\d+)/.exec(text);
+      if (hit) return '@' + hit[1];
+    }
+    return null;
+  }
+
+  /** 串行执行剧本每一步，@LAST 动态替换为上一个 INSERT 返回的实际 OID，任一步失败即中止。 */
+  function runScenario(scenario, btn) {
+    if (scenarioRunning) {
+      appendEntry('error', '[ERR] 示例正在执行，请等待当前剧本完成');
+      return;
+    }
+    scenarioRunning = true;
+    if (btn) btn.classList.add('running');
+    appendEntry('info', '▶ 交互示例：' + scenario.title + '（' + scenario.steps.length + ' 步）\n' + scenario.desc);
+    var lastOid = null;
+    var index = 0;
+    function finish() {
+      scenarioRunning = false;
+      if (btn) btn.classList.remove('running');
+    }
+    function next() {
+      if (index >= scenario.steps.length) {
+        finish();
+        appendEntry('info', '✓ 示例完成：' + scenario.title);
+        if (App.refreshStatus) App.refreshStatus();
+        return;
+      }
+      var raw = scenario.steps[index++];
+      if (raw.indexOf('@LAST') >= 0 && !lastOid) {
+        appendEntry('error', '[ERR] ' + raw + '\n  需要先执行 INSERT ... RETURN OID 获得 @LAST');
+        finish();
+        return;
+      }
+      var command = raw.replace(/@LAST/g, lastOid || '@LAST');
+      submitCommand(command, function (data, ok) {
+        var oid = extractOid(data && data.shell ? data.shell.results : null);
+        if (oid) lastOid = oid;
+        if (!ok) {
+          appendEntry('error', '[示例已中止] 第 ' + index + ' 步执行失败');
+          finish();
+          return;
+        }
+        next();
+      });
+    }
+    next();
+  }
+
+  /** 提交单条命令到 /api/shell 并渲染结果，done 回传是否成功。 */
+  function submitCommand(command, done) {
+    appendEntry('command', '> ' + command);
+    App.api('/api/shell', { sessionId: App.sessionId, input: command }, function (data) {
+      var failed = !data || data.ok === false;
+      var shell = !failed ? (data.shell || {}) : {};
+      var results = shell.results || [];
+      if (!failed) {
+        failed = results.some(function (r) { return r && r.ok === false; });
+      }
+      if (failed) {
+        appendEntry('error', '[ERR] ' + ((data && (data.error || data.message)) || '执行失败'));
+      } else {
+        var queries = App.queryRows ? App.queryRows(results) : [];
+        if (queries.length && App.queryTablesHtml) {
+          var box = appendEntry('result', '');
+          if (box) box.innerHTML = App.queryTablesHtml(results);
+        } else if (shell.output && shell.output.length) {
+          appendEntry('info', shell.output.join('\n'));
+        } else {
+          appendEntry('info', App.formatSqlResults ? App.formatSqlResults(results) : 'OK');
+        }
+      }
+      if (done) done(data, !failed);
+    });
+  }
+
   /** 控制台只提交一条命令；help 本地处理，其余走 /api/shell（Z 与 SQL 一体）。 */
   function consoleCommand(raw) {
     var command = String(raw || '').trim();
     if (!command) return;
     hideHints();
-    appendEntry('command', '> ' + command);
     var input = App.$('sqlConsoleInput');
     if (input) input.value = '';
-    if (/^help(\s|$)/i.test(command)) { showHelp(command.replace(/^help\s*/i, '')); return; }
-    App.api('/api/shell', { sessionId: App.sessionId, input: command }, function (data) {
-      if (!data || data.ok === false) {
-        appendEntry('error', '[ERR] ' + ((data && (data.error || data.message)) || '执行失败'));
-        return;
-      }
-      var shell = data.shell || {};
-      var results = shell.results || [];
-      var queries = App.queryRows ? App.queryRows(results) : [];
-      if (queries.length && App.queryTablesHtml) {
-        var box = appendEntry('result', '');
-        if (box) box.innerHTML = App.queryTablesHtml(results);
-      } else if (shell.output && shell.output.length) {
-        appendEntry('info', shell.output.join('\n'));
-      } else {
-        appendEntry('info', App.formatSqlResults ? App.formatSqlResults(results) : 'OK');
-      }
-    });
+    if (/^help(\s|$)/i.test(command)) {
+      appendEntry('command', '> ' + command);
+      showHelp(command.replace(/^help\s*/i, ''));
+      return;
+    }
+    submitCommand(command);
   }
 
   function executeConsole() {
