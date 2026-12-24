@@ -8,9 +8,12 @@ import z.engine.ZEngine;
 import z.lang.Parser;
 import z.lang.ast.Ast;
 import z.runtime.Values;
+import z.runtime.ZObject;
 
 import java.io.BufferedReader;
 import java.io.IOException;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -32,6 +35,7 @@ public final class ZShell {
     private static final String[] PRIMITIVE_TYPES = {
             "byte", "short", "int", "long", "float", "double", "boolean", "char"
     };
+    private static final Pattern OID_REF = Pattern.compile("@(\\d+)\\b");
 
     private final SqlEngine sql;
     private final Consumer<String> out;
@@ -124,7 +128,7 @@ public final class ZShell {
         buffer.rollback();
         try {
             ensureRepl();
-            String code = snippet.trim();
+            String code = bindOidRefs(snippet.trim());
             if (SessionBuffer.isDeclaration(code)) {
                 repl.declare(code);
             } else {
@@ -134,6 +138,22 @@ public final class ZShell {
         } catch (RuntimeException e) {
             out.accept("错误: " + e.getMessage());
         }
+    }
+
+    /** 把 Z 输入里的 @OID 绑定到会话变量，直接引用 SQL 已存在的对象。 */
+    private String bindOidRefs(String code) {
+        Matcher m = OID_REF.matcher(code);
+        StringBuffer sb = new StringBuffer();
+        while (m.find()) {
+            long oid = Long.parseLong(m.group(1));
+            ZObject obj = sql.store().get(oid);
+            if (obj == null) continue;
+            String name = "_sql_oid_" + oid;
+            repl.bind(name, obj);
+            m.appendReplacement(sb, Matcher.quoteReplacement(name));
+        }
+        m.appendTail(sb);
+        return sb.toString();
     }
 
     /** 判定输入是否为裸表达式（不含分号与语句关键字），用于回显求值结果。 */
