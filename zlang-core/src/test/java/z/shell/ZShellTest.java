@@ -113,6 +113,22 @@ class ZShellTest {
     }
 
     @Test
+    void standardLibraryClassesAreAvailableInRepl(@TempDir Path dir) throws Exception {
+        SqlEngine sql = SqlEngine.open(dir, line -> {});
+        List<String> out = new ArrayList<>();
+        ZShell shell = new ZShell(sql, out::add);
+
+        assertTrue(shell.execute("std.util.ArrayList<String> list = new std.util.ArrayList<String>();"));
+        assertTrue(shell.execute("list.add(\"z\");"));
+        assertTrue(shell.execute("list.size();"));
+        assertTrue(out.contains("1"), out.toString());
+
+        assertTrue(shell.execute("std.util.function.Function<String, Integer> f = (String s) -> s.length();"));
+        assertTrue(shell.execute("f.apply(\"hello\");"));
+        assertTrue(out.contains("5"), out.toString());
+    }
+
+    @Test
     void runReadsInterleavedLinesUntilExit(@TempDir Path dir) throws Exception {
         SqlEngine sql = SqlEngine.open(dir, line -> {});
         List<String> out = new ArrayList<>();
