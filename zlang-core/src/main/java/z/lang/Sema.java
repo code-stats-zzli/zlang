@@ -82,15 +82,7 @@ public final class Sema {
         // 匿名类在类表建立后才能确定目标是接口还是父类，并注入 super(args) 与外围成员引用。
         Desugar.after(program, classes, this::resolve);
         for (Ast.ClassDecl c : program.classes) parentMap.put(c.qualifiedName(), c.directParents());
-        // 统一把继承/实现关系中的短名解析为全限定名，保证类型层级闭包一致。
-        for (Map.Entry<String, List<String>> entry : parentMap.entrySet()) {
-            List<String> canonical = new ArrayList<>();
-            for (String parent : entry.getValue()) {
-                String full = resolve(parent);
-                canonical.add(full == null ? parent : full);
-            }
-            entry.setValue(canonical);
-        }
+        canonicalizeParents();
         for (Ast.MethodDecl f : program.functions) {
             if (functions.put(f.name, f) != null) throw typeError(f.token, "函数重复定义: " + f.name);
         }
@@ -117,6 +109,18 @@ public final class Sema {
             }
         }
         for (Ast.MethodDecl f : program.functions) checkAnnotations(f.annotations, null, true, f, "METHOD");
+    }
+
+    /** 统一把继承/实现关系中的短名解析为全限定名，保证类型层级闭包一致。 */
+    private void canonicalizeParents() {
+        for (Map.Entry<String, List<String>> entry : parentMap.entrySet()) {
+            List<String> canonical = new ArrayList<>();
+            for (String parent : entry.getValue()) {
+                String full = resolve(parent);
+                canonical.add(full == null ? parent : full);
+            }
+            entry.setValue(canonical);
+        }
     }
 
     /** 内置编译期注解：@Override 与 @Deprecated。 */
@@ -2136,6 +2140,84 @@ public final class Sema {
         boolean isFinal(String name) {
             if (finals.contains(name)) return true;
             return parent != null && parent.isFinal(name);
+        }
+    }
+
+    /**
+     * 交互式会话的增量类型检查器：跨语句保留类表、函数表与全局变量符号表。
+     * 语句先以试检作用域检查，执行成功后由 {@link #commitStatements} 纳入全局符号表。
+     */
+    public static final class Session {
+        private final Sema sema;
+        private final TypeEnv globalEnv = new TypeEnv(null);
+
+        public Session(List<Ast.ClassDecl> externalClasses, NativeRegistry natives) {
+            sema = new Sema(new Ast.Program("", Collections.emptyList(),
+                    Collections.emptyList(), Collections.emptyList(), Collections.emptyList()),
+                    externalClasses, natives);
+            sema.registerClass(builtinStringClass());
+            for (Ast.ClassDecl builtin : builtinClasses()) sema.registerClass(builtin);
+            for (Ast.ClassDecl builtin : builtinAnnotations()) sema.registerClass(builtin);
+            sema.canonicalizeParents();
+        }
+
+        /** 增量注册并检查类/函数声明；失败时回滚符号表。 */
+        public void checkDeclarations(Ast.Program decl) {
+            Map<String, Ast.ClassDecl> classesCopy = new HashMap<>(sema.classes);
+            Map<String, List<String>> parentsCopy = new HashMap<>(sema.parentMap);
+            Map<String, List<String>> shortsCopy = new HashMap<>();
+            for (Map.Entry<String, List<String>> e : sema.shortNames.entrySet()) {
+                shortsCopy.put(e.getKey(), new ArrayList<>(e.getValue()));
+            }
+            Map<String, Ast.MethodDecl> funcsCopy = new HashMap<>(sema.functions);
+            try {
+                for (Ast.ClassDecl c : decl.classes) {
+                    if ("String".equals(c.qualifiedName()) || sema.classes.containsKey(c.qualifiedName())) {
+                        throw typeError(null, "内置类 " + c.qualifiedName() + " 不可重定义");
+                    }
+                    sema.registerClass(c);
+                }
+                Desugar.after(decl, sema.classes, sema::resolve);
+                for (Ast.ClassDecl c : decl.classes) sema.parentMap.put(c.qualifiedName(), c.directParents());
+                sema.canonicalizeParents();
+                for (Ast.MethodDecl f : decl.functions) {
+                    if (sema.functions.put(f.name, f) != null) throw typeError(f.token, "函数重复定义: " + f.name);
+                }
+                for (Ast.ExternDecl e : decl.externs) sema.checkExtern(e);
+                for (Ast.ClassDecl c : decl.classes) sema.checkClass(c);
+                for (Ast.MethodDecl f : decl.functions) sema.checkMethod(f, null, true);
+            } catch (RuntimeException e) {
+                sema.classes.clear(); sema.classes.putAll(classesCopy);
+                sema.parentMap.clear(); sema.parentMap.putAll(parentsCopy);
+                sema.shortNames.clear(); sema.shortNames.putAll(shortsCopy);
+                sema.functions.clear(); sema.functions.putAll(funcsCopy);
+                throw e;
+            }
+        }
+
+        /** 试检语句，不改变全局符号表。 */
+        public void checkStatements(List<Ast.Stmt> stmts) {
+            runStatements(stmts, new TypeEnv(globalEnv));
+        }
+
+        /** 运行时成功后把本次语句声明的变量纳入全局符号表。 */
+        public void commitStatements(List<Ast.Stmt> stmts) {
+            runStatements(stmts, globalEnv);
+        }
+
+        private void runStatements(List<Ast.Stmt> stmts, TypeEnv env) {
+            sema.currentEnv = env;
+            sema.currentOwner = null;
+            sema.currentStatic = true;
+            sema.currentTypeBounds = Collections.emptyMap();
+            sema.pushThrows();
+            try {
+                for (Ast.Stmt s : stmts) sema.exec(s, env, null, true, ZType.VOID);
+                sema.verifyCheckedThrows(null, null);
+            } catch (RuntimeException e) {
+                if (!sema.thrownFrames.isEmpty()) sema.popThrows();
+                throw e;
+            }
         }
     }
 }
