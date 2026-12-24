@@ -4,12 +4,19 @@
   var App = window.ZApp;
 
   /**
-   * 多步交互剧本：每一步是一条真实的 Z 语句或 SQL 命令，逐条走 /api/shell。
+   * 示例分组：lang 为纯 Z 语言能力，data 为 Z + SQL 数据交互与热更新。
+   * 每一步是一条真实的 Z 语句或 SQL 命令，逐条走 /api/shell。
    * @LAST 是占位符，运行时由前一条 INSERT ... RETURN OID 返回的实际 OID 替换。
    */
+  var GROUPS = [
+    { id: 'all', title: '全部示例' },
+    { id: 'lang', title: 'Z 语言' },
+    { id: 'data', title: '数据与热更新' }
+  ];
+
   var SCENARIOS = [
     {
-      id: 'z-vars', title: 'Z 变量与表达式',
+      id: 'z-vars', group: 'lang', title: 'Z 变量与表达式',
       desc: '体验变量跨输入保留、裸变量/表达式回显，历史语句不重放。',
       steps: [
         'int x = 10;',
@@ -20,7 +27,72 @@
       ]
     },
     {
-      id: 'sql-z-bridge', title: 'SQL 建类 ↔ Z 对象',
+      id: 'oop-inherit', group: 'lang', title: '类与继承多态',
+      desc: '声明父类与子类，通过父类引用动态分派到子类方法。',
+      steps: [
+        'public class ZAnimal { public String name; public ZAnimal(String n) { this.name = n; } public String speak() { return "..."; } }',
+        'public class ZDog extends ZAnimal { public ZDog(String n) { super(n); } public String speak() { return "wang"; } }',
+        'ZAnimal pet = new ZDog("Rex");',
+        'pet.speak();',
+        'pet.name;'
+      ]
+    },
+    {
+      id: 'generics-collections', group: 'lang', title: '泛型与集合',
+      desc: '自定义泛型类，并使用标准库 ArrayList 增删元素。',
+      steps: [
+        'public class ZBox<T> { public T value; public ZBox(T v) { this.value = v; } public T get() { return this.value; } }',
+        'ZBox<String> box = new ZBox<String>("zlang");',
+        'box.get();',
+        'std.util.ArrayList<String> list = new std.util.ArrayList<String>();',
+        'list.add("a");',
+        'list.add("b");',
+        'list.size();'
+      ]
+    },
+    {
+      id: 'lambda', group: 'lang', title: 'Lambda 函数式',
+      desc: '用 Lambda 实现 Function 接口并直接调用。',
+      steps: [
+        'std.util.function.Function<String, Integer> f = (String s) -> s.length();',
+        'f.apply("hello");'
+      ]
+    },
+    {
+      id: 'exceptions', group: 'lang', title: '异常与 finally',
+      desc: '抛出异常、捕获并打印消息，最后执行 finally 块。',
+      steps: [
+        'public static void risky(int n) { if (n < 0) { throw new IllegalArgumentException("negative"); } print(n * 2); }',
+        'risky(4);',
+        'try { risky(-1); } catch (Exception e) { print("caught: " + e.getMessage()); } finally { print("done"); }'
+      ]
+    },
+    {
+      id: 'locks', group: 'lang', title: '锁与原子计数',
+      desc: '用 synchronized 保护原子计数，并用 Mutex 演示可重入锁。',
+      steps: [
+        'std.concurrent.AtomicInt hits = new std.concurrent.AtomicInt(0);',
+        'synchronized (hits) { hits.incrementAndGet(); hits.incrementAndGet(); }',
+        'hits.get();',
+        'std.concurrent.Mutex m = new std.concurrent.Mutex();',
+        'm.lock();',
+        'm.tryLock();',
+        'm.unlock();'
+      ]
+    },
+    {
+      id: 'stdlib-date', group: 'lang', title: '标准库日期与 HashMap',
+      desc: '调用 std.time.LocalDate 计算日期，并用 HashMap 存取键值。',
+      steps: [
+        'std.time.LocalDate d = std.time.LocalDate.of(2026, 12, 24);',
+        'd.plusDays(7).toString();',
+        'std.util.HashMap<String, Integer> map = new std.util.HashMap<String, Integer>();',
+        'map.put("a", 1);',
+        'map.get("a");'
+      ]
+    },
+    {
+      id: 'sql-z-bridge', group: 'data', title: 'SQL 建类 ↔ Z 对象',
       desc: 'SQL 建类后 Z 直接 new，Z 对象立刻能被 SQL SELECT 查询。',
       steps: [
         'CREATE OR REPLACE CLASS ScCounter (value int DEFAULT 0);',
@@ -31,7 +103,7 @@
       ]
     },
     {
-      id: 'hot-method', title: '运行中加方法',
+      id: 'hot-method', group: 'data', title: '运行中加方法',
       desc: 'ALTER CLASS ADD METHOD 热更新类，Z 侧直接调用新方法。',
       steps: [
         'CREATE OR REPLACE CLASS ScCounter (value int DEFAULT 0);',
@@ -42,7 +114,7 @@
       ]
     },
     {
-      id: 'oid-bind', title: '@OID 操作 SQL 对象',
+      id: 'oid-bind', group: 'data', title: '@OID 操作 SQL 对象',
       desc: '用 INSERT 返回的实际 OID 绑定对象，Z 直接调用其方法并改字段。',
       steps: [
         'CREATE OR REPLACE CLASS ScCounter (value int DEFAULT 0);',
@@ -54,7 +126,7 @@
       ]
     },
     {
-      id: 'tx-rollback', title: '事务与回滚',
+      id: 'tx-rollback', group: 'data', title: '事务与回滚',
       desc: 'BEGIN 后插入再 ROLLBACK，查询确认事务内对象未落库。',
       steps: [
         'CREATE OR REPLACE CLASS ScTick (tick int DEFAULT 0);',
@@ -66,7 +138,7 @@
       ]
     },
     {
-      id: 'from-source', title: '源码建类 + CALL',
+      id: 'from-source', group: 'data', title: '源码建类 + CALL',
       desc: '从完整 class 源码热建类，INSERT 后按实际 OID CALL 方法。',
       steps: [
         'CREATE OR REPLACE CLASS ScTick FROM SOURCE $$public class ScTick { private int tick = 0; public ScTick(int tick) { this.tick = tick; } public int step() { this.tick = this.tick + 1; return this.tick; } }$$;',
@@ -148,7 +220,7 @@
     }
     running = true;
     if (btn) btn.classList.add('running');
-    appendEntry(out, 'info', '▶ 交互示例：' + scenario.title + '（' + scenario.steps.length + ' 步）\n' + scenario.desc);
+    appendEntry(out, 'info', '▶ 运行示例：' + scenario.title + '（' + scenario.steps.length + ' 步）\n' + scenario.desc);
     var lastOid = null;
     var index = 0;
     function finish() {
@@ -183,10 +255,13 @@
     next();
   }
 
-  /** 把多步剧本渲染成按钮；所有面板共用同一 sessionId 与同一会话状态。 */
-  function renderScenarios(host, out) {
+  /** 按分组把多步剧本渲染成按钮；所有面板共用同一 sessionId 与同一会话状态。 */
+  function renderScenarios(host, out, group) {
     if (!host) return;
+    var old = host.querySelectorAll('button');
+    for (var i = 0; i < old.length; i++) host.removeChild(old[i]);
     SCENARIOS.forEach(function (sc) {
+      if (group && group !== 'all' && sc.group !== group) return;
       var btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'btn ghost mini sql-console-scenario-btn';
@@ -197,12 +272,28 @@
     });
   }
 
+  /** 绑定示例分类下拉，切换时只重渲染当前面板的按钮，不改动会话状态。 */
+  function bindGroupFilter(select, host, out) {
+    if (!select) return;
+    select.innerHTML = '';
+    GROUPS.forEach(function (g) {
+      var opt = document.createElement('option');
+      opt.value = g.id;
+      opt.textContent = g.title;
+      select.appendChild(opt);
+    });
+    select.onchange = function () { renderScenarios(host, out, select.value); };
+    renderScenarios(host, out, select.value);
+  }
+
   App.Repl = {
+    groups: GROUPS,
     scenarios: SCENARIOS,
     appendEntry: appendEntry,
     extractOid: extractOid,
     submit: submit,
     runScenario: runScenario,
-    renderScenarios: renderScenarios
+    renderScenarios: renderScenarios,
+    bindGroupFilter: bindGroupFilter
   };
 })();
