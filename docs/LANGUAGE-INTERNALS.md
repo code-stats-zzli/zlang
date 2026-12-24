@@ -23,6 +23,7 @@
 13. [对象堆与垃圾回收](#13-对象堆与垃圾回收)
 14. [标准库、宿主 API 与安全边界](#14-标准库宿主-api-与安全边界)
 15. [源码速查表](#15-源码速查表)
+16. [统一交互 shell 原理](#16-统一交互-shell-原理)
 
 ---
 
@@ -612,6 +613,34 @@ main: 4 次 join() → 等待所有 java.lang.Thread 结束
 | `z/engine/ZEngine.java` · `EngineKernel.java` | 宿主入口与安装流程 |
 | `z/db/data/sql/SqlParser.java` · `SqlAst.java` · `z/db/data/engine/SqlEngine.java` · `z/db/data/store/*` | SQL 解析、命令执行、WAL 与快照 |
 | `stdlib/std/**/*.z` | 212 个 Z 源码标准类 |
+
+---
+
+## 16. 统一交互 shell 原理
+
+`--shell`（`z.shell.ZShellMain`）把 Z 脚本交互与 SQL 控制台合成一条会话，两者共享同一张 `ObjectStore`，Z 创建的对象可由 SQL `SELECT` 查询，SQL 建的类与对象在 Z 侧可见。
+
+### 16.1 组件链路
+
+```text
+逐行输入 / --file / --sql
+  → ShellRouter.classify        // 首标识符分流：SQL / Z / EXIT / EMPTY / COMMENT
+  → SQL：SqlEngine.sql(command)
+    Z ：SessionBuffer.appendLine（括号/花括号配平 + 字符串/注释忽略）
+      → 拼 SchemaSource.renderClass(catalog.all()) + buffer.program()
+      → ZEngine.withStore(printed::add, () -> sql.store()).loadSource → runMain
+      → 只输出本次新增 print 行；成功 commit，失败 rollback
+```
+
+### 16.2 状态与边界
+
+- `ShellRouter` 的 16 个 SQL 动词与 `SqlAst.Command` 一一对应；只做路由，不写 SQL 或语言解析规则。
+- `SessionBuffer` 区分顶层声明（类、函数）与 `main()` 语句，每次 Z 输入按历史重放，因此局部变量、顶层函数与语句历史跨行保留；裸表达式（如 `x + 2`）包装成 `print(x + 2);` 回显。
+- `ZShell` 属宿主编排层，依赖 `z.engine`、`z.db.data.engine`、`z.db.data.store` 等现有门面，不修改 `lang`/`compiler`/`runtime`/`db.data.sql`/`db.data.store` 任何规则。
+- 单进程内 Z 与 SQL 串行交替、共享 `ObjectStore`；多进程并行须各用独立 `--dir`（`RuntimeDirectory` 无文件锁）。
+- 不要在 shell 里重复声明与 SQL Catalog 同名的类，应使用 `CREATE OR REPLACE CLASS ... FROM SOURCE`。
+
+源码速查：`z/shell/ShellRouter.java` · `SessionBuffer.java` · `ZShell.java` · `ZShellMain.java`。
 
 ---
 
