@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Web 控制台 6 组多步交互剧本的真实会话回归（与 sql-doc-tab.js 的 SHELL_SCENARIOS 对齐）。 */
+/** Web 交互控制台 13 组多步示例的真实会话回归（与 repl-console.js 的 SCENARIOS 对齐）。 */
 class ZDemoServiceScenarioTest {
 
     @Test
@@ -27,6 +27,119 @@ class ZDemoServiceScenarioTest {
             assertTrue(output(steps.get(1)).contains("10"), String.valueOf(steps.get(1)));
             assertTrue(output(steps.get(3)).contains("15"), String.valueOf(steps.get(3)));
             assertTrue(output(steps.get(4)).contains("30"), String.valueOf(steps.get(4)));
+        } finally {
+            service.destroy();
+        }
+    }
+
+    @Test
+    void inheritanceAndPolymorphism() {
+        ZDemoService service = new ZDemoService();
+        String session = service.newSession();
+        try {
+            List<Map<String, Object>> steps = run(service, session, new String[] {
+                    "public class ZAnimal { public String name; public ZAnimal(String n) { this.name = n; } public String speak() { return \"...\"; } }",
+                    "public class ZDog extends ZAnimal { public ZDog(String n) { super(n); } public String speak() { return \"wang\"; } }",
+                    "ZAnimal pet = new ZDog(\"Rex\");",
+                    "pet.speak();",
+                    "pet.name;"
+            });
+            assertTrue(output(steps.get(3)).contains("wang"), String.valueOf(steps.get(3)));
+            assertTrue(output(steps.get(4)).contains("Rex"), String.valueOf(steps.get(4)));
+        } finally {
+            service.destroy();
+        }
+    }
+
+    @Test
+    void genericsAndCollections() {
+        ZDemoService service = new ZDemoService();
+        String session = service.newSession();
+        try {
+            List<Map<String, Object>> steps = run(service, session, new String[] {
+                    "public class ZBox<T> { public T value; public ZBox(T v) { this.value = v; } public T get() { return this.value; } }",
+                    "ZBox<String> box = new ZBox<String>(\"zlang\");",
+                    "box.get();",
+                    "std.util.ArrayList<String> list = new std.util.ArrayList<String>();",
+                    "list.add(\"a\");",
+                    "list.add(\"b\");",
+                    "list.size();"
+            });
+            assertTrue(output(steps.get(2)).contains("zlang"), String.valueOf(steps.get(2)));
+            assertTrue(output(steps.get(6)).contains("2"), String.valueOf(steps.get(6)));
+        } finally {
+            service.destroy();
+        }
+    }
+
+    @Test
+    void lambdaFunction() {
+        ZDemoService service = new ZDemoService();
+        String session = service.newSession();
+        try {
+            List<Map<String, Object>> steps = run(service, session, new String[] {
+                    "std.util.function.Function<String, Integer> f = (String s) -> s.length();",
+                    "f.apply(\"hello\");"
+            });
+            assertTrue(output(steps.get(1)).contains("5"), String.valueOf(steps.get(1)));
+        } finally {
+            service.destroy();
+        }
+    }
+
+    @Test
+    void exceptionsAndFinally() {
+        ZDemoService service = new ZDemoService();
+        String session = service.newSession();
+        try {
+            List<Map<String, Object>> steps = run(service, session, new String[] {
+                    "public static void risky(int n) { if (n < 0) { throw new IllegalArgumentException(\"negative\"); } print(n * 2); }",
+                    "risky(4);",
+                    "try { risky(-1); } catch (Exception e) { print(\"caught: \" + e.getMessage()); } finally { print(\"done\"); }"
+            });
+            assertTrue(output(steps.get(1)).contains("8"), String.valueOf(steps.get(1)));
+            String caught = String.valueOf(steps.get(2));
+            assertTrue(caught.contains("caught: negative") && caught.contains("done"), caught);
+        } finally {
+            service.destroy();
+        }
+    }
+
+    @Test
+    void locksAndAtomicInt() {
+        ZDemoService service = new ZDemoService();
+        String session = service.newSession();
+        try {
+            List<Map<String, Object>> steps = run(service, session, new String[] {
+                    "std.concurrent.AtomicInt hits = new std.concurrent.AtomicInt(0);",
+                    "synchronized (hits) { hits.incrementAndGet(); hits.incrementAndGet(); }",
+                    "hits.get();",
+                    "std.concurrent.Mutex m = new std.concurrent.Mutex();",
+                    "m.lock();",
+                    "m.tryLock();",
+                    "m.unlock();"
+            });
+            assertTrue(output(steps.get(2)).contains("2"), String.valueOf(steps.get(2)));
+            assertTrue(output(steps.get(5)).contains("true"), String.valueOf(steps.get(5)));
+        } finally {
+            service.destroy();
+        }
+    }
+
+    @Test
+    void standardLibraryDateAndHashMap() {
+        ZDemoService service = new ZDemoService();
+        String session = service.newSession();
+        try {
+            List<Map<String, Object>> steps = run(service, session, new String[] {
+                    "std.time.LocalDate d = std.time.LocalDate.of(2026, 12, 24);",
+                    "d.plusDays(7).toString();",
+                    "std.util.HashMap<String, Integer> map = new std.util.HashMap<String, Integer>();",
+                    "map.put(\"a\", 1);",
+                    "map.get(\"a\");"
+            });
+            assertTrue(output(steps.get(1)).contains("2026-12-31"), String.valueOf(steps.get(1)));
+            assertTrue(output(steps.get(4)).contains("1"), String.valueOf(steps.get(4)));
         } finally {
             service.destroy();
         }
