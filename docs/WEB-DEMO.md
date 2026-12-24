@@ -26,7 +26,7 @@ java -jar zlang-web/target/zlang-web-1.0.0-SNAPSHOT.jar --server.port=8081
   - **类 DDL 弹窗**：按 `类 / 字段 / 方法` 三个区块独立切换，各自显示自己的内容与 DDL——类区显示类 DDL 与渲染源码，字段区点字段看字段详情与 `ADD/MODIFY/DROP FIELD` DDL，方法区点方法看方法源码与 `ADD/DROP METHOD` DDL；点 DDL 行填入 SQL 编辑器，底部「复制 DDL → SQL 执行」填当前类 DDL；字段/方法的增删改在各自区块内操作；
   - **SQL 运行示例**：含「删除实例 · DELETE」（`DELETE FROM ... WHERE OID = @n`）、「实例不存在」与「语法错误」示例，失败语句以 `[ERR]` 连同错误详情记入底部 SQL 日志；
   - **关系图页**：从无入边的入口类开始按引用层次展开并带方向箭头；显示全部类、全部堆对象与类型/实例/对象引用边（不做快照截断）；入口类高亮，悬浮节点查看字段、方法、实例数、DDL 或对象字段值与引用；**单个类节点可独立拖拽**，相连边实时重连且位置在重绘后保留；按住画布空白处拖动可平移，滚轮或按钮以指针为中心缩放（比例标签、放大/缩小/复位），点「全屏」占满视口，`Esc` 退出，离开运行态也会自动退出；点「重新渲染」重新拉取并整图重画且保留当前视图比例与平移，状态轮询时也会自动刷新；
-  - **SQL命令页**：关系图之后的同级页签，改为**两栏工作台**——左侧是控制台（一次提交一条命令，`help` / `help <命令名>` 给帮助，也可直接输入 `int x = 1;` / `x + 2;` 等 Z 语句与 SQL 混用，走 `POST /api/shell` 共享同一对象表），输入时自动提示关键字、运行态类、字段、对象数据 OID 与类方法，Tab/↑/↓ 采纳提示，Enter 执行、Ctrl+Enter 直接执行，查询结果以表格回显，Z 输出以文本行回显；右侧仍按 `DDL / DML / CALL·RUN / DESCRIBE·SHOW / 事务与持久化` 分类列出**全部 24 条已实现命令**，每条给出语法、说明、注意事项与一段完整可运行示例，可「复制语法」「复制示例」「填入 SQL 执行」「填入控制台」，也可一键复制全部示例；两栏中间的分隔条可拖动改变宽度（保存本地偏好）；只展示解析器真实支持的语法，设计稿中未实现的 `ORDER BY` / `LIMIT` / `CASCADE` / `USING` / `CALL Class.method(...)` 明确标注为未实现；
+  - **SQL命令页**：关系图之后的同级页签，改为**两栏工作台**——左侧是**持久化 Z + SQL 一体 REPL 控制台**（一次提交一条命令，`help` / `help <命令名>` 给帮助；可直接输入 `int x = 1;`、`x + 2;`、`Counter c = new Counter(x);`、`@1.inc();` 等 Z 语句与 SQL 混用，走 `POST /api/shell` 共享同一对象表，变量与函数跨提交保留、历史语句不重放），输入时自动提示关键字、运行态类、字段、对象数据 OID 与类方法，Tab/↑/↓ 采纳提示，Enter 执行、Ctrl+Enter 直接执行，查询结果以表格回显，Z 输出与裸表达式求值结果以文本行回显；右侧仍按 `DDL / DML / CALL·RUN / DESCRIBE·SHOW / 事务与持久化` 分类列出**全部 24 条已实现命令**，每条给出语法、说明、注意事项与一段完整可运行示例，可「复制语法」「复制示例」「填入 SQL 执行」「填入控制台」，也可一键复制全部示例；两栏中间的分隔条可拖动改变宽度（保存本地偏好）；只展示解析器真实支持的语法，设计稿中未实现的 `ORDER BY` / `LIMIT` / `CASCADE` / `USING` / `CALL Class.method(...)` 明确标注为未实现；
   - **底部日志窗口**：保留 `运行日志（含执行记录与循环实例）/ SQL执行 / 查询结果 / 类列表` 四个页签；最右侧原「循环实例」已改为「类列表」，承载完整类树（字段 / 方法 / 实例 / 引用），单击类名选中并在中栏显示，双击打开编辑弹窗，循环状态并入「运行日志」；`SQL执行` 统一收录每条 SQL 的状态、返回行摘要以及代码页目录加载/建类摘要；`查询结果` 把 SELECT / SHOW / DESCRIBE / CALL 等带返回行的语句单独渲染成表格（列名、全部行，可复制），SQL 执行后自动切到对应页；顶部 SQL 数据面板的查询也以表格单独显示；拖动顶部分隔条可上下调整高度，点「停靠：下方/右方」可切换到底部或右侧；
 - **循环运行实例**：顶部选中工作目录 `.z` 后，每 2 秒重复加载并运行该源码的真实 main；默认多类示例每轮分配 `Sensor / Reading / Dashboard` 三个对象并同步进对象库，类数据面板与关系图实时增长；不选路径时兼容旧版 `TickCounter.step()` 实例循环（100 次归零）和示例目录循环；按钮运行时变为「停止循环」，更新期间仍可在 SQL 页实时新增/修改类；
 - **类弹窗编辑**：在底部「类列表」双击类名或在「代码」页点「当前类 DDL / 修改」打开弹窗，三个独立区块分别处理类 DDL、字段与方法，可查看/复制 DDL、编辑/应用 DDL、新增/删除字段、改字段类型、新增/删除方法；
@@ -56,4 +56,27 @@ POST /api/live/start          {sessionId, path?, dir?}   启动循环：优先 p
 POST /api/live/stop           {sessionId}                停止循环运行实例
 GET  /api/status?sessionId=   运行态快照（类详情/引用/运行日志/SQL执行日志/循环状态，供前端轮询）
 GET  /api/graph?sessionId=    完整堆关系图（类 + 全部对象 + 类型/实例/对象引用边，不截断）
+```
+
+### Web 统一 REPL 能力与边界
+
+`POST /api/shell`（`{sessionId, input}`）与命令行 `--shell` 共用 `z.shell.ZShell` 与 `ZEngine.ReplSession`，同一个 `sessionId` 内会话持续存活：
+
+| 能力 | 说明 |
+|---|---|
+| 自动分流 | 首标识符为 16 种 SQL 动词之一走 `SqlEngine.sql()` 并返回 `results` 结果集；其余走 Z REPL 并返回 `output` 行；`EXIT` 结束会话 |
+| 真增量求值 | `Sema.Session` 全局符号表 + `Interpreter.globalEnv` 跨提交保留；`int x = 10;` 后可直接 `x`、`x;`、`x + 1;`、`x = x + 5;`；顶层函数与类声明后可持续调用；每次只执行当前输入，不重放历史，对象与副作用不重复 |
+| 表达式回显 | 裸变量、字段访问、算术表达式与 `@1.inc()` 等直接求值并回显；`print(...)` 只输出一次；类型错误或运行异常只回滚当前片段 |
+| SQL 对象互操作 | SQL Catalog 类在 Z 侧直接 `new`，`ALTER CLASS` 后自动同步类定义且不丢失变量；SQL 已插入的对象可在 Z 中用 `@<OID>` 直接读写字段或调用方法（配合 `ALTER CLASS ... ADD METHOD` 补方法），改动即时反映到 `SELECT` 与关系图 |
+| 会话隔离与并发 | 每个 `sessionId` 持有独立 `ZHost` / `.zrun` 目录与 REPL 会话；单会话内 Z 与 SQL 串行交替、共享 `ObjectStore`；点「新会话」重置变量与对象 |
+
+示例（`sessionId` 相同，逐条提交）：
+
+```text
+int x = 10;                 → Z 输出：[]
+x;                          → Z 输出：["10"]
+CREATE CLASS Counter (value int DEFAULT 0);   → SQL results
+INSERT INTO Counter (value) VALUES (10) RETURN OID;  → SQL results：@1
+@1.value;                   → Z 输出：["10"]
+SELECT OID, value FROM Counter;  → SQL results：@1 | 10
 ```
