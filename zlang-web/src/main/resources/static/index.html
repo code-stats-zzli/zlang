@@ -168,8 +168,15 @@
                   <button id="runRuntimeSqlBtn" class="btn primary mini">执行</button>
                 </div>
               </div>
+              <div id="runtimeReplScenarios" class="sql-console-scenarios"><span class="muted">交互示例</span></div>
+              <div id="runtimeReplOutput" class="sql-console-output sql-repl-output"><div class="sql-console-entry welcome">Z 与 SQL 一体 REPL：可输入 int x = 10;、x、SELECT ...；点击上方示例一键运行，变量与对象同当前会话其他面板共享。</div></div>
+              <div class="sql-console-input-wrap">
+                <span class="sql-console-prompt">&gt;</span>
+                <input id="runtimeReplInput" class="sql-console-input" type="text" autocomplete="off" spellcheck="false" placeholder="例如：int x = 10; / x / SELECT OID, value FROM Counter;" />
+                <button id="runtimeReplRunBtn" class="btn primary mini">REPL 执行</button>
+              </div>
               <textarea id="runtimeSqlCode" class="sql-textarea" spellcheck="false"></textarea>
-              <div class="muted">普通执行进底部「SQL执行」；查询类结果单独以表格显示在底部「查询结果」页签。</div>
+              <div class="muted">上方为逐条 REPL 交互；下方为批量脚本，普通执行进底部「SQL执行」，查询类结果以表格显示在底部「查询结果」页签。</div>
             </div>
           </div>
 

@@ -65,6 +65,26 @@
       App.fillSelect(App.$('runtimeSqlExample'), RUNTIME_SQL_EXAMPLES,
         function (item) { return item.code; }, 'runtimeSqlCode');
 
+      var replOut = App.$('runtimeReplOutput');
+      var replInput = App.$('runtimeReplInput');
+      App.Repl.renderScenarios(App.$('runtimeReplScenarios'), replOut);
+      function runRuntimeRepl() {
+        var command = String(replInput.value || '').trim();
+        if (!command) return;
+        replInput.value = '';
+        App.Repl.submit(command, replOut, function (data) {
+          var results = data && data.shell ? (data.shell.results || []) : [];
+          if (results.length) {
+            App.renderQueryTables('queryResultPanel', results);
+            activateLogTab(App.queryRows(results).length ? 'results' : 'sqllogs');
+          }
+        });
+      }
+      App.$('runtimeReplRunBtn').onclick = runRuntimeRepl;
+      replInput.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); runRuntimeRepl(); }
+      });
+
       // 中栏顶层：类 / SQL / 代码 / 关系图；仅「类」下有四个子页
       bindToplevelTabs();
       bindSubTabs('#classTabs .subtab', '.toplevel-panel[data-toptab="class"] .subpanel');
