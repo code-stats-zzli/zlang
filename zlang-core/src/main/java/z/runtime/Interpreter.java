@@ -297,6 +297,11 @@ public final class Interpreter {
         return eval(expr, globalEnv);
     }
 
+    /** 将宿主对象（如 SQL 数据平面的 @OID 对象）绑定到会话全局变量。 */
+    public void bindReplValue(String name, Object value) {
+        globalEnv.define(name, value);
+    }
+
     public Object call(Ast.MethodDecl method, ZObject self, List<Object> args) {
         return call(method, self, self == null ? null : self.className, args);
     }
