@@ -5,6 +5,9 @@ import z.db.data.engine.SqlEngine;
 import z.db.data.sql.SqlStatements;
 import z.db.data.store.ClassDef;
 import z.engine.ZEngine;
+import z.lang.Parser;
+import z.lang.ast.Ast;
+import z.runtime.Values;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -18,10 +21,10 @@ import java.util.function.Consumer;
 
 /**
  * 统一交互 shell：SQL 命令交给 {@link SqlEngine}，Z 语句交给绑定同一 ObjectStore 的
- * {@link ZEngine}，两者在共享对象表上交替执行、实时互见。
+ * 持久化 {@link ZEngine.ReplSession}，两者在共享对象表上交替执行、实时互见。
  *
- * <p>本类只做宿主编排，不定义语言、SQL 或存储规则。每次 Z 输入都按会话历史重放，
- * 仅输出本次新增的 print 行；执行失败的片段被回滚，不污染会话。</p>
+ * <p>本类只做宿主编排，不定义语言、SQL 或存储规则。Z 输入按当前片段增量求值，
+ * 变量、函数与类在会话中跨输入保留，历史语句不再重放，因此 new 与方法调用不重复执行。</p>
  */
 public final class ZShell {
     private static final Set<String> STATEMENT_KEYWORDS = new HashSet<>(Arrays.asList(
@@ -33,7 +36,9 @@ public final class ZShell {
     private final SqlEngine sql;
     private final Consumer<String> out;
     private final SessionBuffer buffer = new SessionBuffer();
-    private int printedLines;
+    private ZEngine engine;
+    private ZEngine.ReplSession repl;
+    private String catalogSources = "";
 
     public ZShell(SqlEngine sql, Consumer<String> out) {
         this.sql = sql;
@@ -95,52 +100,63 @@ public final class ZShell {
         return true;
     }
 
-    private void executeZ(String snippet) {
-        String code = asPrintableExpression(snippet);
-        if (code == null) code = snippet;
-        buffer.rollback();
-        buffer.appendLine(code);
-        List<String> captured = new ArrayList<>();
-        try {
-            StringBuilder source = new StringBuilder();
-            for (ClassDef def : sql.catalog().all()) {
-                source.append(SchemaSource.renderClass(def)).append('\n');
-            }
-            source.append(buffer.program());
-            ZEngine engine = ZEngine.withStore(captured::add, () -> sql.store());
-            engine.loadSource(source.toString(), "<shell>");
-            engine.runMain();
-            for (int i = printedLines; i < captured.size(); i++) out.accept(captured.get(i));
-            printedLines = captured.size();
-            buffer.commit();
-        } catch (RuntimeException e) {
-            out.accept("错误: " + e.getMessage());
-            buffer.rollback();
+    private void ensureRepl() {
+        StringBuilder current = new StringBuilder();
+        List<Ast.ClassDecl> rendered = new ArrayList<>();
+        for (ClassDef def : sql.catalog().all()) {
+            String source = SchemaSource.renderClass(def);
+            current.append(source).append('\n');
+            rendered.add(Parser.parse(source).classes.get(0));
+        }
+        if (repl == null) {
+            engine = ZEngine.withStore(out, () -> sql.store());
+            engine.loadSource(current.toString() + "public static void main() {}\n", "<shell>");
+            repl = engine.repl();
+            catalogSources = current.toString();
+        } else if (!current.toString().equals(catalogSources)) {
+            repl.syncClasses(rendered);
+            catalogSources = current.toString();
         }
     }
 
-    /** 裸表达式包装为 print(...)，其余语句原样交给 Z 引擎。 */
-    private static String asPrintableExpression(String snippet) {
+    private void executeZ(String snippet) {
+        boolean expression = isBareExpression(snippet);
+        buffer.rollback();
+        try {
+            ensureRepl();
+            String code = snippet.trim();
+            if (SessionBuffer.isDeclaration(code)) {
+                repl.declare(code);
+            } else {
+                Object value = repl.eval(code);
+                if (expression && value != null) out.accept(Values.print(value));
+            }
+        } catch (RuntimeException e) {
+            out.accept("错误: " + e.getMessage());
+        }
+    }
+
+    /** 判定输入是否为裸表达式（不含分号与语句关键字），用于回显求值结果。 */
+    private static boolean isBareExpression(String snippet) {
         String raw = snippet.trim();
         String code = raw.endsWith(";") ? raw.substring(0, raw.length() - 1).trim() : raw;
         if (code.isEmpty() || code.indexOf(';') >= 0 || code.indexOf('{') >= 0
-                || code.indexOf('}') >= 0 || code.contains("//") || code.contains("/*")) return null;
+                || code.indexOf('}') >= 0 || code.contains("//") || code.contains("/*")) return false;
         int end = 0;
         while (end < code.length() && (Character.isLetterOrDigit(code.charAt(end)) || code.charAt(end) == '_')) {
             end++;
         }
         String first = end == 0 ? "" : code.substring(0, end).toUpperCase(Locale.ROOT);
-        if (STATEMENT_KEYWORDS.contains(first)) return null;
+        if (STATEMENT_KEYWORDS.contains(first)) return false;
         for (String type : PRIMITIVE_TYPES) {
-            if (code.startsWith(type + " ")) return null;
+            if (code.startsWith(type + " ")) return false;
         }
-        if (code.matches("^[A-Za-z_][\\w.\\[\\]]*\\s*(\\+|-|\\*|/|%)?=\\s*.*")) return null;
-        if (looksLikeVariableDeclaration(code)) return null;
-        if (SessionBuffer.isDeclaration(code)) return null;
-        // 带分号的调用语句或不含运算符的语句按原样执行，避免重复包装
+        if (code.matches("^[A-Za-z_][\\w.\\[\\]]*\\s*(\\+|-|\\*|/|%)?=\\s*.*")) return false;
+        if (looksLikeVariableDeclaration(code)) return false;
+        if (SessionBuffer.isDeclaration(code)) return false;
         if (raw.endsWith(";") && (code.matches("^[A-Za-z_][\\w.]*\\(.*\\)$")
-                || !code.matches(".*[+\\-*/%<>!=&|].*"))) return null;
-        return "print(" + code + ");";
+                || !code.matches(".*[+\\-*/%<>!=&|].*"))) return false;
+        return true;
     }
 
     private static boolean looksLikeVariableDeclaration(String code) {
