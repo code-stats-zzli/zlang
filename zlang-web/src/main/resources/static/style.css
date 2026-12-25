@@ -399,7 +399,8 @@ textarea:focus { border-color: var(--accent); }
   position: fixed; inset: 0; background: rgba(5, 9, 18, .72); z-index: 100;
   display: flex; align-items: center; justify-content: center; padding: 24px;
 }
-.btn[hidden] { display: none; }
+.btn[hidden], .sql-console-input[hidden] { display: none; }
+.process-cmd { flex: 0 0 clamp(180px, 18vw, 280px); width: clamp(180px, 18vw, 280px); padding: 4px 8px; }
 .modal-backdrop[hidden] { display: none; }
 .modal {
   width: min(900px, 96vw); max-height: 92vh; display: flex; flex-direction: column;

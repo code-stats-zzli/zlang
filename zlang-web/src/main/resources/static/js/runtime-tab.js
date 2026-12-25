@@ -123,7 +123,18 @@
       // 顶层运行控制：当前工作目录即主项目空间，下拉配置主类后点「运行」执行一次
       App.$('runTargetSelect').onchange = selectRunTarget;
       App.$('runProjectBtn').onclick = runSelectedProject;
+      App.$('interactiveBtn').onclick = startInteractive;
       App.$('stopProcessBtn').onclick = stopActiveProcesses;
+      window.addEventListener('beforeunload', function () {
+        var processes = (currentStatus && currentStatus.processes) || [];
+        processes.forEach(function (p) {
+          navigator.sendBeacon('/api/workspace/stop',
+            new Blob([JSON.stringify({ id: p.id })], { type: 'application/json' }));
+        });
+      });
+      App.$('processCmdInput').onkeydown = function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); sendProcessCommand(); }
+      };
       loadRunTargets();
 
       // 代码页：zedit 目录树 + zedit 编辑区（带标准类库与上下文补全），只按完整类加载
@@ -315,6 +326,34 @@
 
   function runMessageOf(r) {
     return r.message || runStateOf(r);
+  }
+
+  /** 纯交互模式：不运行主类，独立进程保留全局变量，关闭即退出。 */
+  function startInteractive() {
+    var btn = App.$('interactiveBtn');
+    if (btn) btn.textContent = '启动中…';
+    App.api('/api/workspace/interactive', { sessionId: App.sessionId }, function (data) {
+      if (btn) btn.textContent = '▶ 纯交互';
+      if (!data || !data.ok) { flashButton(btn, '启动失败'); return; }
+      activateLogTab('logs');
+      App.refreshStatus();
+    });
+  }
+
+  /** 向存活进程发送交互命令；一次性进程已退出，不会有输入框。 */
+  function sendProcessCommand() {
+    var input = App.$('processCmdInput');
+    var processes = (currentStatus && currentStatus.processes) || [];
+    if (!input || !processes.length) return;
+    var command = input.value.trim();
+    if (!command) return;
+    input.value = '';
+    App.api('/api/workspace/send', { id: processes[0].id, command: command }, function (data) {
+      if (!data || !data.ok || !data.sent || data.sent.sent === false) {
+        flashButton(App.$('stopProcessBtn'), '进程已退出');
+      }
+      App.refreshStatus();
+    });
   }
 
   function stopActiveProcesses() {
@@ -633,16 +672,29 @@
       + ' · 对象 ' + lastSql.objectCount + ' · ' + (lastSource.lastRun || '未运行');
     var processes = status.processes || [];
     var stopBtn = App.$('stopProcessBtn');
-    if (stopBtn) { stopBtn.hidden = !processes.length; stopBtn.disabled = false; }
+    var cmdInput = App.$('processCmdInput');
+    var interactive = processes.length && processes[0].mode === 'interactive';
+    if (stopBtn) {
+      stopBtn.hidden = !processes.length;
+      stopBtn.disabled = false;
+      stopBtn.textContent = interactive ? '■ 关闭交互' : '■ 停止服务';
+    }
+    if (cmdInput) {
+      cmdInput.hidden = !processes.length;
+      cmdInput.placeholder = processes.length
+        ? '向进程 ' + (processes[0].pid || processes[0].id) + ' 发送 Z/SQL 命令，回车执行' : '';
+    }
     var runLogs = (status.logs || []).filter(function (l) { return l.kind === 'run'; });
     var lastRun = runLogs.length ? runLogs[runLogs.length - 1].message : '运行就绪';
     if (processes.length) {
-      setRunState('服务运行中 · ' + processes.length + ' 个', lastRun);
+      setRunState((interactive ? '纯交互 · PID ' : '进程 ') + (processes[0].pid || processes[0].id)
+        + (interactive ? '' : ' 运行中'), lastRun);
       App.$('statusSummary').className = 'badge on';
     } else {
       var shortRun = lastRun === '运行就绪' ? lastRun
         : (lastRun.indexOf('独立进程已退出') >= 0 ? '进程已退出 · 码 ' + (lastRun.match(/码 (\d+)/) || [])[1]
-          : (lastRun.indexOf('未启动进程') >= 0 ? '无 main() · 已结束' : lastRun));
+          : (lastRun.indexOf('常驻服务进程已启动') >= 0 ? '服务已停止'
+            : (lastRun.indexOf('未启动进程') >= 0 ? '无 main() · 已结束' : lastRun)));
       setRunState((shortRun || '').length > 36 ? shortRun.slice(0, 36) + '…' : shortRun, lastRun);
       App.$('statusSummary').className = 'badge';
     }
@@ -854,7 +906,8 @@
     }
     (status.processes || []).forEach(function (p) {
       if (runtimeLines.length) runtimeLines.push('');
-      runtimeLines.push('── 常驻服务进程 ' + (p.id || '') + ' · ' + (p.path || '') + '（可停止） ──');
+      runtimeLines.push('── 常驻服务进程 ' + (p.id || '') + ' · PID ' + (p.pid || '-')
+        + ' · ' + (p.path || '') + '（可发送交互命令 / 可停止） ──');
       (p.output || []).forEach(function (line) { runtimeLines.push(line); });
     });
     setLog('runtimeLog', runtimeLines, '// 暂无运行日志');

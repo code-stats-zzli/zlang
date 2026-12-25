@@ -48,7 +48,8 @@ scriptFiles.forEach(function (f) {
 });
 
 // 新增运行控制与代码页结构的静态契约
-['runTargetSelect', 'runMainClass', 'runProjectBtn', 'stopProcessBtn', 'codeWorkspaceTree', 'codeFileView',
+['runTargetSelect', 'runMainClass', 'runProjectBtn', 'interactiveBtn', 'stopProcessBtn',
+  'processCmdInput', 'codeWorkspaceTree', 'codeFileView',
   'codeRunBtn', 'codeMainBadge', 'runState',
   'sqlDocCats', 'sqlDocList', 'sqlDocSummary', 'sqlDocCopyAllBtn', 'runtimeSqlCode',
   'queryResultPanel', 'sqlResultTable', 'workspaceBadge', 'classListPanel', 'classTree', 'classSummary']
@@ -87,7 +88,8 @@ ok(cssText.indexOf('flex-wrap: nowrap; white-space: nowrap; margin-bottom: 12px;
 const runtimeCode = scriptCodes['runtime-tab.js'];
 [
   "'/api/workspace/run-targets'", "'/api/workspace/run'", "'/api/workspace/run-source'",
-  "'/api/workspace/stop'", 'runStateOf', 'stopActiveProcesses', 'status.processes',
+  "'/api/workspace/stop'", "'/api/workspace/send'", "'/api/workspace/interactive'",
+  'runStateOf', 'stopActiveProcesses', 'sendProcessCommand', 'startInteractive', 'status.processes',
   'path: target.id', "scope: 'workspace'",
   'codeWorkspaceTree', 'runSelectedProject', 'runEditorSource', 'decorateCodeLens',
   'loadRunTargets', 'option.title = t.title || t.id', 'f.className || baseName(f.path)',
@@ -115,6 +117,8 @@ ok(controllerCode.indexOf('runWorkspaceFile') >= 0, '运行项目应走真实 .z
 ok(controllerCode.indexOf('runEditorSource') >= 0, '应支持运行编辑器当前源码');
 ok(controllerCode.indexOf('workspaceRunTargets') >= 0, '应返回工作目录运行主类候选');
 ok(controllerCode.indexOf('stopProcess') >= 0, '应支持停止常驻服务进程');
+ok(controllerCode.indexOf('startInteractive') >= 0, '应支持纯交互式进程');
+ok(controllerCode.indexOf('sendCommand') >= 0, '应支持向存活进程发送交互命令');
 ok(controllerCode.indexOf('/api/live/start') < 0 && controllerCode.indexOf('/api/live/stop') < 0,
   '后端不应再暴露循环运行接口');
 
