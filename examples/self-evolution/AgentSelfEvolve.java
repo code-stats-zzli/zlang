@@ -78,12 +78,11 @@ public class AgentSelfEvolve {
     /** 事务化变更：BEGIN → 改写自身 → 运行验证 → COMMIT / ROLLBACK。 */
     private static boolean attempt(ZdbDataEngine engine, String methodBody, int target) {
         exec(engine, "BEGIN;");
-        List<SqlResult> drop = exec(engine, "ALTER CLASS Evolver DROP METHOD policy;");
-        List<SqlResult> add = exec(engine, "ALTER CLASS Evolver ADD METHOD policy AS $$"
+        List<SqlResult> patch = exec(engine, "ALTER CLASS Evolver REPLACE METHOD policy AS $$"
                 + methodBody + "$$;");
         List<SqlResult> verify = exec(engine, "RUN CLASS Evolver CALL policy(" + INPUT + ");");
         int actual = resultOf(verify);
-        boolean ok = allOk(drop) && allOk(add) && allOk(verify) && actual == target;
+        boolean ok = allOk(patch) && allOk(verify) && actual == target;
         exec(engine, ok ? "COMMIT;" : "ROLLBACK;");
         System.out.println("  -> 候选 " + methodBody + " 得到 " + actual
                 + (ok ? "，验证通过 COMMIT" : "，验证失败 ROLLBACK"));

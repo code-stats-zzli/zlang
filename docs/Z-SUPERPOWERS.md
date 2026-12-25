@@ -49,8 +49,7 @@ ALTER CLASS Evolver ADD METHOD policy AS $$public int policy(int x) {
 RUN CLASS Evolver CALL policy(10);          -- 第 0 代：11，未达目标 20
 
 BEGIN;                                     -- 第 1 代：事务内改写自己
-ALTER CLASS Evolver DROP METHOD policy;
-ALTER CLASS Evolver ADD METHOD policy AS $$public int policy(int x) {
+ALTER CLASS Evolver REPLACE METHOD policy AS $$public int policy(int x) {
   return x + x;
 }$$;
 RUN CLASS Evolver CALL policy(10);          -- 20，达标
@@ -58,8 +57,7 @@ UPDATE Evolver SET generation = 1 WHERE OID = @1;
 COMMIT;
 
 BEGIN;                                     -- 第 2 代：错误进化
-ALTER CLASS Evolver DROP METHOD policy;
-ALTER CLASS Evolver ADD METHOD policy AS $$public int policy(int x) {
+ALTER CLASS Evolver REPLACE METHOD policy AS $$public int policy(int x) {
   return x - 1;
 }$$;
 RUN CLASS Evolver CALL policy(10);          -- 9，不达标
@@ -80,14 +78,12 @@ CREATED Evolver version=1
 ALTERED Evolver version=2
 @1 | OK | 11                  <- 第 0 代观测
 ALTERED Evolver version=3
-ALTERED Evolver version=4
 @1 | OK | 20                  <- 第 1 代改写后达标
 COMMIT
-ALTERED Evolver version=5
-ALTERED Evolver version=6
+ALTERED Evolver version=4
 @1 | OK | 9                   <- 第 2 代错误候选
 ROLLBACK
-Evolver | 4 | [score:int(...), generation:int(...)] | [policy(int)int] | 1   <- 版本回到 4
+Evolver | 3 | [score:int(...), generation:int(...)] | [policy(int)int] | 1   <- 版本回到 3
 ...
 @1 | OK | 30                  <- 重试后达标
 COMMIT
@@ -117,7 +113,7 @@ Agent 闭环运行 3 代后重启恢复：
 
 不用重新编译、不用重启，运行中像操作数据库一样：
 - `CREATE CLASS` 建类、`CREATE OR REPLACE CLASS ... FROM SOURCE` 从 Z 源码整类覆盖；
-- `ALTER CLASS ADD/DROP METHOD` 增删方法（方法体就是一段 Z 源码，`$$...$$` 原样代码块免转义）；
+- `ALTER CLASS ADD/DROP METHOD` 增删方法、`REPLACE METHOD` 单步替换同名方法体（方法体就是一段 Z 源码，`$$...$$` 原样代码块免转义）；
 - `ALTER CLASS ADD/DROP/MODIFY FIELD` 增删字段或改字段类型，**已有对象自动补默认值或迁移值**；
 - `INSERT/SELECT/UPDATE/DELETE/CALL/RUN` 操作对象与执行逻辑。
 
@@ -514,7 +510,7 @@ java -jar zlang-web/target/zlang-web-0.9.0-beta.jar                     # 能力
 
 ## 当前边界（诚实说明）
 
-- 替换方法体用事务内 `DROP METHOD + ADD METHOD` 完成，尚无单独的 `REPLACE METHOD` 语法；
+- 替换方法体用 `ALTER CLASS ... REPLACE METHOD` 单步完成，要求方法签名与原方法一致；
 - 代码级事务为单引擎串行，多个 Agent 并发写需由宿主侧排队或加锁，暂无冲突检测；
 - SQL 对象数据面板的 `WHERE` 支持比较与 `AND/OR`，复杂 `JOIN`/子查询/聚合由关系表引擎提供，二者定位不同；
 - Z 提供的是安全、可回滚、可持久化的进化执行环境，AI 决策本身由外部 Agent 负责。

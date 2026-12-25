@@ -16,8 +16,8 @@ java -jar zlang-core/target/z.jar --sql --dir .zrun-evolve \
 | 阶段 | 做了什么 | 结果 |
 |---|---|---|
 | 第 0 代 | `CREATE CLASS` + `ADD METHOD policy` + `RUN CLASS` 观测自己 | `policy(10) = 11`，未达目标 20 |
-| 第 1 代 | `BEGIN` → `DROP/ADD METHOD` 改写方法体 → `RUN` 验证 → `COMMIT` | `policy(10) = 20`，`version=4` |
-| 第 2 代（试错） | `BEGIN` → 写入错误方法体 → `RUN` 得 9 → `ROLLBACK` | 类版本与对象状态整体回退到 4 |
+| 第 1 代 | `BEGIN` → `REPLACE METHOD` 改写方法体 → `RUN` 验证 → `COMMIT` | `policy(10) = 20`，`version=3` |
+| 第 2 代（试错） | `BEGIN` → 写入错误方法体 → `RUN` 得 9 → `ROLLBACK` | 类版本与对象状态整体回退到 3 |
 | 第 2 代（重试） | `BEGIN` → 正确改写 → `RUN` 得 30 → `COMMIT` | `policy(10) = 30`，`generation=2` |
 
 关键事实：`BEGIN` 复制的是**类定义（含方法体源码）+ 对象堆**；`RUN CLASS` 在事务内直接执行尚未提交的新代码；`ROLLBACK` 让代码和数据一起回到事务前；`COMMIT` 先写 WAL 再安装并落快照，重启后进化结果仍在。
@@ -56,8 +56,7 @@ try (ZdbDataEngine engine = ZdbDataEngine.open(Paths.get(".zrun"))) {
 
     // 3. 事务化改写与验证：代码与数据同进退
     engine.dataSql("BEGIN;");
-    engine.dataSql("ALTER CLASS Evolver DROP METHOD policy;");
-    engine.dataSql("ALTER CLASS Evolver ADD METHOD policy AS $$" + patch + "$$;");
+    engine.dataSql("ALTER CLASS Evolver REPLACE METHOD policy AS $$" + patch + "$$;");
     List<SqlResult> check = engine.dataSql("RUN CLASS Evolver CALL policy(10);");
 
     // 4. 达标提交，不达标回滚
@@ -86,7 +85,7 @@ Z 的三个结构性优势：
 
 ## 四、当前边界（诚实说明）
 
-- 替换方法体用事务内的 `ALTER CLASS ... DROP METHOD` + `ADD METHOD` 完成；尚未提供单独的 `REPLACE METHOD` 语法。
+- 替换方法体用 `ALTER CLASS ... REPLACE METHOD <方法名> AS $$...$$` 单步完成，要求方法签名与原方法一致。
 - 事务为单引擎串行执行（`SqlEngine.sql` 同步），多个 Agent 并发写需由宿主侧排队或加锁，暂无冲突检测。
 - Agent 生成的方法体必须先通过 Z 的静态类型检查；Z 提供的是安全、可回滚、可持久化的进化执行环境，AI 决策本身由外部 Agent 负责。
 - 完整命令语法见 [docs/FEATURES.md](../../docs/FEATURES.md)，架构与事务设计见 [docs/ARCHITECTURE.md](../../docs/ARCHITECTURE.md) 与 [spec/Z2-Java-SQL-Design.md](../../spec/Z2-Java-SQL-Design.md)。
