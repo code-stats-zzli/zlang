@@ -20,7 +20,7 @@
 | 路径 | 覆盖能力 | 运行命令 |
 |---|---|---|
 | `demos/dynamic-render/` | 运行目录热重载与 DOM 渲染 | `java -jar zlang-core/target/z.jar --demo` |
-| `demos/live-graph/` | 多类实时对象与关系图（Web 演示台默认示例） | `java -jar zlang-web/target/zlang-web-1.0.0-SNAPSHOT.jar` |
+| `demos/live-graph/` | 多类实时对象与关系图（Web 演示台默认示例） | `java -jar zlang-web/target/zlang-web-0.9.0-beta.jar` |
 | `demos/string-demo/main.z` | 内置 `String` 驻留、拼接、`count(String)` | `java -jar zlang-core/target/z.jar --dir demos/string-demo` |
 | `stdlib/std/**/*.z` | 212 个标准类（Z 源码实现） | `bash stdlib/build.sh` |
 | `stdlib/tests/*.z` | 61 个 Z 源码级标准库测试 | `bash stdlib/test.sh` |

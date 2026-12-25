@@ -2,15 +2,15 @@
 
 > 真实交互截图见 `demos/screenshots/`（cmd 一体命令窗口、运行态代码页、标准类库智能补全）。
 
-> 启动方式：`./mvnw clean verify` 后执行 `java -jar zlang-web/target/zlang-web-1.0.0-SNAPSHOT.jar`，浏览器打开 `http://localhost:8080`（自定义端口加 `--server.port=8081`）。
+> 启动方式：`./mvnw clean verify` 后执行 `java -jar zlang-web/target/zlang-web-0.9.0-beta.jar`，浏览器打开 `http://localhost:8080`（自定义端口加 `--server.port=8081`）。
 
 #### 4.1.1 启动 Web 演示界面
 
 ```bash
 # 方式一：Spring Boot 可执行 jar（推荐）
-java -jar zlang-web/target/zlang-web-1.0.0-SNAPSHOT.jar
+java -jar zlang-web/target/zlang-web-0.9.0-beta.jar
 # 自定义端口
-java -jar zlang-web/target/zlang-web-1.0.0-SNAPSHOT.jar --server.port=8081
+java -jar zlang-web/target/zlang-web-0.9.0-beta.jar --server.port=8081
 
 # 方式二：Maven 插件启动
 ./mvnw -pl zlang-web -am spring-boot:run

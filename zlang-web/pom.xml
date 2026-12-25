@@ -7,7 +7,7 @@
     <parent>
         <groupId>dev.zlang</groupId>
         <artifactId>zlang-parent</artifactId>
-        <version>1.0.0-SNAPSHOT</version>
+        <version>0.9.0-beta</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
 

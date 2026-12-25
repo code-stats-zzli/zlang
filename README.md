@@ -80,7 +80,7 @@ java -cp zlang-core/target/z.jar z.SourceMain examples/v2/main.z  # 源码直跑
 bash stdlib/test.sh                              # 61 个 Z 源码级标准库测试
 ```
 
-Windows PowerShell / CMD 使用 `.\mvnw.cmd clean verify`。Web 演示台：`java -jar zlang-web/target/zlang-web-1.0.0-SNAPSHOT.jar`，浏览器打开 `http://localhost:8080`。
+Windows PowerShell / CMD 使用 `.\mvnw.cmd clean verify`。Web 演示台：`java -jar zlang-web/target/zlang-web-0.9.0-beta.jar`，浏览器打开 `http://localhost:8080`。
 
 ## Web 演示效果
 

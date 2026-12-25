@@ -73,7 +73,7 @@ java -cp zlang-core/target/z.jar z.vm.Main out.zbc2 --stdlib
 java -cp zlang-core/target/z.jar z.EngineSqlDebugMain
 
 # Web 演示台（源码树、SQL 控制台、堆关系图）
-java -jar zlang-web/target/zlang-web-1.0.0-SNAPSHOT.jar
+java -jar zlang-web/target/zlang-web-0.9.0-beta.jar
 # 浏览器打开 http://localhost:8080
 ```
 
