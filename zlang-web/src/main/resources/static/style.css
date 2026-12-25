@@ -550,9 +550,16 @@ textarea:focus { border-color: var(--accent); }
 .doc-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
 .doc-foot { margin-top: 10px; font-size: 11px; line-height: 1.6; }
 
-/* Z + SQL 交互终端：命令交互 / 批量执行双页签 + zedit 编辑窗口 */
+/* Z + SQL 交互终端：命令交互 / 批量执行双页签 + zedit 编辑窗口
+   zedit.min.js 会注入浅色 --ui-* 全局样式；html[data-theme="dark"] 切换为深色主题。 */
+.panel.active#panel-sql { height: calc(100vh - 152px); min-height: 520px; }
 .repl-page { display: flex; flex-direction: column; height: 100%; min-height: 0; gap: 8px; }
 .repl-head { display: flex; flex-direction: column; gap: 6px; flex: 0 0 auto; }
+.repl-head .sql-console-scenario-btn {
+  background: var(--panel-2); border: 1px solid var(--border); color: var(--text);
+  border-radius: 8px;
+}
+.repl-head .sql-console-scenario-btn:hover { border-color: var(--accent); color: var(--accent); }
 .repl-subtabs { display: flex; gap: 6px; flex: 0 0 auto; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
 .repl-subtab {
   border: 1px solid var(--border); background: var(--panel); color: var(--muted);
@@ -561,16 +568,22 @@ textarea:focus { border-color: var(--accent); }
 .repl-subtab:hover { border-color: var(--accent); color: var(--text); }
 .repl-subtab.active { border-color: var(--accent-2); color: var(--accent-2); background: var(--panel-2); font-weight: 600; }
 .repl-subpanel { display: none; flex: 1 1 auto; min-height: 0; }
-.repl-subpanel.active { display: block; }
-.repl-subpanel > .split { height: 100%; }
+.repl-subpanel.active { display: flex; flex-direction: column; }
+.repl-subpanel > .split { flex: 1 1 auto; height: auto; min-height: 0; }
+.repl-subpanel .editor-col, .repl-subpanel .output-col { display: flex; flex-direction: column; min-height: 0; }
 .zedit-repl-editor {
-  flex: 1 1 auto; min-height: 180px; max-height: 360px; overflow: auto;
+  flex: 1 1 auto; min-height: 180px; overflow: auto;
   background: #0b1020; border: 1px solid var(--border); border-radius: 8px;
-  padding: 10px 12px; color: var(--text); font-family: Consolas, "Courier New", monospace;
+  color: var(--text); font-family: Consolas, "Courier New", monospace;
   font-size: 12px; line-height: 1.6; white-space: pre-wrap;
 }
 .zedit-repl-editor:focus-within { border-color: var(--accent); }
-.zedit-repl-editor .zedit-editor { outline: none; min-height: 100%; }
+.zedit-repl-editor .zedit-editor { outline: none; min-height: 100%; padding: 10px 12px; font-size: 12px; line-height: 1.6; }
+.zedit-repl-editor .zedit-block.is-empty::before { content: attr(data-placeholder); color: var(--muted); pointer-events: none; }
 .zedit-repl-editor p { margin: 0 0 4px; }
 .repl-editor-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; flex: 0 0 auto; }
-.sql-repl-output { flex: 1 1 auto; min-height: 260px; max-height: none; }
+.sql-repl-output { flex: 1 1 auto; min-height: 180px; max-height: none; }
+.repl-subpanel .sql-console-hints {
+  position: static; left: auto; right: auto; bottom: auto;
+  margin-top: 6px; max-height: 200px; flex: 0 0 auto;
+}
