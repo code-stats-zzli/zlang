@@ -1,6 +1,6 @@
-# Z 语言：可实时修改的嵌入式语言内核
+# Z 语言：能修改程序的程序 —— SQL 实时修改 · 程序自迭代 · Agent 自我进化
 
-> Java 8 实现，编译执行、源码直跑与 SQL 热更新共享同一套 AST、类型系统与对象堆。
+> **程序当作数据 + 事务**：类定义、方法体源码与对象堆同属一个可查询、可事务化修改的数据平面。程序（或驱动它的 Agent）可以在运行中观测自己、改写自己、验证自己，达标提交、失败回滚，不重启、不重新编译。Java 8 实现，编译执行、源码直跑与 SQL 热更新共享同一套 AST、类型系统与对象堆。
 
 ![Java 8](https://img.shields.io/badge/Java-8%2B-blue)
 ![ZBC3 v9](https://img.shields.io/badge/ZBC3-v9-orange)
@@ -13,9 +13,26 @@
 
 ## 这是什么 / 解决什么问题
 
-Z 是一门用 Java 实现的静态类型语言。它的核心能力不是"能编译运行"，而是：
+Z 是一门用 Java 实现的静态类型语言。它首要解决的不是"如何编译运行"，而是：
 
-> **程序在运行中可以直接改——像操作数据库一样，用 SQL 建类、改类、改对象、加方法，改完立刻生效，无需重启、无需重新编译。**
+> **让程序成为自己的数据：用 SQL 实时修改类、方法体与对象，改完立刻生效；再包进事务，让程序或 Agent 可以安全地自迭代、自我进化。**
+
+### 第一能力：SQL 实时修改 + 程序自迭代（能修改程序的程序）
+
+大多数语言的"自迭代"是写文件 → 重新编译/重启 → 热替换，代码与对象状态分属两个世界，出错难以回滚。Z 把**类结构、方法体 Z 源码、对象实例**放进同一个 `Catalog + ObjectStore`，因此一次迭代就是一条事务：
+
+```text
+观测（DESCRIBE CLASS / RUN CLASS）──▶ 生成补丁（ALTER CLASS ... ADD/DROP METHOD $$Z 源码$$）
+        ▲                                          │
+        │                                          ▼
+   下一轮自我进化 ◀── COMMIT（验证达标） / ROLLBACK（验证失败，代码与数据一起回退）
+```
+
+- **现在就具备**：`BEGIN` / `COMMIT` / `ROLLBACK` 同时覆盖类定义与方法体源码和对象堆；DDL 全部渲染成 Z 源码经同一 `Parser + Sema` 校验；提交先写 WAL 再落快照，重启恢复；`SHOW COMMANDS` 与类 `version` 让每次进化可追溯。
+- **面向 Agent 自我进化**：Agent 只需读 `DESCRIBE CLASS` + `RUN` 反馈，生成下一段 Z 方法体，交给事务执行与验证。失败回滚，不留半截代码；无需改磁盘源码、无需构建部署。
+- **为什么行**：其他语言也有 `eval`/热替换，但缺少「程序当作数据 + 代码与数据同事务 + 静态类型校验同内核」这三条同时成立。详见 [示例与优势对比](examples/self-evolution/README.md)。
+
+完整可运行示例：[`examples/self-evolution/self-iterate.sql`](examples/self-evolution/self-iterate.sql)（三代自迭代含回滚）与 [`AgentSelfEvolve.java`](examples/self-evolution/AgentSelfEvolve.java)（Agent 自主迭代闭环）。
 
 ### 内部关系一览
 
@@ -66,7 +83,7 @@ value | step
 10 | 2
 ```
 
-> 重跑前删除 `.zrun-quickstart` 目录即可从干净状态开始。完整路径见 [docs/QUICKSTART.md](docs/QUICKSTART.md)。
+> 重跑前删除 `.zrun-quickstart` 目录即可从干净状态开始。这条命令本身就是一次最小自迭代：运行中给类新增方法并立刻调用它。完整三代自迭代（含事务回滚与 Agent 闭环）见 [程序自迭代示例](examples/self-evolution/README.md)；快速开始见 [docs/QUICKSTART.md](docs/QUICKSTART.md)。
 
 ## 快速开始
 
@@ -104,6 +121,7 @@ Windows PowerShell / CMD 使用 `.\mvnw.cmd clean verify`。Web 演示台：`jav
 
 | 维度 | 能力 |
 |---|---|
+| **程序自迭代（核心方向）** | 程序即数据 + 事务：`BEGIN/COMMIT/ROLLBACK` 同时覆盖类定义、方法体源码与对象堆；运行中观测自身、改写自身、验证后提交或回滚，为 Agent 自我进化提供安全执行底座（[示例](examples/self-evolution/README.md)） |
 | 单一内核 | 类 Java 语法与历史 v1 语法解析到同一 AST，解释器与 ZBC3 字节码 VM 双模式逐字节一致 |
 | 现代语言特性 | 继承/接口/`default` 与 `static` 方法、泛型（通配符/diamond/有界）、嵌套类与匿名类、`enum`/`switch`、注解与元注解、Lambda 与函数式接口、`Stream`、varargs、multi-catch、受检异常强制检查、`assert`、`try-with-resources`、`synchronized` |
 | 标准库 | 212 个 Z 源码类：`std.lang`/`std.util`/`std.util.function`（Java 8 全部 43 个接口）/`std.time`（Java 8 日期时间）/`std.io`/`std.net`/`std.codec`/`std.regex`/`std.json`/`std.concurrent`/`std.reflect`/`std.test` 等，编译产物内嵌进 `z.jar` |
@@ -114,7 +132,7 @@ Windows PowerShell / CMD 使用 `.\mvnw.cmd clean verify`。Web 演示台：`jav
 
 ## 适用场景与不适用场景
 
-**适合**：需要运行时 schema 演化 / 热更新的嵌入式脚本引擎、业务规则 DSL 内嵌、可持久化对象平面与内存关系表一体的原型、语言内核与编译原理教学演示。
+**适合**：Agent 自主迭代 / 自我进化的可编程执行底座、需要运行时 schema 演化 / 热更新的嵌入式脚本引擎、业务规则 DSL 内嵌、可持久化对象平面与内存关系表一体的原型、语言内核与编译原理教学演示。
 
 **暂不适合**：追求极致执行性能或最小运行时体积的场景、需要成熟第三方生态与完整 Java 8 类库覆盖的生产系统、需要复杂 SQL（`JOIN`/子查询/`ORDER BY`/聚合）或完整 Java 反射 API 的项目。详见 [docs/PROJECT-STRUCTURE.md](docs/PROJECT-STRUCTURE.md#当前状态与边界)。
 
