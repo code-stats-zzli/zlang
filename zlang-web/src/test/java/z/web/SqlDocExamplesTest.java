@@ -26,7 +26,7 @@ class SqlDocExamplesTest {
     @Test
     void everyDocumentedExampleExecutesOnFreshSession() throws Exception {
         List<String> examples = examplesFromDoc();
-        assertEquals(24, examples.size(), "应覆盖手册中的全部 24 条命令示例");
+        assertEquals(25, examples.size(), "应覆盖手册中的全部 25 条命令示例");
 
         for (String example : examples) {
             ZDemoService service = new ZDemoService();

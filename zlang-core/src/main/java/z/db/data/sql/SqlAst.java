@@ -39,7 +39,7 @@ public final class SqlAst {
     public static final class ShowStatus extends Command {}
 
     public static final class AlterClass extends Command {
-        public enum Action { ADD_FIELD, DROP_FIELD, MODIFY_FIELD, ADD_METHOD, DROP_METHOD }
+        public enum Action { ADD_FIELD, DROP_FIELD, MODIFY_FIELD, ADD_METHOD, DROP_METHOD, REPLACE_METHOD }
         public final String className;
         public final Action action;
         public final String name;                // 字段/方法名

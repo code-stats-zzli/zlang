@@ -100,6 +100,14 @@ public final class SqlParser {
             }
             throw error(peek(), "ALTER ADD 仅支持 FIELD 或 METHOD");
         }
+        if (match(REPLACE)) {
+            expect(METHOD);
+            String name = identifier("方法名");
+            expect(IDENT); // AS
+            String source = expect(STRING).text;
+            return new SqlAst.AlterClass(className, SqlAst.AlterClass.Action.REPLACE_METHOD,
+                    name, null, null, source);
+        }
         if (match(DROP)) {
             if (match(FIELD)) {
                 return new SqlAst.AlterClass(className, SqlAst.AlterClass.Action.DROP_FIELD,

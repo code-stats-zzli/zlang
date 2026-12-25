@@ -308,6 +308,40 @@ public final class SqlEngine {
                 next.methods.removeIf(m -> m.name.equals(cmd.name));
                 break;
             }
+            case REPLACE_METHOD: {
+                int index = -1;
+                for (int i = 0; i < next.methods.size(); i++) {
+                    if (next.methods.get(i).name.equals(cmd.name)) { index = i; break; }
+                }
+                if (index < 0) throw new IllegalArgumentException("方法不存在: " + cmd.name);
+                ClassDef.MethodDef old = next.methods.get(index);
+                StringBuilder probeSrc = new StringBuilder();
+                probeSrc.append("public class ").append(def.name).append(" {\n");
+                for (ClassDef.FieldDef f : def.fields) {
+                    probeSrc.append("  private ").append(f.type).append(' ').append(f.name);
+                    if (f.defaultValue != null) {
+                        probeSrc.append(" = ").append(SchemaSource.literal(f.type, f.defaultValue));
+                    }
+                    probeSrc.append(";\n");
+                }
+                for (ClassDef.MethodDef exist : def.methods) {
+                    if (exist.name.equals(cmd.name)) continue;
+                    probeSrc.append("  ").append(exist.source).append('\n');
+                }
+                probeSrc.append("  ").append(cmd.methodSource).append("\n}\n");
+                Ast.Program probe = Parser.parse(probeSrc + "public static void main() {}");
+                SemaCheck.check(probe);
+                ClassDef rebuilt = buildFromSource(def.name, probeSrc.toString());
+                ClassDef.MethodDef md = null;
+                for (ClassDef.MethodDef candidate : rebuilt.methods) {
+                    if (candidate.name.equals(cmd.name)) { md = candidate; break; }
+                }
+                if (md == null || !md.descriptor.equals(old.descriptor)) {
+                    throw new IllegalArgumentException("替换方法签名与原方法不一致: " + cmd.name);
+                }
+                next.methods.set(index, md);
+                break;
+            }
             default: throw new IllegalArgumentException("未知 ALTER 动作");
         }
         validateAll(cat, next, def);

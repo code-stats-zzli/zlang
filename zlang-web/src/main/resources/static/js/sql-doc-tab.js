@@ -100,6 +100,16 @@
           desc: '删除类中的一个方法，下次调用该名字会报「没有方法」。'
         },
         {
+          id: 'alter-replace-method', title: 'ALTER CLASS ... REPLACE METHOD',
+          syntax: 'ALTER CLASS <类名> REPLACE METHOD <方法名> AS $$<完整方法源码>$$;',
+          example: 'CREATE OR REPLACE CLASS DocPatch (v int DEFAULT 4);\n'
+            + 'ALTER CLASS DocPatch ADD METHOD calc AS $$public int calc() { return this.v + 1; }$$;\n'
+            + 'INSERT INTO DocPatch (v) VALUES (6);\n'
+            + 'ALTER CLASS DocPatch REPLACE METHOD calc AS $$public int calc() { return this.v * 2; }$$;\n'
+            + 'RUN CLASS DocPatch CALL calc;',
+          desc: '单步替换同名方法的方法体（签名必须一致），无需 DROP + ADD 两条命令；同样受事务与类型校验保护。'
+        },
+        {
           id: 'drop-class', title: 'DROP CLASS',
           syntax: 'DROP CLASS <类名>;',
           example: 'CREATE OR REPLACE CLASS DocGone (n int DEFAULT 0);\n'
