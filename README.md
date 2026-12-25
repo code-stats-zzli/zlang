@@ -82,6 +82,24 @@ bash stdlib/test.sh                              # 61 个 Z 源码级标准库�
 
 Windows PowerShell / CMD 使用 `.\mvnw.cmd clean verify`。Web 演示台：`java -jar zlang-web/target/zlang-web-1.0.0-SNAPSHOT.jar`，浏览器打开 `http://localhost:8080`。
 
+## Web 演示效果
+
+启动 Web 演示台后访问 `http://localhost:8080`，顶层提供「Z + SQL 交互终端」「运行态」「关于 Z」三个入口（详见 [docs/WEB-DEMO.md](docs/WEB-DEMO.md)）：
+
+**Z + SQL 交互终端 · 命令交互**：cmd 一体窗口，输入、回车、结果同窗口混排，查询表格由 `sw-table` 渲染；右侧「全局环境」实时显示 REPL 变量与运行态类。
+
+![命令交互与全局环境](demos/screenshots/01-repl-command-window.png)
+
+**运行态 · 代码**：默认置顶页签，左侧 `sw-tree` 工作目录源码树，右侧无边框 zedit 代码编辑区，点选文件即切换加载目标。
+
+![运行态代码页与源码树](demos/screenshots/02-runtime-code-tree.png)
+
+**标准类库与上下文智能补全**：代码编辑区输入 `std.time.` 自动弹出内嵌标准库类提示（Tab / Enter 采纳），也可按变量声明类型提示成员。
+
+![标准类库智能补全](demos/screenshots/03-code-completions.png)
+
+截图说明见 [demos/screenshots/README.md](demos/screenshots/README.md)。
+
 ## 核心能力速览
 
 | 维度 | 能力 |
