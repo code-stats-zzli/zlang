@@ -166,7 +166,7 @@ final class ZRunProcess {
         Path location = Paths.get(Class.forName("z.SourceMain").getProtectionDomain()
                 .getCodeSource().getLocation().toURI());
         if (Files.isDirectory(location)) cached = location.toString();
-        else if (jarHas(location, "z/lang/SourceMain.class")) cached = location.toString();
+        else if (jarHas(location, "z/SourceMain.class")) cached = location.toString();
         else cached = extractCoreJar(location);
         cachedCoreClasspath = cached;
         return cached;
