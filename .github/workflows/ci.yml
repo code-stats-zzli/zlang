@@ -16,6 +16,10 @@ jobs:
           distribution: temurin
           java-version: '8'
           cache: maven
+      - name: Build stdlib ZBC library (required by core tests)
+        run: |
+          ./mvnw -q -pl zlang-core -am package -DskipTests
+          bash stdlib/build.sh
       - name: Build and JUnit verify
         run: ./mvnw clean verify
       - name: Stdlib Z tests
