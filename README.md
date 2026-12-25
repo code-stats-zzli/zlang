@@ -1,6 +1,6 @@
 # Z 语言：静态类型语言内核 + Z + SQL 实时数据引擎
 
-> Java 8 实现，编译执行、源码直跑与 SQL 热更新共享同一套 AST、类型系统与对象堆；212 个 Z 源码标准类内嵌于单个 `z.jar`。
+> **首个把「程序」当作 SQL 数据来管理的语言内核**：类定义、方法体源码与对象实例统一进 SQL 数据平面，可查询、可改写、可版本化；`BEGIN/COMMIT/ROLLBACK` 对代码与数据提供严格语义事务回滚，使程序与 Agent 的低容错成本自迭代成为语言原生能力。Java 8 实现，212 个 Z 源码标准类内嵌于单个 `z.jar`。
 
 ![Java 8](https://img.shields.io/badge/Java-8%2B-blue)
 ![ZBC3 v9](https://img.shields.io/badge/ZBC3-v9-orange)
@@ -13,15 +13,26 @@
 
 ## ⚡ Z 语言的特殊能力（先看这里）
 
-> ### 把「程序」当作「数据」，再用事务保护它 —— 这是 Z 语言内核区别于一般脚本语言的地方。
+> ### 别的语言把代码当「编译产物」，Z 把代码当「SQL 数据」
 >
-> 类定义、方法体 Z 源码与对象实例同处一个数据平面，因此 Z 不仅能运行程序，还能**在运行中观测、修改、验证自己的程序**，并且让代码与数据一起 `COMMIT` / `ROLLBACK`。
+> **Z 是第一门把「程序即 SQL 数据」与「严格语义事务」统一到语言内核的语言**——这三点合起来，才是它区别于其他语言的根本特点：
+>
+> 1. **程序当作 SQL 数据**：`CREATE/ALTER/DROP CLASS`、`ALTER CLASS ... ADD METHOD $$Z 源码$$`、`SELECT/DESCRIBE CLASS`，类结构、方法体源码与对象实例同处一个可查询、可改写、可持久化的数据平面；
+> 2. **严格语义事务回滚**：`BEGIN` 对代码与数据做同一份快照；`COMMIT` 先把所有类渲染成 Z 源码经 `Parser + Sema` 全量静态校验，再写 WAL、最后安装新状态并落快照；`ROLLBACK` 连同刚改的方法体一起回退，失败命令不写 WAL；
+> 3. **版本控制与低容错成本**：每次 DDL 递增类 `version`，`SHOW COMMANDS` 记录 `seq / schemaVersion / normalized` 可追溯重放，`CHECKPOINT` + WAL 支持重启恢复——程序（或驱动它的 Agent）可以大胆试错，失败一键回到上一个正确版本。
+
+| 语言 / 机制 | 代码能否像 SQL 数据一样查询与改写 | 代码变更能否与对象状态同事务回滚 | 变更是否带版本与可重放日志 |
+|---|---|---|---|
+| Java / .NET 热替换 | 否（ClassLoader / Agent 替换字节码，代码与堆分离） | 否 | 依赖外部构建与部署系统 |
+| Python / Lisp `eval` | 部分（可生成执行代码，但无统一的类结构数据平面） | 否 | 无 |
+| 数据库存储过程 | 是（SQL 管理） | 通常 DDL 自动提交，代码与数据难同事务 | 部分 |
+| **Z 语言** | **是（类、方法体源码、对象统一 SQL 数据平面）** | **是（严格快照事务 + WAL）** | **是（类 `version` + `SHOW COMMANDS` + 快照恢复）** |
 
 | # | 特殊能力 | 一句话 | 详细 |
 |---:|---|---|---|
-| **1** | **程序自迭代** | 程序（或驱动它的 Agent）观测自己 → 改写自己 → 验证 → 提交或回滚，不重启、不重编译 | [示例](examples/self-evolution/README.md) |
-| **2** | **SQL 实时修改** | 运行中建类、加方法、改字段类型，改完立刻生效 | [详细](docs/Z-SUPERPOWERS.md) |
-| **3** | **代码级事务** | `BEGIN/COMMIT/ROLLBACK` 同时覆盖类定义、方法体与对象堆，WAL + 快照可恢复 | [详细](docs/Z-SUPERPOWERS.md) |
+| **1** | **程序即 SQL 数据（首创定位）** | 类、方法体源码与对象统一进 SQL 数据平面，可查询、可改写、可持久化 | [详细](docs/Z-SUPERPOWERS.md) |
+| **2** | **程序自迭代 / Agent 自我进化** | 程序（或驱动它的 Agent）观测自己 → 改写自己 → 验证 → 提交或回滚，不重启、不重编译 | [示例](examples/self-evolution/README.md) |
+| **3** | **严格语义事务与版本控制** | `BEGIN/COMMIT/ROLLBACK` 同时覆盖类定义、方法体与对象堆；类 `version` + WAL 命令日志可追溯重放 | [详细](docs/Z-SUPERPOWERS.md) |
 | **4** | **切入式 / 嵌入式** | 737 KB 零依赖 `z.jar` 嵌入 Java 宿主，SQL 类与源码 `new` 的对象共享同一堆 | [详细](docs/Z-SUPERPOWERS.md) |
 | **5** | **脚本与源码直跑** | 不编译直接跑 `.z`，运行目录可热重载 | [详细](docs/Z-SUPERPOWERS.md) |
 | **6** | **统一交互** | Z + SQL 一体 cmd 终端、智能补全、运行态源码树与全局环境 | [详细](docs/Z-SUPERPOWERS.md) |
@@ -53,7 +64,7 @@ value | step
 10 | 2
 ```
 
-### 演示 2 · 代码级事务：改了代码也能一键回滚
+### 演示 2 · 严格语义事务与版本控制：改了代码也能一键回滚
 
 保存为 `tx.sql` 后执行 `java -jar zlang-core/target/z.jar --sql --dir .zrun-tx --file tx.sql`，或直接粘贴到 Web 终端：
 
@@ -65,6 +76,7 @@ ALTER CLASS TxDemo ADD METHOD guess AS $$public int guess() { return 0; }$$;
 RUN CLASS TxDemo CALL guess();
 ROLLBACK;
 DESCRIBE CLASS TxDemo;
+SHOW COMMANDS;
 ```
 
 ```text
@@ -73,9 +85,12 @@ ALTERED TxDemo version=2
 ROLLBACK
 class | version | fields | methods | objects
 TxDemo | 1 | [v:int(slot=0,default=1)] | [] | 1
+seq | schemaVersion | normalized
+1 | 1 | CREATE OR REPLACE CLASS TxDemo (v int DEFAULT 1)
+2 | 1 | INSERT INTO TxDemo (v) VALUES (42)
 ```
 
-`ROLLBACK` 后类版本回到 1、刚加的方法消失——**代码与对象一起回退**，失败命令不写 WAL。
+`ROLLBACK` 后类版本回到 1、刚加的方法消失，`SHOW COMMANDS` 里也没有失败事务的任何命令——**代码、对象、版本与 WAL 一起回退**，这正是「低容错成本」的语义保证。
 
 ### 演示 3 · 程序自迭代：观测 → 改写 → 验证 → 提交
 
@@ -162,7 +177,7 @@ Windows PowerShell / CMD 使用 `.\mvnw.cmd clean verify`。Web 演示台：`jav
 
 | 维度 | 能力 |
 |---|---|
-| **程序自迭代（核心方向）** | 程序即数据 + 事务：`BEGIN/COMMIT/ROLLBACK` 同时覆盖类定义、方法体源码与对象堆；运行中观测自身、改写自身、验证后提交或回滚，为 Agent 自我进化提供安全执行底座（[示例](examples/self-evolution/README.md)） |
+| **程序即 SQL 数据 + 严格语义事务（首创定位）** | 类定义、方法体源码与对象堆统一在 SQL 数据平面；`BEGIN/COMMIT/ROLLBACK` 同时覆盖代码与数据，类 `version` + WAL 命令日志可追溯重放；程序或 Agent 可观测自身、改写自身、验证后提交或回滚，失败一键回退（[示例](examples/self-evolution/README.md)） |
 | 单一内核 | 类 Java 语法与历史 v1 语法解析到同一 AST，解释器与 ZBC3 字节码 VM 双模式逐字节一致 |
 | 现代语言特性 | 继承/接口/`default` 与 `static` 方法、泛型（通配符/diamond/有界）、嵌套类与匿名类、`enum`/`switch`、注解与元注解、Lambda 与函数式接口、`Stream`、varargs、multi-catch、受检异常强制检查、`assert`、`try-with-resources`、`synchronized` |
 | 标准库 | 212 个 Z 源码类：`std.lang`/`std.util`/`std.util.function`（Java 8 全部 43 个接口）/`std.time`（Java 8 日期时间）/`std.io`/`std.net`/`std.codec`/`std.regex`/`std.json`/`std.concurrent`/`std.reflect`/`std.test` 等，编译产物内嵌进 `z.jar` |
