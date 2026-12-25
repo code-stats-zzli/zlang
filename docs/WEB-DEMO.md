@@ -15,9 +15,9 @@ java -jar zlang-web/target/zlang-web-1.0.0-SNAPSHOT.jar --server.port=8081
 ```
 
 浏览器打开 `http://localhost:8080`（默认端口 8080），即可看到 HTML/JS 演示台（顶层仅保留「Z + SQL 交互终端」「运行态」「关于 Z」三个入口）：
-- **Z + SQL 交互终端**：顶层入口下方分「命令交互」与「批量执行」两个子页签，均使用 `zedit.min.js` 块级编辑器窗口直接编辑执行出结果，不再提供单行输入框；示例全部迁移到终端上方（12 组 Z 语言 / 数据与热更新交互示例 + 批量脚本下拉）；标准类库（内嵌 `std.*`）与运行态上下文类、字段、方法、对象 OID 由 `/api/completions` 提供智能提示，Tab / ↑ / ↓ 采纳，Ctrl+Enter 执行；
-- **命令交互**：在编辑窗口逐行或多行输入 Z 语句与 SQL 命令，Ctrl+Enter 或点「执行」串行提交 `/api/shell`，结果直接回显在右侧，支持 `@LAST` 自动替换最近 `INSERT ... RETURN OID` 的 OID；
-- **批量执行**：编辑完整 Z 源码或 SQL 脚本，逐条执行，状态显示在右侧、查询类结果以表格显示；原「源码运行」与「一键示例」的能力已全部并入本页；
+- **Z + SQL 交互终端**：顶层入口下方分「命令交互」与「批量执行」两个子页签，均基于 `zedit.min.js` 块级编辑器（`html[data-theme="dark"]` 启用 zedit 深色主题）；示例全部迁移到终端上方（12 组 Z 语言 / 数据与热更新交互示例 + 批量脚本下拉）；标准类库（内嵌 `std.*`）与运行态上下文类、字段、方法、对象 OID 由 `/api/completions` 提供智能提示，Tab / Enter 采纳、↑ / ↓ 切换，按变量声明类型精确提示成员（如 `d.` 只提示 `LocalDate` 方法）；
+- **命令交互**：cmd 风格**一体命令窗口**——命令输入、回车、结果按先后顺序在同一窗口滚动混排，底部 `>` 提示符后直接输入，↑ / ↓ 翻阅命令历史，Ctrl+Enter 或点「执行」亦可提交；右侧「全局环境」实时显示当前会话的 REPL 变量（名称、类型、值）与运行态类（字段/方法/实例来自 `/api/status` 的 `variables` 与 `sqlEngine.classes`）；支持 `@LAST` 自动替换最近 `INSERT ... RETURN OID` 的 OID；
+- **批量执行**：编辑完整 Z 源码或 SQL 脚本，按顶层分号拆分（保留 `$$...$$` 源码块），Ctrl+Enter 或点「执行」逐条提交，状态显示在右侧、查询类结果以表格显示；原「源码运行」与「一键示例」的能力已全部并入本页；
 - **运行态**：实时工作台，每 1 秒自动刷新，按功能分区而非堆叠：
   - **左侧默认显示工作目录源码树**：项目根下全部 `.z`（排除 `target`/`build`/隐藏目录），文件与目录节点只显示类名/目录名、完整路径悬浮显示；单击文件/目录即在代码页显示内容并设为当前加载目标；原左侧整块类列表已移走；
   - **顶部运行控制**：与工具按钮同层级，下拉列出**工作目录全部 `.z` 源码**（`GET /api/workspace/run-targets`），**只显示类名**，完整相对路径、入口与 main 信息在悬浮提示中；默认选中多类实时对象演示 `demos/live-graph/main.z`（主类 `Sensor`，加载 `Sensor / Reading / Dashboard` 三个类）；「单次运行」走 `POST /api/workspace/run`，只加载所选文件所在目录的入口 + 非 main 依赖并执行真实 main，main 中 `new` 出的对象会同步到统一对象库；「循环运行」每 2 秒重复同一路径，堆对象与关系图随之实时增长；不补 main、不做方法级运行、不依赖「代码」页；
@@ -55,7 +55,7 @@ GET  /api/examples            内置示例列表
 POST /api/demo                {sessionId, id}            一键运行完整示例
 POST /api/live/start          {sessionId, path?, dir?}   启动循环：优先 path（工作目录 .z 主类）；兼容 dir 示例目录；都不带为 TickCounter.step()（2s/次）
 POST /api/live/stop           {sessionId}                停止循环运行实例
-GET  /api/status?sessionId=   运行态快照（类详情/引用/运行日志/SQL执行日志/循环状态，供前端轮询）
+GET  /api/status?sessionId=   运行态快照（类详情/引用/运行日志/SQL执行日志/循环状态/REPL 变量 variables，供前端轮询）
 GET  /api/graph?sessionId=    完整堆关系图（类 + 全部对象 + 类型/实例/对象引用边，不截断）
 ```
 
