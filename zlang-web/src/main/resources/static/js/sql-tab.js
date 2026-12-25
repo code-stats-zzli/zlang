@@ -41,24 +41,41 @@
 '}' }
   ];
 
-  /** 将编辑窗口中的多行命令按行串行执行，并支持 @LAST 替换为最近插入的真实 OID。 */
+  /** 按顶层分号拆分命令，保留 $$...$$ 源码块内部的换行与分号。 */
+  function splitCommands(text) {
+    var src = String(text || '').replace(/\r\n/g, '\n');
+    var parts = [];
+    var buf = '';
+    var inBlock = false;
+    for (var i = 0; i < src.length; i++) {
+      var ch = src[i];
+      if (ch === '$' && src[i + 1] === '$') { inBlock = !inBlock; buf += '$$'; i++; continue; }
+      if (!inBlock && ch === ';') { parts.push(buf + ';'); buf = ''; continue; }
+      buf += ch;
+    }
+    if (buf.trim()) parts.push(buf);
+    return parts.map(function (s) { return s.trim(); }).filter(function (s) {
+      if (!s) return false;
+      var first = s.split('\n').map(function (x) { return x.trim(); }).filter(Boolean)[0] || '';
+      return first.indexOf('//') !== 0 && first.indexOf('--') !== 0;
+    });
+  }
+
+  /** 将编辑窗口中的命令串行执行，并支持 @LAST 替换为最近插入的真实 OID。 */
   function runLines(text, out, done) {
-    var lines = String(text || '').replace(/\r\n/g, '\n').split('\n')
-      .map(function (s) { return s.trim(); })
-      .filter(function (s) { return s && s.indexOf('//') !== 0 && s.indexOf('--') !== 0; });
+    var commands = splitCommands(text);
     var lastOid = null;
     var allResults = [];
     var i = 0;
     function next() {
-      if (i >= lines.length) { if (done) done(allResults); return; }
-      var raw = lines[i++];
-      var command = raw.replace(/@LAST/g, lastOid || '@LAST');
-      App.Repl.submit(command, out, function (data, ok) {
+      if (i >= commands.length) { if (done) done(allResults); return; }
+      var command = commands[i++].replace(/@LAST/g, lastOid || '@LAST');
+      App.Repl.submit(command, out, function (data) {
         var oid = App.Repl.extractOid(data && data.shell ? data.shell.results : null);
         if (oid) lastOid = oid;
         var results = data && data.shell ? data.shell.results : null;
         if (Array.isArray(results)) allResults = allResults.concat(results);
-        if (ok) next();
+        next();
       });
     }
     next();
@@ -99,22 +116,23 @@
           opt.textContent = item.title;
           sel.appendChild(opt);
         });
-        if (list.length) batchEditor.setValue(list[0].code);
+        if (list.length) batchEditor.setValue(list[0].code || list[0].content || '');
         sel.onchange = function () {
           var item = list[Number(sel.value)];
-          if (item) batchEditor.setValue(item.code);
+          if (item) batchEditor.setValue(item.code || item.content || '');
         };
       }
       fillExamples(SQL_EXAMPLES);
       App.on('examples', function (examples) {
-        var filtered = examples.filter(function (e) { return e.kind === 'sql' || e.kind === 'source'; });
-        if (filtered.length) fillExamples(filtered);
+        var extra = (examples || []).filter(function (e) { return e.kind === 'sql' && e.content; })
+          .map(function (e) { return { id: e.id, title: e.title, code: e.content }; });
+        if (extra.length) fillExamples(SQL_EXAMPLES.concat(extra));
       });
 
       App.$('runSqlBtn').onclick = function () {
         var out = App.$('sqlOut');
         out.textContent = '执行中…';
-        runLines(batchEditor.getValue(), replOut, function (results) {
+        runLines(batchEditor.getValue(), null, function (results) {
           var queries = App.queryRows(results);
           out.textContent = queries.length ? '共 ' + queries.length + ' 条查询，结果见下方表格'
             : App.formatSqlResults(results);
