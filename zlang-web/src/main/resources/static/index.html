@@ -123,7 +123,7 @@
     <div class="runtime-head">
       <div class="runtime-title">
         <h2>实时运行态</h2>
-        <span class="hint-icon" tabindex="0" role="button" aria-label="布局说明">?<span class="hint-bubble">左：工作目录源码树（默认显示）· 中：类（数据/字段/方法/引用）· Z + SQL 交互终端 · 代码 · 关系图 · 命令手册 · 底：运行日志（含执行记录/循环实例）/SQL执行/查询结果/类列表，可拖动、可切换下方/右方。</span></span>
+        <span class="hint-icon" tabindex="0" role="button" aria-label="布局说明">?<span class="hint-bubble">左：工作目录源码树（zedit 目录树）· 中：代码（zedit 编辑 + 智能提示）· 类（数据/字段/方法/引用）· Z + SQL 交互终端 · 关系图 · 命令手册 · 底：运行日志（含执行记录/循环实例）/SQL执行/查询结果/类列表，可拖动、可切换下方/右方。</span></span>
       </div>
       <div class="runtime-tools">
         <span class="badge" id="runtimeClock">--:--:--</span>
@@ -147,21 +147,43 @@
               <h3>工作目录 · 源码</h3>
               <span class="badge" id="workspaceBadge">.z 文件</span>
             </div>
-            <div id="codeWorkspaceTree" class="tree-view"><div class="muted">加载中…</div></div>
+            <sw-tree id="codeWorkspaceTree" class="ws-tree"><div class="muted">加载中…</div></sw-tree>
             <div class="muted tree-tip">单击文件/目录 → 右侧显示源码并设为当前加载目标；悬浮显示完整路径。</div>
           </div>
         </aside>
 
         <section class="runtime-center">
           <div class="toplevel-tabs" id="runtimeTopTabs">
-            <button type="button" class="toplevel-tab active" data-toptab="class">类</button>
+            <button type="button" class="toplevel-tab active" data-toptab="code">代码</button>
+            <button type="button" class="toplevel-tab" data-toptab="class">类</button>
             <button type="button" class="toplevel-tab" data-toptab="sql">Z + SQL 交互终端</button>
-            <button type="button" class="toplevel-tab" data-toptab="code">代码</button>
             <button type="button" class="toplevel-tab" data-toptab="graph">关系图</button>
             <button type="button" class="toplevel-tab" data-toptab="sqldoc">命令手册</button>
           </div>
 
-          <div class="toplevel-panel active" data-toptab="class">
+          <div class="toplevel-panel active" data-toptab="code">
+            <div class="subpanel active" id="centerCode">
+              <div class="code-head">
+                <div>
+                  <b>工作目录</b>
+                  <span class="muted">左侧 zedit 目录树选文件或目录，右侧 zedit 编辑区自动载入并支持智能提示。</span>
+                </div>
+                <div>
+                  <span class="badge" id="codeCurrentClass">未选中类</span>
+                  <button id="codeLoadBtn" class="btn primary mini">加载并创建类</button>
+                  <button id="classDdlBtn" class="btn ghost mini" disabled>当前类 DDL / 修改</button>
+                </div>
+              </div>
+              <div class="code-pane">
+                <div class="code-pane-head"><b>文件内容 / 目录内容</b><span class="badge" id="codeFileBadge">未选择</span></div>
+                <div id="codeFileView" class="code-editor"></div>
+                <div id="codeFileHints" class="sql-console-hints" hidden></div>
+                <div class="muted">左侧目录树默认显示在类列表位置，选中文件/目录后自动载入编辑区并设为当前加载目标；仅按完整类加载，摘要统一显示在底部「SQL执行」日志。</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="toplevel-panel" data-toptab="class">
             <div class="subtabs" id="classTabs">
               <button type="button" class="subtab active" data-subtab="data">数据</button>
               <button type="button" class="subtab" data-subtab="fields">字段</button>
@@ -205,27 +227,6 @@
               </div>
               <textarea id="runtimeSqlCode" class="sql-textarea" spellcheck="false"></textarea>
               <div class="muted">上方为逐条 Z + SQL 交互 REPL；下方为批量脚本，普通执行进底部「SQL执行」，查询类结果以表格显示在底部「查询结果」页签。</div>
-            </div>
-          </div>
-
-          <div class="toplevel-panel" data-toptab="code">
-            <div class="subpanel active" id="centerCode">
-              <div class="code-head">
-                <div>
-                  <b>工作目录</b>
-                  <span class="muted">左侧选文件或目录，右侧自动显示并设为当前加载目标。</span>
-                </div>
-                <div>
-                  <span class="badge" id="codeCurrentClass">未选中类</span>
-                  <button id="codeLoadBtn" class="btn primary mini">加载并创建类</button>
-                  <button id="classDdlBtn" class="btn ghost mini" disabled>当前类 DDL / 修改</button>
-                </div>
-              </div>
-              <div class="code-pane">
-                <div class="code-pane-head"><b>文件内容 / 目录内容</b><span class="badge" id="codeFileBadge">未选择</span></div>
-                <pre id="codeFileView" class="code-file-view">// 从左侧「工作目录」树选择文件或目录</pre>
-                <div class="muted">左侧目录树默认显示在类列表位置，选中文件/目录后自动显示内容并设为当前加载目标；仅按完整类加载，摘要统一显示在底部「SQL执行」日志。</div>
-              </div>
             </div>
           </div>
 

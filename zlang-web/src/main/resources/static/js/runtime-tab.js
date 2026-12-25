@@ -14,6 +14,9 @@
   var codeTarget = null;
   var workspaceTree = null;
   var modalClassName = null;
+  var codeEditor = null;
+  var treeTargets = {};
+  var expandedTree = ['root'];
 
   var RUNTIME_SQL_EXAMPLES = [
     { id: 'rt-loop', title: '循环实例 · TickCounter', code:
@@ -133,7 +136,20 @@
       };
       loadRunTargets();
 
-      // 代码页：默认工作目录树 + 右侧自动预览，只按完整类加载
+      // 代码页：zedit 目录树 + zedit 编辑区（带标准类库与上下文补全），只按完整类加载
+      codeEditor = App.ZEdit ? App.ZEdit.mount('codeFileView', {
+        hintsHost: 'codeFileHints',
+        completions: true,
+        placeholder: '// 从左侧目录树选择文件，或在此编辑 Z 源码（Tab 采纳补全）'
+      }) : null;
+      var workspaceHost = App.$('codeWorkspaceTree');
+      workspaceHost.addEventListener('sw-tree-select', function (e) {
+        var target = treeTargets[(e.detail && e.detail.id) || ''];
+        if (target) pickCodeTarget(target, true);
+      });
+      workspaceHost.addEventListener('sw-tree-toggle', function () {
+        expandedTree = Array.from(workspaceHost.expanded || []);
+      });
       App.$('codeLoadBtn').onclick = loadSelectedSource;
       loadWorkspaceTree();
 
@@ -311,65 +327,65 @@
 
   function renderWorkspaceTree() {
     var host = App.$('codeWorkspaceTree');
-    if (!host) return;
-    host.innerHTML = '';
+    if (!host || !host.setData) return;
+    treeTargets = {};
     var files = workspaceTree.files || [];
     var dirs = workspaceTree.directories || [];
-    appendTreeRow(host, '（项目根 · 全部 .z）', 0, { path: '', isFile: false, files: files, name: '项目根' });
+    function fileNode(f) {
+      var name = f.className || baseName(f.path);
+      var id = 'file:' + f.path;
+      treeTargets[id] = { path: f.path, isFile: true, files: [f], name: name };
+      return { id: id, label: name, icon: 'file-text', children: [], deletable: false, meta: { path: f.path } };
+    }
+    function dirNode(id, label, path, own) {
+      treeTargets[id] = { path: path, isFile: false, files: own, name: label };
+      return { id: id, label: label, icon: 'folder', children: own.map(fileNode), deletable: false, meta: { path: path } };
+    }
+    var rootTarget = { path: '', isFile: false, files: files, name: '项目根' };
+    treeTargets['root'] = rootTarget;
+    var rootFiles = files.filter(function (f) { return f.path.indexOf('/') < 0; });
+    var nodes = [dirNode('root', '项目根（全部 .z）', '', rootFiles)];
     dirs.forEach(function (d) {
       var prefix = d.path + '/';
       var own = files.filter(function (f) { return f.path.indexOf(prefix) === 0; });
-      appendTreeRow(host, baseName(d.path), 1, { path: d.path, isFile: false, files: own, name: baseName(d.path) });
-      own.forEach(function (f) {
-        var name = f.className || baseName(f.path);
-        appendTreeRow(host, name, 2, {
-          path: f.path, isFile: true, files: [f], name: name
-        });
-      });
+      nodes.push(dirNode('dir:' + d.path, baseName(d.path), d.path, own));
     });
-    if (!codeTarget) pickCodeTarget({ path: '', isFile: false, files: files, name: '项目根' });
-  }
-
-  function appendTreeRow(host, label, depth, target) {
-    var row = document.createElement('div');
-    row.className = 'tree-node';
-    row.style.setProperty('--depth', String(depth));
-    var caret = document.createElement('span');
-    caret.className = 'tree-caret' + (target.isFile ? ' leaf' : '');
-    caret.textContent = target.isFile ? '·' : '▸';
-    row.appendChild(caret);
-    var text = document.createElement('span');
-    text.className = 'tree-label kind-' + (target.isFile ? 'source' : 'dir');
-    text.textContent = label;
-    text.title = target.path || '项目根';
-    text.onclick = function () { pickCodeTarget(target, true); };
-    row.appendChild(text);
-    host.appendChild(row);
+    var initial = codeTarget || (files.length ? treeTargets['file:' + files[0].path] : rootTarget);
+    var activeId = !initial ? 'root'
+      : (initial.isFile ? 'file:' + initial.path : (initial.path ? 'dir:' + initial.path : 'root'));
+    nodes.forEach(function (n) {
+      if (n.id === activeId) n.active = true;
+      n.children.forEach(function (c) { if (c.id === activeId) c.active = true; });
+    });
+    if (!codeTarget && initial && initial.path && initial.path.indexOf('/') >= 0) {
+      var dirPath = initial.path.slice(0, initial.path.lastIndexOf('/'));
+      if (expandedTree.indexOf('dir:' + dirPath) < 0) expandedTree.push('dir:' + dirPath);
+    }
+    host.setData({ nodes: nodes, expanded: expandedTree });
+    var rootCount = host.querySelector('.tree-proj .tree-count');
+    if (rootCount) rootCount.textContent = String(files.length);
+    if (!codeTarget) pickCodeTarget(initial, false);
   }
 
   function pickCodeTarget(target, fromClick) {
     codeTarget = target;
     if (fromClick) activateTopTab('code'); // 树在左侧，点选后切到代码页展示内容
     showCodeTarget();
-    highlightCodeTree();
-  }
-
-  function highlightCodeTree() {
-    var rows = document.querySelectorAll('#codeWorkspaceTree .tree-label');
-    rows.forEach(function (el) {
-      el.classList.toggle('selected', !!codeTarget && el.title === (codeTarget.path || '项目根'));
-    });
+    renderWorkspaceTree();
   }
 
   function showCodeTarget() {
-    var view = App.$('codeFileView');
     var badge = App.$('codeFileBadge');
-    if (!view || !badge) return;
+    if (!badge) return;
     var files = selectedSourceFiles();
     var text = files.map(function (f) {
       return '// ===== ' + (f.path || f.name) + ' =====\n' + (f.content || '');
     }).join('\n\n');
-    view.textContent = text || '// 当前目标没有 .z 文件';
+    if (codeEditor) codeEditor.setValue(text || '// 当前目标没有 .z 文件');
+    else {
+      var view = App.$('codeFileView');
+      if (view) view.textContent = text || '// 当前目标没有 .z 文件';
+    }
     badge.textContent = !codeTarget ? '未选择'
       : (codeTarget.isFile ? codeTarget.name
         : '目录 · ' + codeTarget.name + ' · ' + files.length + ' 文件');
