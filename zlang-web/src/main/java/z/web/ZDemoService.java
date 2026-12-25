@@ -25,7 +25,6 @@ import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -46,17 +45,12 @@ public class ZDemoService implements DisposableBean {
     private static final Set<String> WORKSPACE_EXCLUDED_DIRS = new HashSet<>(Arrays.asList(
             ".git", ".idea", ".workbuddy", ".mvn", "target", "build", "node_modules", ".zrun"));
 
-    private static final String LOOP_CLASS = "TickCounter";
-    private static final long LOOP_INTERVAL_MS = 2000L;
-    private static final int LOOP_RESET_AT = 100;
     private static final Pattern CLASS_PATTERN = Pattern.compile("\\bclass\\s+([A-Za-z_$][\\w$]*)");
     private static final Pattern NEW_PATTERN = Pattern.compile("\\bnew\\s+([A-Za-z_$][\\w$]*)\\s*\\(");
     private static final Pattern MAIN_PATTERN = Pattern.compile(
             "\\b(?:public\\s+)?static\\s+void\\s+main\\s*\\(\\s*\\)");
 
     private final ConcurrentHashMap<String, ZHost> sessions = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<String, LoopState> loops = new ConcurrentHashMap<>();
-    private final AtomicLong loopIds = new AtomicLong(1);
 
     private ZHost host(String sessionId) {
         String id = sessionId == null || sessionId.trim().isEmpty() ? "default" : sessionId;
@@ -431,17 +425,23 @@ public class ZDemoService implements DisposableBean {
         return declared.find() ? declared.group(1) : null;
     }
 
-    /** 顶层「单次运行」：按真实工作目录 .z 文件加载依赖并运行 main。 */
+    /** 运行项目 / 主类：按真实工作目录 .z 文件加载依赖并运行一次 main；没有 main 时仅加载类后结束。 */
     public Map<String, Object> runWorkspaceFile(String sessionId, String path) {
-        return runWorkspaceOnce(host(sessionId), path);
+        return runWorkspaceOnce(host(sessionId), path, null);
+    }
+
+    /** 运行编辑器当前源码：以编辑器内容作为入口，叠加同目录其他源码的类定义。 */
+    public Map<String, Object> runEditorSource(String sessionId, String path, String source) {
+        return runWorkspaceOnce(host(sessionId), path, source);
     }
 
     /**
-     * 加载所选 .z 文件所在目录：入口文件 + 同目录不含 main 的源码。
-     * 多文件依赖可用，同时避免多个 main 在合并时触发重复定义。
+     * 加载入口 .z 与同目录非 main 依赖并执行一次真实 main。
+     * editorSource 非空时优先采用编辑器内容，让改完即跑在编辑器内生效；
+     * 找不到 main() 时只加载类、不伪造入口、不报错，直接运行结束。
      */
     @SuppressWarnings("unchecked")
-    private Map<String, Object> runWorkspaceOnce(ZHost h, String path) {
+    private Map<String, Object> runWorkspaceOnce(ZHost h, String path, String editorSource) {
         Path target = workspacePath(path);
         if (!Files.isRegularFile(target) || !path.endsWith(".z")) {
             throw new IllegalArgumentException("不是 .z 源码文件: " + path);
@@ -452,69 +452,117 @@ public class ZDemoService implements DisposableBean {
         String dir = parentPath(rel);
         String entry = null;
         String entryContent = null;
-        for (Map<String, Object> file : files) {
-            String candidate = String.valueOf(file.get("path"));
-            if (!rel.equals(candidate)) continue;
-            String content = file.get("content") == null ? "" : String.valueOf(file.get("content"));
-            if (MAIN_PATTERN.matcher(content).find()) {
-                entry = rel;
-                entryContent = content;
-            }
-            break;
-        }
-        if (entry == null) {
+        if (editorSource != null && !editorSource.trim().isEmpty()) {
+            entry = rel;
+            entryContent = editorSource;
+        } else {
             for (Map<String, Object> file : files) {
                 String candidate = String.valueOf(file.get("path"));
-                if (!dir.equals(parentPath(candidate))) continue;
+                if (!rel.equals(candidate)) continue;
                 String content = file.get("content") == null ? "" : String.valueOf(file.get("content"));
-                if (!MAIN_PATTERN.matcher(content).find()) continue;
-                entry = candidate;
-                entryContent = content;
-                if ("main.z".equals(candidate) || candidate.endsWith("/main.z")) break;
+                if (MAIN_PATTERN.matcher(content).find()) {
+                    entry = rel;
+                    entryContent = content;
+                }
+                break;
+            }
+            if (entry == null) {
+                for (Map<String, Object> file : files) {
+                    String candidate = String.valueOf(file.get("path"));
+                    if (!dir.equals(parentPath(candidate))) continue;
+                    String content = file.get("content") == null ? "" : String.valueOf(file.get("content"));
+                    if (!MAIN_PATTERN.matcher(content).find()) continue;
+                    entry = candidate;
+                    entryContent = content;
+                    if ("main.z".equals(candidate) || candidate.endsWith("/main.z")) break;
+                }
             }
         }
-        if (entry == null) throw new IllegalArgumentException("源码没有 main() 入口: " + path);
 
         List<String> selected = new ArrayList<>();
-        selected.add(entry);
         List<String> dependencies = new ArrayList<>();
         for (Map<String, Object> file : files) {
             String candidate = String.valueOf(file.get("path"));
-            if (!dir.equals(parentPath(candidate)) || entry.equals(candidate)) continue;
+            if (!dir.equals(parentPath(candidate))) continue;
+            if (entry != null && entry.equals(candidate)) continue;
+            if (editorSource != null && rel.equals(candidate)) continue;
             String content = file.get("content") == null ? "" : String.valueOf(file.get("content"));
             if (MAIN_PATTERN.matcher(content).find()) continue;
             dependencies.add(candidate);
         }
         Collections.sort(dependencies);
+        selected.add(entry == null ? rel : entry);
         selected.addAll(dependencies);
 
         StringBuilder combined = new StringBuilder();
         for (String file : selected) {
             try {
-                combined.append("// ===== ").append(file).append(" =====\n")
-                        .append(readSource(workspacePath(file))).append('\n');
+                boolean edited = file.equals(rel) && editorSource != null;
+                String content = edited ? editorSource : readSource(workspacePath(file));
+                combined.append("// ===== ").append(file).append(edited ? "（编辑器内容）" : "")
+                        .append(" =====\n").append(content).append('\n');
             } catch (Exception e) {
                 throw new IllegalStateException("读取源码失败: " + file, e);
             }
         }
-        Map<String, Object> loaded = h.load(combined.toString());
-        Map<String, Object> executed = h.run();
+        boolean hasMain = entryContent != null && MAIN_PATTERN.matcher(entryContent).find();
+        Map<String, Object> loaded;
+        Map<String, Object> executed;
+        if (hasMain) {
+            loaded = h.load(combined.toString());
+            executed = h.run();
+        } else {
+            // 没有 main() 时不伪造入口，按完整 class 块注册到运行态后直接结束
+            loaded = loadClassesOnly(h, combined.toString());
+            executed = new LinkedHashMap<>();
+            executed.put("output", new ArrayList<String>());
+            executed.put("return", null);
+            executed.put("skipped", true);
+        }
         // main 里真实 new 出的对象并入统一数据平面，SQL / 类实例 / 关系图都能实时看到。
         Map<String, Object> published = h.publishSourceObjects();
-        String message = "工作目录运行 " + rel + " · 入口 " + entry
-                + " · 主类 " + (mainClassOfSource(entryContent) == null ? "main()" : mainClassOfSource(entryContent))
+        String mainClass = hasMain ? mainClassOfSource(entryContent) : null;
+        String message = "运行 " + rel
+                + (hasMain ? " · 入口 " + entry + " · 主类 " + (mainClass == null ? "main()" : mainClass)
+                        : " · 未发现 main() 入口，仅加载类")
                 + " · 加载 " + selected.size() + " 个源码"
                 + " · 堆对象 +" + published.get("objectsAdded") + "（共 " + published.get("objectCount") + "）";
         h.log("run", message);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("path", rel);
         out.put("entry", entry);
-        out.put("mainClass", mainClassOfSource(entryContent));
+        out.put("mainClass", mainClass);
+        out.put("ran", hasMain);
         out.put("files", selected);
         out.put("loaded", loaded);
         out.put("result", executed);
         out.put("published", published);
         out.put("message", message);
+        return out;
+    }
+
+    /** 仅按完整 class 块注册类，不补 main、不执行入口（走 SQL Parser + Sema）。 */
+    private static Map<String, Object> loadClassesOnly(ZHost h, String source) {
+        List<Map<String, Object>> created = new ArrayList<>();
+        for (Map.Entry<String, String> e : SourceClasses.extract(source).entrySet()) {
+            String ddl = "CREATE OR REPLACE CLASS " + e.getKey() + " FROM SOURCE $$" + e.getValue() + "$$;";
+            List<Map<String, Object>> results = h.sql(ddl);
+            boolean ok = !results.isEmpty();
+            for (Map<String, Object> r : results) {
+                if (!Boolean.TRUE.equals(r.get("ok"))) ok = false;
+            }
+            Map<String, Object> c = new LinkedHashMap<>();
+            c.put("class", e.getKey());
+            c.put("sql", ddl);
+            c.put("ok", ok);
+            created.add(c);
+        }
+        h.logSql("[运行项目] 仅类加载", !created.isEmpty(),
+                "注册 " + created.size() + " 个类，未发现 main() 入口，运行结束");
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("loaded", true);
+        out.put("classes", created.size());
+        out.put("created", created);
         return out;
     }
 
@@ -564,6 +612,10 @@ public class ZDemoService implements DisposableBean {
         return new String(Files.readAllBytes(path), StandardCharsets.UTF_8);
     }
 
+    private static String describe(Throwable t) {
+        return t.getClass().getSimpleName() + (t.getMessage() == null ? "" : ": " + t.getMessage());
+    }
+
     public Map<String, Object> invoke(String sessionId, String source, String function, List<Object> args) {
         ZHost h = host(sessionId);
         if (source != null && !source.trim().isEmpty()) h.load(source);
@@ -594,7 +646,6 @@ public class ZDemoService implements DisposableBean {
     public Map<String, Object> status(String sessionId) {
         ZHost session = host(sessionId);
         Map<String, Object> snapshot = session.runtimeSnapshot();
-        snapshot.put("liveLoop", liveLoopSnapshot(sessionId));
         snapshot.put("variables", session.shellVariables());
         return snapshot;
     }
@@ -705,385 +756,6 @@ public class ZDemoService implements DisposableBean {
         return host(sessionId).graphSnapshot();
     }
 
-    // ==================== 循环运行实例 ====================
-
-    /** 默认演示：每 2 秒 CALL 一次，100 次后方法内部归零。 */
-    public Map<String, Object> startLiveLoop(String sessionId) {
-        return startLiveLoop(sessionId, LOOP_INTERVAL_MS, LOOP_RESET_AT, 0);
-    }
-
-    /**
-     * 可配置版本供测试与演示使用；stopAfter > 0 时跑够指定次数自动停止。
-     * 更新期间仍可通过 /api/sql 新增或修改类，循环只持有 ZHost 短锁。
-     */
-    public Map<String, Object> startLiveLoop(String sessionId, long intervalMs,
-                                             int resetAt, int stopAfter) {
-        String key = sessionKey(sessionId);
-        LoopState state = loops.computeIfAbsent(key, k -> new LoopState());
-        synchronized (state) {
-            if (state.running) {
-                state.lastMessage = "循环实例已在运行";
-                return snapshot(state);
-            }
-            state.running = true;
-            state.error = null;
-            state.cycles = 0;
-            state.current = 0;
-            state.startedAt = System.currentTimeMillis();
-            state.stoppedAt = 0;
-            state.resetAt = resetAt;
-            state.intervalMs = intervalMs;
-            state.stopAfter = stopAfter;
-            state.mode = "method";
-            state.dirId = null;
-            state.mainClass = LOOP_CLASS;
-            state.targetLabel = "循环实例 · TickCounter.step()";
-            ZHost h = host(sessionId);
-            try {
-                state.oid = ensureLoopTarget(h, resetAt);
-                state.lastMessage = "循环实例已启动，目标 " + state.oid;
-                h.log("loop", state.lastMessage);
-            } catch (Throwable t) {
-                state.running = false;
-                state.error = describe(t);
-                state.stoppedAt = System.currentTimeMillis();
-                return snapshot(state);
-            }
-            Thread thread = new Thread(() -> runLoop(h, state),
-                    "zlang-live-loop-" + loopIds.getAndIncrement());
-            thread.setDaemon(true);
-            state.thread = thread;
-            thread.start();
-            return snapshot(state);
-        }
-    }
-
-    /**
-     * 示例循环体：每轮加载并运行选中的示例目录（等价于「单次运行」的循环版），
-     * 运行主类由 mainClassOf 推断并随快照返回，供界面直接显示。
-     */
-    public Map<String, Object> startExampleLoop(String sessionId, String dirId,
-                                                long intervalMs, int stopAfter) {
-        String key = sessionKey(sessionId);
-        LoopState state = loops.computeIfAbsent(key, k -> new LoopState());
-        synchronized (state) {
-            if (state.running) {
-                state.lastMessage = "循环已在运行，请先停止或替换运行示例";
-                return snapshot(state);
-            }
-            String target = demoTitle(dirId);
-            state.running = true;
-            state.error = null;
-            state.cycles = 0;
-            state.current = 0;
-            state.startedAt = System.currentTimeMillis();
-            state.stoppedAt = 0;
-            state.resetAt = 0;
-            state.intervalMs = intervalMs;
-            state.stopAfter = stopAfter;
-            state.mode = "example";
-            state.dirId = dirId;
-            state.mainClass = mainClassOf(DEMO_DIRS.get(dirId));
-            state.targetLabel = target + (state.mainClass == null ? "" : " · " + state.mainClass);
-            state.oid = null;
-            ZHost h = host(sessionId);
-            state.lastMessage = "示例循环已启动 · " + state.targetLabel;
-            h.log("loop", state.lastMessage);
-            Thread thread = new Thread(() -> runLoop(h, state),
-                    "zlang-example-loop-" + loopIds.getAndIncrement());
-            thread.setDaemon(true);
-            state.thread = thread;
-            thread.start();
-            return snapshot(state);
-        }
-    }
-
-    /**
-     * 工作目录循环体：每轮加载并运行所选 .z 源码的真实 main 入口，
-     * 与顶部「单次运行」共用 runWorkspaceOnce，不依赖代码页、不补 main。
-     */
-    public Map<String, Object> startWorkspaceLoop(String sessionId, String sourcePath,
-                                                  long intervalMs, int stopAfter) {
-        Path target = workspacePath(sourcePath);
-        if (!Files.isRegularFile(target) || !sourcePath.endsWith(".z")) {
-            throw new IllegalArgumentException("不是 .z 源码文件: " + sourcePath);
-        }
-        String key = sessionKey(sessionId);
-        LoopState state = loops.computeIfAbsent(key, k -> new LoopState());
-        synchronized (state) {
-            if (state.running) {
-                state.lastMessage = "循环已在运行，请先停止或替换运行源码";
-                return snapshot(state);
-            }
-            String rel = relativeToRoot(projectRoot().toAbsolutePath().normalize(), target);
-            Map<String, Object> targets = new LinkedHashMap<>();
-            for (Map<String, Object> item : workspaceRunTargets()) {
-                if (rel.equals(item.get("path"))) {
-                    targets.putAll(item);
-                    break;
-                }
-            }
-            String mainClass = (String) targets.get("mainClass");
-            String entry = targets.get("entry") == null ? rel : String.valueOf(targets.get("entry"));
-            state.running = true;
-            state.error = null;
-            state.cycles = 0;
-            state.current = 0;
-            state.startedAt = System.currentTimeMillis();
-            state.stoppedAt = 0;
-            state.resetAt = 0;
-            state.intervalMs = intervalMs;
-            state.stopAfter = stopAfter;
-            state.mode = "workspace";
-            state.sourcePath = rel;
-            state.dirId = null;
-            state.mainClass = mainClass;
-            state.targetLabel = rel + (mainClass == null ? " · main()" : " · " + mainClass)
-                    + (entry.equals(rel) ? "" : " · 入口 " + entry);
-            state.oid = null;
-            ZHost h = host(sessionId);
-            state.lastMessage = "工作目录循环已启动 · " + state.targetLabel;
-            h.log("loop", state.lastMessage);
-            Thread thread = new Thread(() -> runLoop(h, state),
-                    "zlang-workspace-loop-" + loopIds.getAndIncrement());
-            thread.setDaemon(true);
-            state.thread = thread;
-            thread.start();
-            return snapshot(state);
-        }
-    }
-
-    public Map<String, Object> stopLiveLoop(String sessionId) {
-        LoopState state = loops.get(sessionKey(sessionId));
-        if (state == null) return emptyLoopSnapshot();
-        synchronized (state) {
-            state.running = false;
-            state.stoppedAt = System.currentTimeMillis();
-            state.lastMessage = "循环实例已停止";
-            Thread thread = state.thread;
-            if (thread != null) thread.interrupt();
-            ZHost h = sessions.get(sessionKey(sessionId));
-            if (h != null) h.log("loop", state.lastMessage);
-            return snapshot(state);
-        }
-    }
-
-    public Map<String, Object> liveLoopSnapshot(String sessionId) {
-        LoopState state = loops.get(sessionKey(sessionId));
-        return state == null ? emptyLoopSnapshot() : snapshot(state);
-    }
-
-    private String ensureLoopTarget(ZHost h, int resetAt) {
-        String source = "public class " + LOOP_CLASS + " {\n"
-                + "  private int tick = 0;\n"
-                + "  public " + LOOP_CLASS + "(int tick) { this.tick = tick; }\n"
-                + "  public int step() {\n"
-                + "    this.tick = this.tick + 1;\n"
-                + "    if (this.tick > " + Math.max(1, resetAt) + ") { this.tick = 0; }\n"
-                + "    return this.tick;\n"
-                + "  }\n"
-                + "}\n";
-        List<Map<String, Object>> created = h.sql(
-                "CREATE OR REPLACE CLASS " + LOOP_CLASS + " FROM SOURCE $$" + source + "$$;");
-        assertAllOk(created, "创建循环类失败");
-
-        List<Map<String, Object>> selected = h.sql("SELECT OID, tick FROM " + LOOP_CLASS + ";");
-        assertAllOk(selected, "查询循环实例失败");
-        String oid = firstOid(selected);
-        if (oid == null) {
-            List<Map<String, Object>> inserted = h.sql(
-                    "INSERT INTO " + LOOP_CLASS + " (tick) VALUES (0) RETURN OID;");
-            assertAllOk(inserted, "创建循环实例失败");
-            oid = firstOid(inserted);
-        }
-        if (oid == null) throw new IllegalStateException("循环实例 OID 为空");
-        return oid;
-    }
-
-    /** 单轮运行示例目录：加载全部源码并执行 main，与「单次运行」按钮共用同一路径。 */
-    private Map<String, Object> runExampleOnce(ZHost h, String dirId) {
-        Path dir = demoDir(dirId);
-        try {
-            h.loadDirectory(dir);
-        } catch (Exception e) {
-            throw new IllegalStateException("加载示例目录失败: " + dir, e);
-        }
-        return h.run();
-    }
-
-    @SuppressWarnings("unchecked")
-    private void runLoop(ZHost h, LoopState state) {
-        try {
-            while (state.running) {
-                if ("example".equals(state.mode)) {
-                    Map<String, Object> executed = runExampleOnce(h, state.dirId);
-                    synchronized (state) {
-                        state.cycles++;
-                        state.current = (int) state.cycles;
-                        state.lastMessage = "第 " + state.cycles + " 次运行示例 · " + state.targetLabel
-                                + (executed.get("output") == null ? "" : " · " + executed.get("output"));
-                    }
-                } else if ("workspace".equals(state.mode)) {
-                    Map<String, Object> executed = runWorkspaceOnce(h, state.sourcePath);
-                    Map<String, Object> result = (Map<String, Object>) executed.get("result");
-                    synchronized (state) {
-                        state.cycles++;
-                        state.current = (int) state.cycles;
-                        state.lastMessage = "第 " + state.cycles + " 次运行工作目录 · " + state.targetLabel
-                                + (result == null || result.get("output") == null
-                                    ? "" : " · " + result.get("output"));
-                    }
-                } else {
-                    List<Map<String, Object>> results = h.sql("CALL " + state.oid + ".step();");
-                    String value = firstResult(results);
-                    synchronized (state) {
-                        state.cycles++;
-                        state.current = parseInt(value, state.current + 1);
-                        state.lastMessage = "第 " + state.cycles + " 次执行，tick=" + state.current;
-                    }
-                }
-                h.log("loop", state.lastMessage);
-                boolean stop = state.stopAfter > 0 && state.cycles >= state.stopAfter;
-                if (stop) break;
-                Thread.sleep(Math.max(1L, state.intervalMs));
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        } catch (Throwable t) {
-            synchronized (state) {
-                state.error = describe(t);
-                state.lastMessage = "循环实例异常: " + state.error;
-            }
-            h.log("error", state.lastMessage);
-        } finally {
-            synchronized (state) {
-                state.running = false;
-                state.stoppedAt = System.currentTimeMillis();
-            }
-        }
-    }
-
-    private static void assertAllOk(List<Map<String, Object>> results, String message) {
-        if (results == null || results.isEmpty()) throw new IllegalStateException(message);
-        for (Map<String, Object> r : results) {
-            if (!Boolean.TRUE.equals(r.get("ok"))) {
-                throw new IllegalStateException(message + ": " + r.get("error"));
-            }
-        }
-    }
-
-    private static String firstOid(List<Map<String, Object>> results) {
-        if (results == null || results.isEmpty()) return null;
-        Object rows = results.get(0).get("rows");
-        if (!(rows instanceof List) || ((List<?>) rows).isEmpty()) return null;
-        Object first = ((List<?>) rows).get(0);
-        if (!(first instanceof Map)) return null;
-        Object oid = ((Map<?, ?>) first).get("OID");
-        return oid == null ? null : String.valueOf(oid);
-    }
-
-    private static String firstResult(List<Map<String, Object>> results) {
-        if (results == null || results.isEmpty()) return null;
-        Object rows = results.get(0).get("rows");
-        if (!(rows instanceof List) || ((List<?>) rows).isEmpty()) return null;
-        Object first = ((List<?>) rows).get(0);
-        if (!(first instanceof Map)) return null;
-        Object value = ((Map<?, ?>) first).get("result");
-        return value == null ? null : String.valueOf(value);
-    }
-
-    private static int parseInt(String text, int fallback) {
-        try {
-            return Integer.parseInt(text == null ? "" : text.trim());
-        } catch (NumberFormatException e) {
-            return fallback;
-        }
-    }
-
-    private Map<String, Object> snapshot(LoopState state) {
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("mode", state.mode);
-        m.put("className", state.mainClass == null ? LOOP_CLASS : state.mainClass);
-        m.put("mainClass", state.mainClass);
-        m.put("dirId", state.dirId);
-        m.put("path", state.sourcePath);
-        m.put("target", state.targetLabel);
-        m.put("running", state.running);
-        m.put("cycles", state.cycles);
-        m.put("current", state.current);
-        m.put("oid", state.oid);
-        m.put("intervalMs", state.intervalMs);
-        m.put("resetAt", state.resetAt);
-        m.put("startedAt", state.startedAt);
-        m.put("stoppedAt", state.stoppedAt);
-        m.put("lastMessage", state.lastMessage);
-        m.put("error", state.error);
-        return m;
-    }
-
-    private Map<String, Object> emptyLoopSnapshot() {
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("mode", "method");
-        m.put("className", LOOP_CLASS);
-        m.put("mainClass", LOOP_CLASS);
-        m.put("dirId", null);
-        m.put("path", null);
-        m.put("target", "循环实例 · TickCounter.step()");
-        m.put("running", false);
-        m.put("cycles", 0);
-        m.put("current", 0);
-        m.put("oid", null);
-        m.put("intervalMs", LOOP_INTERVAL_MS);
-        m.put("resetAt", LOOP_RESET_AT);
-        m.put("startedAt", 0);
-        m.put("stoppedAt", 0);
-        m.put("lastMessage", "未启动");
-        m.put("error", null);
-        return m;
-    }
-
-    private static String sessionKey(String sessionId) {
-        return sessionId == null || sessionId.trim().isEmpty() ? "default" : sessionId;
-    }
-
-    private static String describe(Throwable t) {
-        return t.getClass().getSimpleName() + (t.getMessage() == null ? "" : ": " + t.getMessage());
-    }
-
-    private static final class LoopState {
-        volatile boolean running;
-        volatile String mode = "method";
-        volatile String dirId;
-        volatile String sourcePath;
-        volatile String mainClass = LOOP_CLASS;
-        volatile String targetLabel = "循环实例 · TickCounter.step()";
-        volatile Thread thread;
-        volatile long cycles;
-        volatile int current;
-        volatile int resetAt = LOOP_RESET_AT;
-        volatile long intervalMs = LOOP_INTERVAL_MS;
-        volatile int stopAfter;
-        volatile String oid;
-        volatile long startedAt;
-        volatile long stoppedAt;
-        volatile String lastMessage = "未启动";
-        volatile String error;
-    }
-
-    @Override
-    public void destroy() {
-        for (LoopState state : loops.values()) stopLoopState(state);
-    }
-
-    private static void stopLoopState(LoopState state) {
-        synchronized (state) {
-            state.running = false;
-            state.stoppedAt = System.currentTimeMillis();
-            Thread thread = state.thread;
-            if (thread != null) thread.interrupt();
-        }
-    }
-
     public List<Map<String, Object>> examples() {
         return new ZHost(defaultTempDir()).examples();
     }
@@ -1178,5 +850,10 @@ public class ZDemoService implements DisposableBean {
             if (id.equals(e.get("id"))) return e;
         }
         return null;
+    }
+
+    @Override
+    public void destroy() {
+        sessions.clear();
     }
 }

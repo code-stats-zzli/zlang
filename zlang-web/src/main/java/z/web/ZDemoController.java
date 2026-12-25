@@ -101,11 +101,18 @@ public class ZDemoController {
         return call(() -> ok("targets", service.workspaceRunTargets()));
     }
 
-    /** 顶层「单次运行」：加载真实 .z 源码并运行 main。 */
+    /** 运行项目 / 主类：加载真实 .z 源码并运行一次 main（没有 main 则仅加载类）。 */
     @PostMapping("/workspace/run")
     public Map<String, Object> runWorkspace(@RequestBody Map<String, Object> body) {
         return call(() -> ok("result", service.runWorkspaceFile(
                 str(body, "sessionId"), str(body, "path"))));
+    }
+
+    /** 运行编辑器当前源码：以编辑器内容作为入口，叠加同目录源码依赖。 */
+    @PostMapping("/workspace/run-source")
+    public Map<String, Object> runEditorSource(@RequestBody Map<String, Object> body) {
+        return call(() -> ok("result", service.runEditorSource(
+                str(body, "sessionId"), str(body, "path"), str(body, "source"))));
     }
 
     /** 加载源码并调用顶层函数。 */
@@ -144,28 +151,6 @@ public class ZDemoController {
     @PostMapping("/demo")
     public Map<String, Object> runDemo(@RequestBody Map<String, Object> body) {
         return call(() -> ok("result", service.runDemo(str(body, "sessionId"), str(body, "id"))));
-    }
-
-    /**
-     * 启动循环运行：优先用工作目录 .z 源码（path）作循环体；
-     * 兼容旧版示例目录（dir）；两者都不带时保留 TickCounter.step() 实例循环。
-     */
-    @PostMapping("/live/start")
-    public Map<String, Object> startLive(@RequestBody Map<String, Object> body) {
-        String sessionId = str(body, "sessionId");
-        String dir = str(body, "dir");
-        String path = str(body, "path");
-        return call(() -> ok("liveLoop", path != null && !path.trim().isEmpty()
-                ? service.startWorkspaceLoop(sessionId, path, 2000L, 0)
-                : (dir == null || dir.trim().isEmpty()
-                    ? service.startLiveLoop(sessionId)
-                    : service.startExampleLoop(sessionId, dir, 2000L, 0))));
-    }
-
-    /** 停止循环运行实例。 */
-    @PostMapping("/live/stop")
-    public Map<String, Object> stopLive(@RequestBody Map<String, Object> body) {
-        return call(() -> ok("liveLoop", service.stopLiveLoop(str(body, "sessionId"))));
     }
 
     /** 运行态快照。 */
