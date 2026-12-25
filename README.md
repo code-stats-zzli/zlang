@@ -32,6 +32,8 @@ Z 是一门用 Java 实现的静态类型语言。它首要解决的不是"如�
 - **面向 Agent 自我进化**：Agent 只需读 `DESCRIBE CLASS` + `RUN` 反馈，生成下一段 Z 方法体，交给事务执行与验证。失败回滚，不留半截代码；无需改磁盘源码、无需构建部署。
 - **为什么行**：其他语言也有 `eval`/热替换，但缺少「程序当作数据 + 代码与数据同事务 + 静态类型校验同内核」这三条同时成立。详见 [示例与优势对比](examples/self-evolution/README.md)。
 
+**九种特殊能力逐章演示**（脚本、切入式、交互、SQL 实时修改、代码级事务、自迭代 / Agent 进化等，每章配程序示例与真实效果）：[《Z 语言的九种特殊能力》](docs/Z-SUPERPOWERS.md)。
+
 完整可运行示例：[`examples/self-evolution/self-iterate.sql`](examples/self-evolution/self-iterate.sql)（三代自迭代含回滚）与 [`AgentSelfEvolve.java`](examples/self-evolution/AgentSelfEvolve.java)（Agent 自主迭代闭环）。
 
 ### 内部关系一览
