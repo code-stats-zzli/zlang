@@ -141,6 +141,8 @@ class El {
   }
   getAttribute(key) { return this.attrs[key] == null ? null : this.attrs[key]; }
   appendChild(child) { this.children.push(child); child.parentNode = this; return child; }
+  removeChild(child) { const i = this.children.indexOf(child); if (i >= 0) this.children.splice(i, 1); }
+  querySelectorAll() { return []; }
   addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
   dispatch(type, ev) {
     const event = Object.assign({ type: type, preventDefault: function () {}, stopPropagation: function () {} }, ev || {});
@@ -201,6 +203,7 @@ const window = {
   ZApp: App,
   innerWidth: 1280,
   innerHeight: 800,
+  getComputedStyle: function () { return { flexDirection: 'row' }; },
   addEventListener: function (type, fn) { (windowListeners[type] = windowListeners[type] || []).push(fn); }
 };
 function dispatchWindow(type) {
@@ -316,6 +319,10 @@ App.emit('tab', 'source');
 ok(!stage.classList.contains('fullscreen'), '离开运行态应自动退出全屏');
 
 // ---------- 4. SQL 命令手册：分类、复制语法/完整示例 ----------
+vm.runInNewContext(fs.readFileSync(path.join(jsDir, 'repl-console.js'), 'utf8'), {
+  window: window, document: document, console: console, Date: Date,
+  setTimeout: function () {}
+});
 const docCode = fs.readFileSync(path.join(jsDir, 'sql-doc-tab.js'), 'utf8');
 vm.runInNewContext(docCode, {
   window: window, document: document, console: console, Date: Date,
@@ -425,11 +432,11 @@ ok(out[out.length - 1].textContent.indexOf('语法:') >= 0
   && out[out.length - 1].textContent.indexOf('SELECT') >= 0,
   'help <命令名> 应给出对应语法');
 
-// 单条命令执行，查询结果以表格回显
+// 单条命令执行，查询结果以表格回显（统一走 /api/shell）
 let executed = null;
-App.runSql = function (sql, cb) {
-  executed = sql;
-  cb({ ok: true, results: sampleRows });
+App.api = function (path, body, cb) {
+  if (path === '/api/shell') executed = body && body.input;
+  cb({ ok: true, shell: { output: [], results: sampleRows } });
 };
 consoleInput.value = 'SELECT OID, n FROM T;';
 consoleInput.dispatch('keydown', { key: 'Enter' });

@@ -14,10 +14,10 @@ java -jar zlang-web/target/zlang-web-1.0.0-SNAPSHOT.jar --server.port=8081
 ./mvnw -pl zlang-web -am spring-boot:run
 ```
 
-浏览器打开 `http://localhost:8080`（默认端口 8080），即可看到 HTML/JS 演示台：
-- **源码运行**：编辑类 Java 语法 Z 源码，点「运行」由后端真实解释/编译执行；默认示例全部使用 Java 语法；
-- **SQL 数据面板**：左侧分为「Z + SQL 交互终端」与「批量 SQL 脚本」两区，右侧「结果（批量 SQL 脚本）」只显示批量脚本的执行状态与查询结果表；
-- **一键示例**：内置 4 个完整示例（Java 语法算术/循环/SQL CRUD+改方法/批量 RUN），一键运行看分阶段输出；
+浏览器打开 `http://localhost:8080`（默认端口 8080），即可看到 HTML/JS 演示台（顶层仅保留「Z + SQL 交互终端」「运行态」「关于 Z」三个入口）：
+- **Z + SQL 交互终端**：顶层入口下方分「命令交互」与「批量执行」两个子页签，均使用 `zedit.min.js` 块级编辑器窗口直接编辑执行出结果，不再提供单行输入框；示例全部迁移到终端上方（12 组 Z 语言 / 数据与热更新交互示例 + 批量脚本下拉）；标准类库（内嵌 `std.*`）与运行态上下文类、字段、方法、对象 OID 由 `/api/completions` 提供智能提示，Tab / ↑ / ↓ 采纳，Ctrl+Enter 执行；
+- **命令交互**：在编辑窗口逐行或多行输入 Z 语句与 SQL 命令，Ctrl+Enter 或点「执行」串行提交 `/api/shell`，结果直接回显在右侧，支持 `@LAST` 自动替换最近 `INSERT ... RETURN OID` 的 OID；
+- **批量执行**：编辑完整 Z 源码或 SQL 脚本，逐条执行，状态显示在右侧、查询类结果以表格显示；原「源码运行」与「一键示例」的能力已全部并入本页；
 - **运行态**：实时工作台，每 1 秒自动刷新，按功能分区而非堆叠：
   - **左侧默认显示工作目录源码树**：项目根下全部 `.z`（排除 `target`/`build`/隐藏目录），文件与目录节点只显示类名/目录名、完整路径悬浮显示；单击文件/目录即在代码页显示内容并设为当前加载目标；原左侧整块类列表已移走；
   - **顶部运行控制**：与工具按钮同层级，下拉列出**工作目录全部 `.z` 源码**（`GET /api/workspace/run-targets`），**只显示类名**，完整相对路径、入口与 main 信息在悬浮提示中；默认选中多类实时对象演示 `demos/live-graph/main.z`（主类 `Sensor`，加载 `Sensor / Reading / Dashboard` 三个类）；「单次运行」走 `POST /api/workspace/run`，只加载所选文件所在目录的入口 + 非 main 依赖并执行真实 main，main 中 `new` 出的对象会同步到统一对象库；「循环运行」每 2 秒重复同一路径，堆对象与关系图随之实时增长；不补 main、不做方法级运行、不依赖「代码」页；
@@ -50,6 +50,7 @@ POST /api/source/create-class {sessionId, scope?, dir, file?}  选中目录或�
 POST /api/invoke              {sessionId, source, function, args}  调用顶层函数
 POST /api/sql                 {sessionId, sql}           执行 SQL 数据面板
 POST /api/shell               {sessionId, input}         统一交互 shell：混输 Z 语句与 SQL 命令
+POST /api/completions         {sessionId, prefix, line}  智能补全：标准类库 + 运行态上下文类/字段/方法/OID + 关键字
 GET  /api/examples            内置示例列表
 POST /api/demo                {sessionId, id}            一键运行完整示例
 POST /api/live/start          {sessionId, path?, dir?}   启动循环：优先 path（工作目录 .z 主类）；兼容 dir 示例目录；都不带为 TickCounter.step()（2s/次）
