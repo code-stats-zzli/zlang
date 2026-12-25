@@ -619,13 +619,13 @@ public class ZDemoService implements DisposableBean {
                 } else if (full.endsWith(receiver) || simple.equals(receiver)) {
                     z.compiler.Bytecode.ClassCode code = e.getValue();
                     for (z.compiler.Bytecode.MethodCode m : code.methods.values()) {
-                        addHint(items, seen, m.name, "标准方法", full, p);
+                        addHint(items, seen, m.name, "标准方法", full, "");
                     }
                     for (z.compiler.Bytecode.FieldCode f : code.fields) {
-                        addHint(items, seen, f.name, "标准字段", full, p);
+                        addHint(items, seen, f.name, "标准字段", full, "");
                     }
                     for (z.compiler.Bytecode.FieldCode f : code.staticFields) {
-                        addHint(items, seen, f.name, "标准字段", full, p);
+                        addHint(items, seen, f.name, "标准字段", full, "");
                     }
                 }
             }
@@ -653,12 +653,12 @@ public class ZDemoService implements DisposableBean {
                 @SuppressWarnings("unchecked")
                 List<Map<String, Object>> fields = (List<Map<String, Object>>) c.getOrDefault("fields", new ArrayList<>());
                 for (Map<String, Object> f : fields) {
-                    addHint(items, seen, String.valueOf(f.getOrDefault("name", "")), "字段", String.valueOf(f.getOrDefault("type", "")), p);
+                    addHint(items, seen, String.valueOf(f.getOrDefault("name", "")), "字段", String.valueOf(f.getOrDefault("type", "")), "");
                 }
                 @SuppressWarnings("unchecked")
                 List<Map<String, Object>> methods = (List<Map<String, Object>>) c.getOrDefault("methods", new ArrayList<>());
                 for (Map<String, Object> m : methods) {
-                    addHint(items, seen, String.valueOf(m.getOrDefault("name", "")), "方法", String.valueOf(m.getOrDefault("descriptor", "")), p);
+                    addHint(items, seen, String.valueOf(m.getOrDefault("name", "")), "方法", String.valueOf(m.getOrDefault("descriptor", "")), "");
                 }
             }
         }
