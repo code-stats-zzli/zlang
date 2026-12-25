@@ -16,9 +16,11 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -50,6 +52,11 @@ public final class ZShell {
     }
 
     public SqlEngine sqlEngine() { return sql; }
+
+    /** 当前 REPL 会话全局变量（类型 = 值），供宿主展示运行态环境。 */
+    public Map<String, String> variables() {
+        return engine == null ? Collections.emptyMap() : engine.replVariables();
+    }
 
     /** 从 reader 逐行读取并处理，直到 EXIT 或 EOF。 */
     public void run(BufferedReader reader) throws IOException {

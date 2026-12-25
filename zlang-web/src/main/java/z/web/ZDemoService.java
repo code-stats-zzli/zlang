@@ -592,8 +592,10 @@ public class ZDemoService implements DisposableBean {
     }
 
     public Map<String, Object> status(String sessionId) {
-        Map<String, Object> snapshot = host(sessionId).runtimeSnapshot();
+        ZHost session = host(sessionId);
+        Map<String, Object> snapshot = session.runtimeSnapshot();
         snapshot.put("liveLoop", liveLoopSnapshot(sessionId));
+        snapshot.put("variables", session.shellVariables());
         return snapshot;
     }
 
@@ -604,6 +606,12 @@ public class ZDemoService implements DisposableBean {
         int dot = ctx.lastIndexOf('.');
         boolean memberHint = dot >= 0 && dot > ctx.lastIndexOf(' ');
         String receiver = memberHint ? ctx.substring(0, dot).trim() : "";
+        // 变量 receiver 按全局环境声明类型精确提示成员，避免按类名后缀误匹配
+        String varType = null;
+        if (memberHint) {
+            String decl = host(sessionId).shellVariables().get(receiver);
+            if (decl != null && decl.contains(" = ")) varType = decl.substring(0, decl.indexOf(" = ")).trim();
+        }
         List<Map<String, Object>> items = new ArrayList<>();
         Set<String> seen = new HashSet<>();
 
@@ -617,10 +625,13 @@ public class ZDemoService implements DisposableBean {
                     addHint(items, seen, full, "标准类", "z.stdlib", p);
                     if (simple.startsWith(p)) addHint(items, seen, simple, "标准类", full, p);
                 }
-                if (memberHint && full.startsWith(p)) {
+                if (memberHint && p.length() > 1 && full.startsWith(p)) {
                     addHint(items, seen, full, "标准类", "z.stdlib", p);
                 }
-                if (memberHint && (full.endsWith(receiver) || simple.equals(receiver))) {
+                boolean typeMatch = varType != null
+                        ? (full.equals(varType) || simple.equals(varType))
+                        : (simple.equals(receiver) || full.equals(receiver) || full.endsWith("." + receiver));
+                if (memberHint && typeMatch) {
                     z.compiler.Bytecode.ClassCode code = e.getValue();
                     for (z.compiler.Bytecode.MethodCode m : code.methods.values()) {
                         addHint(items, seen, m.name, "标准方法", full, "");
@@ -653,7 +664,7 @@ public class ZDemoService implements DisposableBean {
                     Object oid = o.get("oid") != null ? o.get("oid") : o.get("id");
                     if (oid != null) addHint(items, seen, "@" + String.valueOf(oid).replaceFirst("^@", ""), "对象", name, p);
                 }
-            } else if (name.equals(receiver)) {
+            } else if (name.equals(receiver) || (varType != null && name.equals(varType))) {
                 @SuppressWarnings("unchecked")
                 List<Map<String, Object>> fields = (List<Map<String, Object>>) c.getOrDefault("fields", new ArrayList<>());
                 for (Map<String, Object> f : fields) {

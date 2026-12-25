@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
@@ -207,6 +208,11 @@ public final class ZEngine {
     /** main / invoke 之后仍存活的真实对象；宿主可据此同步到 SQL 对象库与关系图。 */
     public List<z.runtime.ZObject> liveObjects() {
         return kernel.liveObjects();
+    }
+
+    /** 当前 REPL 会话全局变量（类型 = 值），供宿主展示运行态环境。 */
+    public Map<String, String> replVariables() {
+        return kernel.replVariables();
     }
 
     /** 宿主调用顶层函数：与 JS 引擎的 invoke 类似，是动态渲染的主要入口。 */

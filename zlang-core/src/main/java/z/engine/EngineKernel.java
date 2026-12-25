@@ -27,6 +27,7 @@ import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
+import java.util.TreeMap;
 
 /**
  * 引擎内核：基于 Z2 单一语言内核，提供源码加载、类型检查、执行与宿主调用。
@@ -357,6 +358,21 @@ final class EngineKernel {
             ensureReplSession().defineGlobal(name, type);
             interpreter.bindReplValue(name, value);
             return null;
+        });
+    }
+
+    /** 当前 REPL 会话全局变量（类型 = 值），供宿主展示运行态环境。 */
+    public Map<String, String> replVariables() {
+        return gate.read(() -> {
+            Map<String, String> types = replSession == null
+                    ? Collections.emptyMap() : replSession.globalVariableTypes();
+            Map<String, Object> values = interpreter.replVariables();
+            Map<String, String> snapshot = new TreeMap<>();
+            for (Map.Entry<String, Object> e : values.entrySet()) {
+                String type = types.get(e.getKey());
+                snapshot.put(e.getKey(), (type == null ? "var" : type) + " = " + String.valueOf(e.getValue()));
+            }
+            return snapshot;
         });
     }
 

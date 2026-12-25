@@ -13,6 +13,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 
 public final class Sema {
     private final Ast.Program program;
@@ -2236,6 +2237,15 @@ public final class Sema {
         /** 为宿主绑定的对象声明会话全局变量类型。 */
         public void defineGlobal(String name, ZType type) {
             globalEnv.define(name, type);
+        }
+
+        /** 当前会话全局变量的类型快照，供宿主展示运行态环境。 */
+        public Map<String, String> globalVariableTypes() {
+            Map<String, String> snapshot = new TreeMap<>();
+            for (Map.Entry<String, ZType> e : globalEnv.types.entrySet()) {
+                snapshot.put(e.getKey(), String.valueOf(e.getValue()));
+            }
+            return snapshot;
         }
 
         /** 试检语句，不改变全局符号表。 */

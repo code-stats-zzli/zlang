@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
+import java.util.TreeMap;
 
 public final class Interpreter {
     private final Ast.Program program;
@@ -300,6 +301,13 @@ public final class Interpreter {
     /** 将宿主对象（如 SQL 数据平面的 @OID 对象）绑定到会话全局变量。 */
     public void bindReplValue(String name, Object value) {
         globalEnv.define(name, value);
+    }
+
+    /** 当前 REPL 会话全局变量的值快照，供宿主展示运行态环境。 */
+    public Map<String, Object> replVariables() {
+        Map<String, Object> snapshot = new TreeMap<>();
+        snapshot.putAll(globalEnv.values);
+        return snapshot;
     }
 
     public Object call(Ast.MethodDecl method, ZObject self, List<Object> args) {

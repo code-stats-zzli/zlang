@@ -20,6 +20,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -387,6 +388,13 @@ public final class ZHost {
             m.put("output", new ArrayList<>(output));
             m.put("active", active);
             return m;
+        }
+    }
+
+    /** 当前会话 REPL 全局变量快照，供宿主展示全局环境。 */
+    public Map<String, String> shellVariables() {
+        synchronized (lock) {
+            return shell == null ? Collections.emptyMap() : shell.variables();
         }
     }
 
