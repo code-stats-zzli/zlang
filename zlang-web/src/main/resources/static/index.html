@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Z 语言 · 实时演示台</title>
+<title>Z 语言 · Z + SQL 交互终端</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -11,8 +11,8 @@
   <div class="brand">
     <span class="logo">Z</span>
     <div>
-      <h1>Z 语言实时演示台</h1>
-      <p>源码直跑 · SQL 数据面板 · 运行中改类改对象 · 真执行</p>
+      <h1>Z 语言 · Z + SQL 交互终端</h1>
+      <p>命令交互 · 批量执行 · 运行态 · 标准类库与上下文智能提示</p>
     </div>
   </div>
   <div class="session-box">
@@ -23,77 +23,78 @@
 </header>
 
 <nav class="tabs">
-  <button class="tab active" data-tab="source">源码运行</button>
-  <button class="tab" data-tab="sql">SQL 数据面板</button>
-  <button class="tab" data-tab="examples">一键示例</button>
+  <button class="tab active" data-tab="sql">Z + SQL 交互终端</button>
   <button class="tab" data-tab="runtime">运行态</button>
   <button class="tab" data-tab="about">关于 Z</button>
 </nav>
 
 <main>
-  <section class="panel active" id="panel-source">
-    <div class="split">
-      <div class="editor-col">
-        <div class="col-head">
-          <h2>Z 源码</h2>
-          <div>
-            <select id="sourceExample" class="sel"></select>
-            <button id="runSourceBtn" class="btn primary">▶ 运行</button>
-          </div>
-        </div>
-        <textarea id="sourceCode" spellcheck="false"></textarea>
-        <div class="hint">类 Java 语法、八种基本类型、函数、类、循环。点击运行后由后端真实编译执行。</div>
-      </div>
-      <div class="output-col">
-        <div class="col-head"><h2>输出</h2><button id="clearSourceOut" class="btn ghost">清空</button></div>
-        <pre id="sourceOut" class="output">// 运行结果显示在这里</pre>
-      </div>
-    </div>
-  </section>
-
-  <section class="panel" id="panel-sql">
-    <div class="split">
-      <div class="editor-col">
+  <section class="panel active" id="panel-sql">
+    <div class="repl-page">
+      <div class="repl-head">
         <div class="col-head">
           <h2>Z + SQL 交互终端</h2>
           <div class="doc-tools">
+            <span class="badge" id="sqlReplCompletionCount">智能提示 0</span>
             <button id="sqlReplHelpBtn" class="btn ghost mini">help</button>
             <button id="sqlReplClearBtn" class="btn ghost mini">清屏</button>
           </div>
         </div>
-        <div class="sql-console-scenarios"><span class="muted">交互示例</span><select id="sqlReplGroup" class="sel mini repl-group-sel" title="选择示例分类"></select><span id="sqlReplScenarios" class="repl-scenario-buttons"></span></div>
-        <div id="sqlReplOutput" class="sql-console-output sql-repl-output"><div class="sql-console-entry welcome">Z + SQL 交互终端：可输入 int x = 10;、x、SELECT ...；按「Z 语言 / 数据与热更新」筛选示例并一键运行，变量与对象同当前会话其他面板共享。</div></div>
-        <div class="sql-console-input-wrap">
-          <span class="sql-console-prompt">&gt;</span>
-          <input id="sqlReplInput" class="sql-console-input" type="text" autocomplete="off" spellcheck="false" placeholder="例如：int x = 10; / x / SELECT OID, value FROM Counter;" />
-          <button id="sqlReplRunBtn" class="btn primary mini">执行</button>
+        <div class="sql-console-scenarios">
+          <span class="muted">交互示例</span>
+          <select id="sqlReplGroup" class="sel mini repl-group-sel" title="按分类筛选交互示例"></select>
+          <span id="sqlReplScenarios" class="repl-scenario-buttons"></span>
         </div>
-        <div class="col-head sql-script-head">
-          <h2>批量 SQL 脚本</h2>
-          <div>
-            <select id="sqlExample" class="sel"></select>
-            <button id="runSqlBtn" class="btn primary">▶ 执行</button>
+      </div>
+
+      <div class="repl-subtabs" id="replSubTabs">
+        <button type="button" class="repl-subtab active" data-repltab="command">命令交互</button>
+        <button type="button" class="repl-subtab" data-repltab="batch">批量执行</button>
+      </div>
+
+      <div class="repl-subpanel active" data-repltab="command">
+        <div class="split">
+          <div class="editor-col">
+            <div class="col-head">
+              <h3>命令编辑窗口</h3>
+              <span class="muted">直接编辑执行，无需单行输入框</span>
+            </div>
+            <div id="sqlReplEditor" class="zedit-repl-editor"></div>
+            <div id="sqlReplHints" class="sql-console-hints" hidden></div>
+            <div class="repl-editor-actions">
+              <button id="sqlReplRunBtn" class="btn primary mini">▶ 执行（Ctrl+Enter）</button>
+              <button id="sqlReplClearEditorBtn" class="btn ghost mini">清空编辑</button>
+              <span class="muted">Z 语句与 SQL 混排；标准类库与上下文类自动提示，Tab / ↑ / ↓ 采纳。</span>
+            </div>
+          </div>
+          <div class="output-col">
+            <div class="col-head"><h3>执行结果</h3><button id="sqlReplClearOutBtn" class="btn ghost mini">清空</button></div>
+            <div id="sqlReplOutput" class="sql-console-output sql-repl-output"><div class="sql-console-entry welcome">Z + SQL 交互终端：在左侧窗口编辑命令，Ctrl+Enter 或点「执行」直接出结果；可输入 int x = 10;、std.time.LocalDate.of(2026, 12, 24);、SELECT ...，变量与对象同当前会话其他面板共享。</div></div>
           </div>
         </div>
-        <textarea id="sqlCode" spellcheck="false"></textarea>
-        <div class="hint">上方为逐条 Z + SQL 交互 REPL，回显留在终端内；下方批量脚本（CREATE CLASS / ALTER / INSERT / SELECT / CALL / RUN / 事务）的结果显示在右侧「结果」，改动立即生效并可持久化。</div>
       </div>
-      <div class="output-col">
-        <div class="col-head"><h2>结果（批量 SQL 脚本）</h2><button id="clearSqlOut" class="btn ghost">清空</button></div>
-        <pre id="sqlOut" class="output">// 批量 SQL 脚本执行结果显示在这里</pre>
-        <div id="sqlResultTable" class="query-result" data-empty="查询类结果以表格显示"><div class="muted empty">查询类结果以表格显示</div></div>
-      </div>
-    </div>
-  </section>
 
-  <section class="panel" id="panel-examples">
-    <div class="example-layout">
-      <aside class="example-list" id="exampleList"></aside>
-      <div class="example-detail">
-        <div class="col-head"><h2 id="demoTitle">选择一个示例</h2><button id="runDemoBtn" class="btn primary">▶ 一键运行</button></div>
-        <pre id="demoContent" class="output">从左侧选择一个完整示例，点击「一键运行」查看效果。</pre>
-        <h3>运行结果</h3>
-        <pre id="demoResult" class="output">// 结果</pre>
+      <div class="repl-subpanel" data-repltab="batch">
+        <div class="split">
+          <div class="editor-col">
+            <div class="col-head">
+              <h3>批量脚本</h3>
+              <div>
+                <select id="sqlExample" class="sel"></select>
+                <button id="runSqlBtn" class="btn primary mini">▶ 执行</button>
+                <button id="clearSqlEditorBtn" class="btn ghost mini">清空</button>
+              </div>
+            </div>
+            <div id="sqlBatchEditor" class="zedit-repl-editor"></div>
+            <div id="sqlBatchHints" class="sql-console-hints" hidden></div>
+            <div class="hint">批量执行逐条运行 Z 语句与 SQL 命令（含完整 .z 源码与 CREATE CLASS / ALTER / INSERT / SELECT / CALL / RUN / 事务），查询结果在右侧以表格显示。</div>
+          </div>
+          <div class="output-col">
+            <div class="col-head"><h3>结果（批量执行）</h3><button id="clearSqlOut" class="btn ghost mini">清空</button></div>
+            <pre id="sqlOut" class="output">// 批量执行结果显示在这里</pre>
+            <div id="sqlResultTable" class="query-result" data-empty="查询类结果以表格显示"><div class="muted empty">查询类结果以表格显示</div></div>
+          </div>
+        </div>
       </div>
     </div>
   </section>
@@ -318,9 +319,10 @@
         <li><b>像 SQL 一样修改语言本身</b>：<code>CREATE CLASS</code> / <code>ALTER CLASS</code> 运行中改类、改字段、加方法，下次调用立即用新版本。</li>
         <li><b>SQL 与源码互通</b>：SQL 建的类源码里可直接 <code>new</code>；<code>CALL @oid.method()</code> 直接跑对象方法。</li>
         <li><b>RUN 批量执行</b>：<code>RUN CLASS ... CALL</code> 对全部实例执行方法，<code>$$...$$</code> 原样代码块。</li>
+        <li><b>标准类库与智能交互</b>：内嵌 <code>std.time</code> / <code>std.util</code> / <code>std.concurrent</code> / <code>std.util.function</code> 等 200+ 类，编辑器按标准类库与运行态上下文自动提示。</li>
         <li><b>统一数据引擎</b>：数据面板已并入 z.db，关系表与对象库由同一引擎承载。</li>
       </ul>
-      <p class="foot">后端：<span id="aboutEngine">zlang-core</span> · 界面：原生 HTML/JS，按页签模块化，无第三方前端依赖。</p>
+      <p class="foot">后端：<span id="aboutEngine">zlang-core</span> · 界面：zedit 块级编辑器 + 原生 HTML/JS，按页签模块化。</p>
     </div>
   </section>
 </main>
@@ -336,11 +338,11 @@
   </div>
 </div>
 
+<script src="js/zedit.min.js"></script>
 <script src="js/common.js"></script>
+<script src="js/zedit-editor.js"></script>
 <script src="js/repl-console.js"></script>
-<script src="js/source-tab.js"></script>
 <script src="js/sql-tab.js"></script>
-<script src="js/examples-tab.js"></script>
 <script src="js/runtime-tab.js"></script>
 <script src="js/graph-tab.js"></script>
 <script src="js/sql-doc-tab.js"></script>

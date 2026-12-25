@@ -20,56 +20,125 @@
 '}$$;\n' +
 'INSERT INTO Acc (total) VALUES (5);\n' +
 'RUN CLASS Acc CALL bump(3);\n' +
-'SELECT OID, total FROM Acc;' }
+'SELECT OID, total FROM Acc;' },
+    { id: 'src-basic', title: '算术与函数', code:
+'public static int add(int a, int b) { return a + b; }\n' +
+'public static void main() {\n' +
+'  int a = 3;\n' +
+'  int b = 4;\n' +
+'  print(a + b * 2);\n' +
+'  print(add(a, b));\n' +
+'}' },
+    { id: 'src-class', title: '类与对象', code:
+'public class Counter {\n' +
+'  private int value;\n' +
+'  public Counter(int value) { this.value = value; }\n' +
+'  public int inc() { this.value = this.value + 1; return this.value; }\n' +
+'}\n' +
+'public static void main() {\n' +
+'  Counter c = new Counter(10);\n' +
+'  print(c.inc());\n' +
+'}' }
   ];
+
+  /** 将编辑窗口中的多行命令按行串行执行，并支持 @LAST 替换为最近插入的真实 OID。 */
+  function runLines(text, out, done) {
+    var lines = String(text || '').replace(/\r\n/g, '\n').split('\n')
+      .map(function (s) { return s.trim(); })
+      .filter(function (s) { return s && s.indexOf('//') !== 0 && s.indexOf('--') !== 0; });
+    var lastOid = null;
+    var allResults = [];
+    var i = 0;
+    function next() {
+      if (i >= lines.length) { if (done) done(allResults); return; }
+      var raw = lines[i++];
+      var command = raw.replace(/@LAST/g, lastOid || '@LAST');
+      App.Repl.submit(command, out, function (data, ok) {
+        var oid = App.Repl.extractOid(data && data.shell ? data.shell.results : null);
+        if (oid) lastOid = oid;
+        var results = data && data.shell ? data.shell.results : null;
+        if (Array.isArray(results)) allResults = allResults.concat(results);
+        if (ok) next();
+      });
+    }
+    next();
+  }
 
   App.register('sql', {
     init: function () {
-      App.fillSelect(App.$('sqlExample'), SQL_EXAMPLES, function (item) { return item.code; }, 'sqlCode');
-
       var replOut = App.$('sqlReplOutput');
-      var replInput = App.$('sqlReplInput');
+      var commandEditor = App.ZEdit.mount('sqlReplEditor', {
+        hintsHost: 'sqlReplHints',
+        countBadge: 'sqlReplCompletionCount',
+        completions: true,
+        placeholder: '输入 Z 语句或 SQL 命令，Ctrl+Enter 执行',
+        execute: function () { runLines(commandEditor.getValue(), replOut); }
+      });
+      var batchEditor = App.ZEdit.mount('sqlBatchEditor', {
+        hintsHost: 'sqlBatchHints',
+        completions: true,
+        placeholder: '输入批量 Z 源码或 SQL 脚本'
+      });
+
       App.Repl.bindGroupFilter(App.$('sqlReplGroup'), App.$('sqlReplScenarios'), replOut);
-      function runRepl() {
-        var command = String(replInput.value || '').trim();
-        if (!command) return;
-        replInput.value = '';
-        App.Repl.submit(command, replOut);
-      }
-      App.$('sqlReplRunBtn').onclick = runRepl;
+      App.$('sqlReplRunBtn').onclick = function () { runLines(commandEditor.getValue(), replOut); };
+      App.$('sqlReplClearEditorBtn').onclick = function () { commandEditor.setValue(''); commandEditor.focus(); };
       App.$('sqlReplHelpBtn').onclick = function () { App.Repl.submit('help', replOut); };
       App.$('sqlReplClearBtn').onclick = function () {
         replOut.innerHTML = '<div class="sql-console-entry welcome">'
-          + 'Z + SQL 交互终端：可输入 int x = 10;、x、SELECT ...；按「Z 语言 / 数据与热更新」筛选示例并一键运行，变量与对象同当前会话其他面板共享。'
+          + 'Z + SQL 交互终端：在左侧窗口编辑命令，Ctrl+Enter 或点「执行」直接出结果。'
           + '</div>';
       };
-      replInput.addEventListener('keydown', function (e) {
-        if (e.key === 'Enter') { e.preventDefault(); runRepl(); }
-      });
 
+      var sel = App.$('sqlExample');
+      function fillExamples(list) {
+        sel.innerHTML = '';
+        list.forEach(function (item, i) {
+          var opt = document.createElement('option');
+          opt.value = String(i);
+          opt.textContent = item.title;
+          sel.appendChild(opt);
+        });
+        if (list.length) batchEditor.setValue(list[0].code);
+        sel.onchange = function () {
+          var item = list[Number(sel.value)];
+          if (item) batchEditor.setValue(item.code);
+        };
+      }
+      fillExamples(SQL_EXAMPLES);
       App.on('examples', function (examples) {
-        var filtered = examples.filter(function (e) { return e.kind === 'sql'; });
-        if (filtered.length) {
-          App.fillSelect(App.$('sqlExample'), filtered, function (e) { return e.content; }, 'sqlCode');
-        }
+        var filtered = examples.filter(function (e) { return e.kind === 'sql' || e.kind === 'source'; });
+        if (filtered.length) fillExamples(filtered);
       });
 
       App.$('runSqlBtn').onclick = function () {
         var out = App.$('sqlOut');
         out.textContent = '执行中…';
-        App.runSql(App.$('sqlCode').value, function (data) {
-          var queries = App.queryRows(data.results);
-          out.textContent = !data.ok ? App.format(data)
-            : (queries.length ? '共 ' + queries.length + ' 条查询，结果见下方表格' : App.formatSqlResults(data.results));
-          App.renderQueryTables('sqlResultTable', data.results);
+        runLines(batchEditor.getValue(), replOut, function (results) {
+          var queries = App.queryRows(results);
+          out.textContent = queries.length ? '共 ' + queries.length + ' 条查询，结果见下方表格'
+            : App.formatSqlResults(results);
+          App.renderQueryTables('sqlResultTable', results);
           App.refreshStatus();
         });
       };
-
+      App.$('clearSqlEditorBtn').onclick = function () { batchEditor.setValue(''); batchEditor.focus(); };
       App.$('clearSqlOut').onclick = function () {
         App.$('sqlOut').textContent = '';
         App.renderQueryTables('sqlResultTable', []);
       };
+
+      var tabs = document.querySelectorAll('#replSubTabs .repl-subtab');
+      var panels = document.querySelectorAll('.repl-subpanel');
+      tabs.forEach(function (tab) {
+        tab.onclick = function () {
+          tabs.forEach(function (x) { x.classList.remove('active'); });
+          panels.forEach(function (p) { p.classList.remove('active'); });
+          tab.classList.add('active');
+          var panel = document.querySelector('.repl-subpanel[data-repltab="' + tab.dataset.repltab + '"]');
+          if (panel) panel.classList.add('active');
+        };
+      });
     }
   });
 })();
