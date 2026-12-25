@@ -88,7 +88,7 @@ zlang/                          Spring Boot 父子多模块
       sql/Main.java             兼容入口（转发到 z.db.data.sql.ZsqlMain）
       legacy/                   归档 v1 前端（仅历史单测，不参与执行）
   zlang-web/                    Web 模块（可执行 Spring Boot jar）
-    src/main/java/z/web/        ZWebApplication / ZDemoController / ZDemoService
+    src/main/java/z/web/        ZWebApplication / ZDemoController / ZDemoService / ZRunProcess
     src/main/resources/static/  index.html / style.css / app.js（HTML/JS 演示台）
   examples/ tests/ demos/       测试与示例资源（surefire 工作目录指向仓库根）
   spec/ docs/                   设计规格、架构、AI 使用说明
@@ -105,7 +105,7 @@ zlang/                          Spring Boot 父子多模块
 - 顶层 `z.*`（25）：Z2 语言、SQL CRUD/CALL/事务/WAL/恢复、v1 兼容、GC、调试入口、RUN 与关键字标识符。
 - `z.host`（4）：SQL 类对源码可见、批量 RUN、运行态快照、类详情/引用/DDL、目录加载与内置示例 Java 语法回归。
 - `z.db`（6）：统一数据引擎 `ZdbDataEngine`、内存引擎、演示脚本、启动类、JDBC，以及移植套件。
-- `z.web`（13）：运行项目/主类与编辑器源码运行并同步堆对象、工作目录源码运行主类候选与类名显示、SQL 命令手册 24 条完整示例逐条实跑、源码/工作目录浏览与越界拒绝。
+- `z.web`（14）：独立 JVM 进程运行项目/主类与编辑器源码（一次性自然退出、常驻服务可停止）、工作目录源码运行主类候选与类名显示、SQL 命令手册 24 条完整示例逐条实跑、源码/工作目录浏览与越界拒绝。
 - `z.legacy`（4）：归档 v1 前端历史单测。
 
 #### 5.3 示例清单
