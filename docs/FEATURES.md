@@ -1,12 +1,12 @@
 # 语言与 SQL 特性全览
 
-> 从 [README](../README.md) 下沉的详细能力说明：**程序自迭代（程序即数据 + 事务 + Agent 自我进化）**、单一内核、类 Java 语法、SQL 实时修改、标准库与并发安全边界。
+> 从 [README](../README.md) 下沉的详细能力说明：**首个把「程序即 SQL 数据」与「严格语义事务」统一到语言内核**、程序自迭代与 Agent 自我进化、单一内核、类 Java 语法、SQL 实时修改、标准库与并发安全边界。
 
 ### 一、核心特点（先看这里）
 
-#### 特点 1：程序自迭代 —— SQL 实时修改 + 事务 + Agent 自我进化
+#### 特点 1：程序即 SQL 数据 + 严格语义事务 —— 自迭代与 Agent 自我进化的底座
 
-Z 的第一能力是**让程序成为自己的数据**：类定义、字段、方法体 Z 源码与对象堆统一存放于 `Catalog + ObjectStore`，因此程序（或驱动它的 Agent）可以用 SQL 在运行中观测自己、改写自己、立刻运行验证，再决定提交或回滚，全程不重启、不重新编译。
+Z 是第一门把「程序」当作 SQL 数据来管理的语言：**类定义、字段、方法体 Z 源码与对象堆统一存放于 `Catalog + ObjectStore`**，可 `SELECT` / `DESCRIBE CLASS` / `ALTER CLASS ... ADD METHOD $$Z 源码$$`；并用 `BEGIN/COMMIT/ROLLBACK` 为代码与数据提供严格语义事务回滚，配合类 `version` 与 WAL 命令日志实现版本控制。因此程序（或驱动它的 Agent）可以用 SQL 在运行中观测自己、改写自己、立刻运行验证，达标提交、失败一键回退，全程不重启、不重新编译。
 
 ```text
 观测 DESCRIBE CLASS / RUN CLASS ──▶ 生成补丁 ALTER CLASS ... ADD/DROP METHOD $$Z 源码$$
@@ -15,7 +15,11 @@ Z 的第一能力是**让程序成为自己的数据**：类定义、字段、�
    下一轮自我进化 ◀── COMMIT（验证达标） / ROLLBACK（失败，代码与数据一起回退）
 ```
 
-**为什么其他语言也有自迭代，Z 能行**：Java/.NET 热替换需 ClassLoader 技巧且代码与堆分离；Python/Lisp 的 `eval` 缺少静态校验与事务；C/Rust 需重编译重启。Z 同时做到三点——**程序当作数据**（`SHOW CLASSES` / `DESCRIBE CLASS` / `SHOW COMMANDS` 可查询）、**代码变更纳入事务**（`BEGIN` 复制 Catalog + ObjectStore，`commit()` 先全量校验再写 WAL 与快照，`ROLLBACK` 整体回退）、**单一内核校验**（每次 DDL 渲染成 Z 源码走同一 `Parser + Sema`）。
+**为什么其他语言也有自迭代，Z 能行**：Java/.NET 热替换需 ClassLoader 技巧且代码与堆分离，DDL 与数据不在同一事务；Python/Lisp 的 `eval` 缺少静态校验与事务；数据库存储过程虽有 SQL 管理，但 DDL 通常自动提交，代码与数据难以同事务回退；C/Rust 需重编译重启。Z 是第一门把下面四条同时做进语言内核的语言——
+1. **程序当作 SQL 数据**：`SHOW CLASSES` / `DESCRIBE CLASS` / `SHOW COMMANDS` 可查询类结构、方法体与命令历史；
+2. **严格语义事务**：`BEGIN` 复制 `Catalog + ObjectStore`，`commit()` 先全量校验再写 WAL 与快照，`ROLLBACK` 代码与数据整体回退、失败命令不写 WAL；
+3. **版本控制降低容错成本**：每次 DDL 递增类 `version`，WAL 记录 `seq / schemaVersion / normalized` 可追溯重放，失败不留半截代码；
+4. **单一内核校验**：每次 DDL 渲染成 Z 源码走同一 `Parser + Sema`，不存在两套规则漂移。
 
 完整可运行示例与 Agent 闭环模板见 **[examples/self-evolution/README.md](../examples/self-evolution/README.md)**（含 `self-iterate.sql` 三代自迭代与 `AgentSelfEvolve.java`）。
 
