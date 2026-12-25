@@ -1,42 +1,107 @@
-# Z 语言：能修改程序的程序 —— SQL 实时修改 · 程序自迭代 · Agent 自我进化
+# Z 语言：静态类型语言内核 + Z + SQL 实时数据引擎
 
-> **程序当作数据 + 事务**：类定义、方法体源码与对象堆同属一个可查询、可事务化修改的数据平面。程序（或驱动它的 Agent）可以在运行中观测自己、改写自己、验证自己，达标提交、失败回滚，不重启、不重新编译。Java 8 实现，编译执行、源码直跑与 SQL 热更新共享同一套 AST、类型系统与对象堆。
+> Java 8 实现，编译执行、源码直跑与 SQL 热更新共享同一套 AST、类型系统与对象堆；212 个 Z 源码标准类内嵌于单个 `z.jar`。
 
 ![Java 8](https://img.shields.io/badge/Java-8%2B-blue)
 ![ZBC3 v9](https://img.shields.io/badge/ZBC3-v9-orange)
 ![标准库](https://img.shields.io/badge/z.stdlib-3.5.0%20%7C%20212%20classes-green)
-![JUnit](https://img.shields.io/badge/JUnit-185%20passed-brightgreen)
+![JUnit](https://img.shields.io/badge/JUnit-196%20passed-brightgreen)
 ![Z 测试](https://img.shields.io/badge/Z%20tests-61%20passed-brightgreen)
 ![License](https://img.shields.io/badge/License-GPL--2.0-lightgrey)
 
 ---
 
-## 这是什么 / 解决什么问题
+## ⚡ Z 语言的特殊能力（先看这里）
 
-Z 是一门用 Java 实现的静态类型语言。它首要解决的不是"如何编译运行"，而是：
+> ### 把「程序」当作「数据」，再用事务保护它 —— 这是 Z 语言内核区别于一般脚本语言的地方。
+>
+> 类定义、方法体 Z 源码与对象实例同处一个数据平面，因此 Z 不仅能运行程序，还能**在运行中观测、修改、验证自己的程序**，并且让代码与数据一起 `COMMIT` / `ROLLBACK`。
 
-> **让程序成为自己的数据：用 SQL 实时修改类、方法体与对象，改完立刻生效；再包进事务，让程序或 Agent 可以安全地自迭代、自我进化。**
+| # | 特殊能力 | 一句话 | 详细 |
+|---:|---|---|---|
+| **1** | **程序自迭代** | 程序（或驱动它的 Agent）观测自己 → 改写自己 → 验证 → 提交或回滚，不重启、不重编译 | [示例](examples/self-evolution/README.md) |
+| **2** | **SQL 实时修改** | 运行中建类、加方法、改字段类型，改完立刻生效 | [详细](docs/Z-SUPERPOWERS.md) |
+| **3** | **代码级事务** | `BEGIN/COMMIT/ROLLBACK` 同时覆盖类定义、方法体与对象堆，WAL + 快照可恢复 | [详细](docs/Z-SUPERPOWERS.md) |
+| **4** | **切入式 / 嵌入式** | 737 KB 零依赖 `z.jar` 嵌入 Java 宿主，SQL 类与源码 `new` 的对象共享同一堆 | [详细](docs/Z-SUPERPOWERS.md) |
+| **5** | **脚本与源码直跑** | 不编译直接跑 `.z`，运行目录可热重载 | [详细](docs/Z-SUPERPOWERS.md) |
+| **6** | **统一交互** | Z + SQL 一体 cmd 终端、智能补全、运行态源码树与全局环境 | [详细](docs/Z-SUPERPOWERS.md) |
+| **7** | **单一内核三路径一致** | 编译执行 / 源码直跑 / SQL 热更新共用 AST、类型系统与对象堆 | [详细](docs/Z-SUPERPOWERS.md) |
+| **8** | **现代语法 + 内嵌标准库** | 类 Java 语法与 212 个 Z 源码标准类，单 jar 开箱即用 | [详细](docs/Z-SUPERPOWERS.md) |
+| **9** | **安全边界** | 文件与网络默认拒绝，宿主按目录/开关显式授权 | [详细](docs/Z-SUPERPOWERS.md) |
 
-### 第一能力：SQL 实时修改 + 程序自迭代（能修改程序的程序）
+**本页直接演示 3 个核心能力**（其余 6 项逐章配程序示例与真实效果见 [《Z 语言：静态类型语言内核与九项特殊能力》](docs/Z-SUPERPOWERS.md)）：
 
-大多数语言的"自迭代"是写文件 → 重新编译/重启 → 热替换，代码与对象状态分属两个世界，出错难以回滚。Z 把**类结构、方法体 Z 源码、对象实例**放进同一个 `Catalog + ObjectStore`，因此一次迭代就是一条事务：
+### 演示 1 · SQL 实时修改：建类 → 加方法 → 立刻调用
 
-```text
-观测（DESCRIBE CLASS / RUN CLASS）──▶ 生成补丁（ALTER CLASS ... ADD/DROP METHOD $$Z 源码$$）
-        ▲                                          │
-        │                                          ▼
-   下一轮自我进化 ◀── COMMIT（验证达标） / ROLLBACK（验证失败，代码与数据一起回退）
+```bash
+java -jar zlang-core/target/z.jar --sql --dir .zrun-quickstart \
+  "CREATE CLASS Counter (value int DEFAULT 10, step int DEFAULT 2); \
+   ALTER CLASS Counter ADD METHOD doubleValue AS \"public int doubleValue() { return this.value * 2; }\"; \
+   INSERT INTO Counter (value, step) VALUES (10, 2); \
+   RUN CLASS Counter CALL doubleValue(); \
+   SELECT value, step FROM Counter;"
 ```
 
-- **现在就具备**：`BEGIN` / `COMMIT` / `ROLLBACK` 同时覆盖类定义与方法体源码和对象堆；DDL 全部渲染成 Z 源码经同一 `Parser + Sema` 校验；提交先写 WAL 再落快照，重启恢复；`SHOW COMMANDS` 与类 `version` 让每次进化可追溯。
-- **面向 Agent 自我进化**：Agent 只需读 `DESCRIBE CLASS` + `RUN` 反馈，生成下一段 Z 方法体，交给事务执行与验证。失败回滚，不留半截代码；无需改磁盘源码、无需构建部署。
-- **为什么行**：其他语言也有 `eval`/热替换，但缺少「程序当作数据 + 代码与数据同事务 + 静态类型校验同内核」这三条同时成立。详见 [示例与优势对比](examples/self-evolution/README.md)。
+```text
+CREATED Counter version=1
+ALTERED Counter version=2
+INSERTED 1
+RUN Counter.doubleValue -> 实例 1，成功 1，失败 0
+OID | status | result
+@1 | OK | 20
+value | step
+10 | 2
+```
 
-**九种特殊能力逐章演示**（脚本、切入式、交互、SQL 实时修改、代码级事务、自迭代 / Agent 进化等，每章配程序示例与真实效果）：[《Z 语言的九种特殊能力》](docs/Z-SUPERPOWERS.md)。
+### 演示 2 · 代码级事务：改了代码也能一键回滚
 
-完整可运行示例：[`examples/self-evolution/self-iterate.sql`](examples/self-evolution/self-iterate.sql)（三代自迭代含回滚）与 [`AgentSelfEvolve.java`](examples/self-evolution/AgentSelfEvolve.java)（Agent 自主迭代闭环）。
+保存为 `tx.sql` 后执行 `java -jar zlang-core/target/z.jar --sql --dir .zrun-tx --file tx.sql`，或直接粘贴到 Web 终端：
 
-### 内部关系一览
+```sql
+CREATE OR REPLACE CLASS TxDemo (v int DEFAULT 1);
+INSERT INTO TxDemo (v) VALUES (42);
+BEGIN;
+ALTER CLASS TxDemo ADD METHOD guess AS $$public int guess() { return 0; }$$;
+RUN CLASS TxDemo CALL guess();
+ROLLBACK;
+DESCRIBE CLASS TxDemo;
+```
+
+```text
+ALTERED TxDemo version=2
+@1 | OK | 0
+ROLLBACK
+class | version | fields | methods | objects
+TxDemo | 1 | [v:int(slot=0,default=1)] | [] | 1
+```
+
+`ROLLBACK` 后类版本回到 1、刚加的方法消失——**代码与对象一起回退**，失败命令不写 WAL。
+
+### 演示 3 · 程序自迭代：观测 → 改写 → 验证 → 提交
+
+```bash
+java -jar zlang-core/target/z.jar --sql --dir .zrun-evolve \
+  --file examples/self-evolution/self-iterate.sql
+```
+
+```text
+@1 | OK | 11       <- 第 0 代：观测自身行为
+BEGIN; ... ALTER CLASS Evolver DROP/ADD METHOD ...; COMMIT;
+@1 | OK | 20       <- 第 1 代：事务内改写自己，达标提交
+BEGIN; ... 错误方法体 ...; ROLLBACK;
+@1 | OK | 9        <- 第 2 代：错误候选，验证失败整体回滚
+@1 | OK | 30       <- 重试达标，再次提交，generation=2
+```
+
+Agent 驱动的自我进化闭环见 [`AgentSelfEvolve.java`](examples/self-evolution/AgentSelfEvolve.java)：Agent 读 `DESCRIBE CLASS` + `RUN` 反馈生成补丁，交给同一个事务执行与验证，失败回滚，不留半截代码。完整三代示例与优势对比见 [程序自迭代示例](examples/self-evolution/README.md)。
+
+> 重跑演示前删除 `.zrun-quickstart` / `.zrun-tx` / `.zrun-evolve` 目录即可从干净状态开始。
+
+---
+
+## 语言内核与架构
+
+Z 是一门用 Java 实现的**静态类型语言**：类 Java 语法、八种基础类型、继承/接口/泛型/Lambda/Stream/受检异常/注解，编译为 ZBC3 v9 字节码或由 AST 解释器直接执行；上述特殊能力不是外挂，而是由内核的单一类型系统与统一对象堆自然支撑。
 
 ```text
                     ┌─────────────────────────────────────┐
@@ -60,32 +125,6 @@ Z 是一门用 Java 实现的静态类型语言。它首要解决的不是"如�
 ```
 
 三条执行路径——**编译执行**（`.z` → `.zbc` → VM）、**源码直跑**（解析 + 类型检查 + AST 解释）、**SQL 实时修改**（DDL 渲染成 Z 源码 → 同一 `Parser + Sema`）共享同一个内核、对象堆与 GC，不会出现两套规则漂移。一个 `zlang-core/target/z.jar` 即为全部运行时（已内嵌 212 个标准类）。
-
-## 30 秒体验：一条命令看懂「实时 + 可改」
-
-```bash
-java -jar zlang-core/target/z.jar --sql --dir .zrun-quickstart \
-  "CREATE CLASS Counter (value int DEFAULT 10, step int DEFAULT 2); \
-   ALTER CLASS Counter ADD METHOD doubleValue AS \"public int doubleValue() { return this.value * 2; }\"; \
-   INSERT INTO Counter (value, step) VALUES (10, 2); \
-   RUN CLASS Counter CALL doubleValue(); \
-   SELECT value, step FROM Counter;"
-```
-
-运行中建类 → 给类加方法 → 插入对象 → 调用刚加的方法 → 查询结果，真实输出：
-
-```text
-CREATED Counter version=1
-ALTERED Counter version=2
-INSERTED 1
-RUN Counter.doubleValue -> 实例 1，成功 1，失败 0
-OID | status | result
-@1 | OK | 20
-value | step
-10 | 2
-```
-
-> 重跑前删除 `.zrun-quickstart` 目录即可从干净状态开始。这条命令本身就是一次最小自迭代：运行中给类新增方法并立刻调用它。完整三代自迭代（含事务回滚与 Agent 闭环）见 [程序自迭代示例](examples/self-evolution/README.md)；快速开始见 [docs/QUICKSTART.md](docs/QUICKSTART.md)。
 
 ## 快速开始
 
