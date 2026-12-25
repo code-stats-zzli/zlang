@@ -693,7 +693,7 @@
     } else {
       var shortRun = lastRun === '运行就绪' ? lastRun
         : (lastRun.indexOf('独立进程已退出') >= 0 ? '进程已退出 · 码 ' + (lastRun.match(/码 (\d+)/) || [])[1]
-          : (lastRun.indexOf('常驻服务进程已启动') >= 0 ? '服务已停止'
+          : (lastRun.indexOf('进程已启动') >= 0 ? '已停止'
             : (lastRun.indexOf('未启动进程') >= 0 ? '无 main() · 已结束' : lastRun)));
       setRunState((shortRun || '').length > 36 ? shortRun.slice(0, 36) + '…' : shortRun, lastRun);
       App.$('statusSummary').className = 'badge';
@@ -906,7 +906,8 @@
     }
     (status.processes || []).forEach(function (p) {
       if (runtimeLines.length) runtimeLines.push('');
-      runtimeLines.push('── 常驻服务进程 ' + (p.id || '') + ' · PID ' + (p.pid || '-')
+      runtimeLines.push('── ' + (p.mode === 'interactive' ? '纯交互进程' : '常驻服务进程')
+        + ' ' + (p.id || '') + ' · PID ' + (p.pid || '-')
         + ' · ' + (p.path || '') + '（可发送交互命令 / 可停止） ──');
       (p.output || []).forEach(function (line) { runtimeLines.push(line); });
     });
