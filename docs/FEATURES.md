@@ -1,21 +1,35 @@
 # 语言与 SQL 特性全览
 
-> 从 [README](../README.md) 下沉的详细能力说明：单一内核、类 Java 语法、SQL 实时修改、标准库与并发安全边界。
+> 从 [README](../README.md) 下沉的详细能力说明：**程序自迭代（程序即数据 + 事务 + Agent 自我进化）**、单一内核、类 Java 语法、SQL 实时修改、标准库与并发安全边界。
 
 ### 一、核心特点（先看这里）
 
-#### 特点 1：实时运行，改完即跑
+#### 特点 1：程序自迭代 —— SQL 实时修改 + 事务 + Agent 自我进化
 
-源码不需要先编译成字节码才能跑。加载 → 类型检查 → 直接解释执行，也可以走编译后的 `.zbc`。更关键的是**运行目录可热重载**：改了源码重新加载，对象堆、GC、函数表都在同一个引擎里延续。
+Z 的第一能力是**让程序成为自己的数据**：类定义、字段、方法体 Z 源码与对象堆统一存放于 `Catalog + ObjectStore`，因此程序（或驱动它的 Agent）可以用 SQL 在运行中观测自己、改写自己、立刻运行验证，再决定提交或回滚，全程不重启、不重新编译。
+
+```text
+观测 DESCRIBE CLASS / RUN CLASS ──▶ 生成补丁 ALTER CLASS ... ADD/DROP METHOD $$Z 源码$$
+        ▲                                          │
+        │                                          ▼
+   下一轮自我进化 ◀── COMMIT（验证达标） / ROLLBACK（失败，代码与数据一起回退）
+```
+
+**为什么其他语言也有自迭代，Z 能行**：Java/.NET 热替换需 ClassLoader 技巧且代码与堆分离；Python/Lisp 的 `eval` 缺少静态校验与事务；C/Rust 需重编译重启。Z 同时做到三点——**程序当作数据**（`SHOW CLASSES` / `DESCRIBE CLASS` / `SHOW COMMANDS` 可查询）、**代码变更纳入事务**（`BEGIN` 复制 Catalog + ObjectStore，`commit()` 先全量校验再写 WAL 与快照，`ROLLBACK` 整体回退）、**单一内核校验**（每次 DDL 渲染成 Z 源码走同一 `Parser + Sema`）。
+
+完整可运行示例与 Agent 闭环模板见 **[examples/self-evolution/README.md](../examples/self-evolution/README.md)**（含 `self-iterate.sql` 三代自迭代与 `AgentSelfEvolve.java`）。
+
+源码本身也支持改完即跑：加载 → 类型检查 → 直接解释执行，或编译为 `.zbc`；运行目录可热重载，对象堆、GC、函数表在同一引擎里延续。
 
 ```bash
 java -jar zlang-core/target/z.jar                         # 零参数：加载示例立即运行
 java -jar zlang-core/target/z.jar --demo                  # 动态渲染热重载演示
+java -jar zlang-core/target/z.jar --sql --dir .zrun-evolve --file examples/self-evolution/self-iterate.sql
 ```
 
-#### 特点 2：像 SQL 一样修改语言本身
+#### 特点 2：像 SQL 一样修改语言本身（自迭代的底座）
 
-这是 Z 与其他嵌入式语言最大的不同。类不是编译期写死的结构，而是**可持久化的数据**：
+类不是编译期写死的结构，而是**可持久化的数据**：
 
 ```sql
 -- 运行中创建一个类
@@ -253,7 +267,7 @@ SHOW STATUS;
 EXIT;
 ```
 
-失败命令不写 WAL，只读命令不写 WAL，重启从 `.zrun` 恢复。
+失败命令不写 WAL，只读命令不写 WAL，重启从 `.zrun` 恢复。**事务同时覆盖类定义与方法体源码**：`BEGIN` 复制 `Catalog + ObjectStore`，`COMMIT` 全量校验后先写 WAL 再安装并落快照，`ROLLBACK` 让代码与对象一起回退——这正是 Agent 自迭代可以反复试错而不损坏运行态的原因（见 [程序自迭代 / Agent 自我进化示例](../examples/self-evolution/README.md)）。
 
 #### 3.3 宿主 API（统一数据引擎）
 
