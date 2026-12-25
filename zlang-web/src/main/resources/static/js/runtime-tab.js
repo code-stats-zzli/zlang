@@ -6,7 +6,6 @@
   var currentStatus = null;
   var lastSource = {};
   var lastSql = {};
-  var lastLoop = null;
   var treeState = { classes: {} };
   var logCleared = false;
   var runTargets = [];
@@ -19,7 +18,7 @@
   var expandedTree = ['root'];
 
   var RUNTIME_SQL_EXAMPLES = [
-    { id: 'rt-loop', title: '循环实例 · TickCounter', code:
+    { id: 'rt-loop', title: '批量运行 · TickCounter.step()', code:
 'CREATE OR REPLACE CLASS TickCounter FROM SOURCE $$public class TickCounter {\n' +
 '  private int tick = 0;\n' +
 '  public TickCounter(int tick) { this.tick = tick; }\n' +
@@ -91,7 +90,7 @@
       // 中栏顶层：类 / SQL / 代码 / 关系图；仅「类」下有四个子页
       bindToplevelTabs();
       bindSubTabs('#classTabs .subtab', '.toplevel-panel[data-toptab="class"] .subpanel');
-      // 底部：运行日志（含执行记录/循环实例）/ SQL执行 / 查询结果 / 类列表
+      // 底部：运行日志（含执行记录）/ SQL执行 / 查询结果 / 类列表
       bindTabs('#logTabs .logtab', '#logDock .log-panel', 'logtab');
 
       App.on('status', renderStatus);
@@ -121,19 +120,9 @@
         });
       };
 
-      // 顶层运行控制：工作目录全部 .z 源码可选，默认可执行演示，支持单次与循环
+      // 顶层运行控制：当前工作目录即主项目空间，下拉配置主类后点「运行」执行一次
       App.$('runTargetSelect').onchange = selectRunTarget;
-      App.$('runOnceBtn').onclick = runSelectedOnce;
-      App.$('liveLoopBtn').onclick = function () {
-        var running = lastLoop && lastLoop.running;
-        var path = running ? '/api/live/stop' : '/api/live/start';
-        var body = { sessionId: App.sessionId };
-        if (!running && selectedRunTarget) body.path = selectedRunTarget.id;
-        App.api(path, body, function (data) {
-          if (!data.ok) App.$('loopState').textContent = data.error || '操作失败';
-          App.refreshStatus();
-        });
-      };
+      App.$('runProjectBtn').onclick = runSelectedProject;
       loadRunTargets();
 
       // 代码页：zedit 目录树 + zedit 编辑区（带标准类库与上下文补全），只按完整类加载
@@ -151,6 +140,7 @@
         expandedTree = Array.from(workspaceHost.expanded || []);
       });
       App.$('codeLoadBtn').onclick = loadSelectedSource;
+      App.$('codeRunBtn').onclick = runEditorSource;
       loadWorkspaceTree();
 
       // 当前类 DDL 不再占独立面板，统一由弹窗查看/复制/修改
@@ -246,7 +236,7 @@
     shell.classList.add('dock-bottom');
   }
 
-  // ---------- 顶层运行控制：工作目录 .z 主类 / 单次与循环 ----------
+  // ---------- 顶层运行控制：当前工作目录 = 主项目空间，配置主类后运行 ----------
   function loadRunTargets() {
     App.api('/api/workspace/run-targets', null, function (data) {
       if (!data.ok || !Array.isArray(data.targets) || !data.targets.length) {
@@ -292,21 +282,120 @@
     return slash < 0 ? String(path) : String(path).substring(slash + 1);
   }
 
-  function runSelectedOnce() {
-    if (!selectedRunTarget) { flashButton(App.$('runOnceBtn'), '请选择 .z 源码'); return; }
+  function runSelectedProject() {
+    if (!selectedRunTarget) { flashButton(App.$('runProjectBtn'), '请选择主类'); return; }
     var target = selectedRunTarget;
-    var btn = App.$('runOnceBtn');
-    var label = btn.textContent;
+    var btn = App.$('runProjectBtn');
     btn.textContent = '运行中…';
     App.api('/api/workspace/run', { sessionId: App.sessionId, path: target.id }, function (data) {
-      btn.textContent = label;
-      if (!data.ok) { flashButton(btn, '运行失败 · 见运行日志'); return; }
+      btn.textContent = '▶ 运行';
+      if (!data || !data.ok) {
+        setRunState('运行失败 · 见运行日志');
+        flashButton(btn, '运行失败');
+        return;
+      }
+      var r = data.result || {};
+      setRunState(r.ran ? '已运行 · ' + (r.mainClass || 'main()') : '已加载类 · 无 main()');
       var badge = App.$('runMainClass');
       badge.textContent = '已运行 · ' + (target.label || target.mainClass || baseName(target.id));
       badge.title = target.title || target.path || target.id;
       activateLogTab('logs');
       App.refreshStatus();
     });
+  }
+
+  function setRunState(text) {
+    var badge = App.$('runState');
+    if (badge) badge.textContent = text;
+    var summary = App.$('statusSummary');
+    if (summary) summary.textContent = text;
+  }
+
+  function hasMainDecl(text) {
+    return /\b(?:public\s+)?static\s+void\s+main\s*\(\s*\)/.test(String(text || ''));
+  }
+
+  /** 运行编辑器内 main() 入口：单文件直接跑编辑器内容，目录则跑目录内真实 main 入口。 */
+  function runEditorSource() {
+    if (!codeTarget) { flashButton(App.$('codeRunBtn'), '请先选择源码'); return; }
+    var files = codeTarget.files || [];
+    var mainFile = files.filter(function (f) { return hasMainDecl(f.content); })[0];
+    if (!mainFile) {
+      var path = codeTarget.isFile ? codeTarget.path : (files[0] ? files[0].path : null);
+      if (path) runEditorFile(path, codeTarget.isFile ? currentEditorText() : null);
+      return;
+    }
+    if (codeTarget.isFile) {
+      runEditorFile(mainFile.path, currentEditorText());
+    } else {
+      var btn = App.$('codeRunBtn');
+      if (btn) btn.textContent = '运行中…';
+      App.api('/api/workspace/run', { sessionId: App.sessionId, path: mainFile.path }, function (data) {
+        if (btn) btn.textContent = '▶ 运行';
+        afterEditorRun(data, mainFile.path);
+      });
+    }
+  }
+
+  function currentEditorText() {
+    return codeEditor ? codeEditor.getValue() : App.$('codeFileView').textContent;
+  }
+
+  function runEditorFile(path, source) {
+    if (!path) return;
+    var btn = App.$('codeRunBtn');
+    if (btn) btn.textContent = '运行中…';
+    App.api('/api/workspace/run-source', {
+      sessionId: App.sessionId,
+      path: path,
+      source: source
+    }, function (data) {
+      if (btn) btn.textContent = '▶ 运行';
+      afterEditorRun(data, path);
+    });
+  }
+
+  function afterEditorRun(data, path) {
+    if (!data || !data.ok) {
+      setRunState('运行失败 · 见运行日志');
+      flashButton(App.$('codeRunBtn'), '运行失败');
+      return;
+    }
+    var r = data.result || {};
+    setRunState(r.ran ? '已运行 · ' + (r.mainClass || baseName(path)) : '已加载类 · 无 main()');
+    activateLogTab('logs');
+    App.refreshStatus();
+  }
+
+  /** 在 zedit 编辑区的 main() 声明行上方插入 CodeLens 风格的「▶ 运行」按钮。 */
+  function decorateCodeLens(show, mainLabel) {
+    var view = App.$('codeFileView');
+    if (!view) return;
+    view.querySelectorAll('.code-lens').forEach(function (n) { n.remove(); });
+    var badge = App.$('codeMainBadge');
+    var btn = App.$('codeRunBtn');
+    if (badge) { badge.hidden = !show; if (show) badge.textContent = (mainLabel || 'main()') + ' 入口'; }
+    if (btn) btn.hidden = !show;
+    if (!show) return;
+    var blocks = view.querySelectorAll('.zedit-block');
+    for (var i = 0; i < blocks.length; i++) {
+      if (!hasMainDecl(blocks[i].textContent)) continue;
+      var lens = document.createElement('div');
+      lens.className = 'code-lens';
+      var run = document.createElement('button');
+      run.type = 'button';
+      run.className = 'btn primary mini code-lens-run';
+      run.textContent = '▶ 运行';
+      run.title = '运行编辑器中的当前源码';
+      run.onclick = function () { runEditorSource(); };
+      var label = document.createElement('span');
+      label.className = 'muted';
+      label.textContent = (mainLabel ? mainLabel + ' · ' : '') + '运行当前编辑器内容';
+      lens.appendChild(run);
+      lens.appendChild(label);
+      blocks[i].parentNode.insertBefore(lens, blocks[i]);
+      break;
+    }
   }
 
   // ---------- 代码页：默认工作目录树 + 右侧自动预览 ----------
@@ -386,11 +475,25 @@
       var view = App.$('codeFileView');
       if (view) view.textContent = text || '// 当前目标没有 .z 文件';
     }
+    var show = hasMainDecl(text) || files.some(function (f) { return hasMainDecl(f.content); });
+    var mainLabel = mainClassOfText(text);
+    decorateCodeLens(show, mainLabel);
+    if (window.requestAnimationFrame) {
+      window.requestAnimationFrame(function () { decorateCodeLens(show, mainLabel); });
+    }
     badge.textContent = !codeTarget ? '未选择'
       : (codeTarget.isFile ? codeTarget.name
         : '目录 · ' + codeTarget.name + ' · ' + files.length + ' 文件');
     badge.title = !codeTarget ? '' : (codeTarget.path || '项目根');
     syncFileClass();
+  }
+
+  /** 推断主类：优先 main 中 new 出的类，其次文件首个声明类。 */
+  function mainClassOfText(text) {
+    var created = /\bnew\s+([A-Za-z_$][\w$]*)\s*\(/.exec(String(text || ''));
+    if (created) return created[1];
+    var declared = /\bclass\s+([A-Za-z_$][\w$]*)/.exec(String(text || ''));
+    return declared ? declared[1] : null;
   }
 
   function selectedSourceFiles() {
@@ -498,23 +601,19 @@
     currentStatus = status;
     lastSource = status.sourceEngine || {};
     lastSql = status.sqlEngine || {};
-    lastLoop = status.liveLoop || {};
 
     App.$('runtimeClock').textContent = status.at ? App.formatTime(status.at) : '--:--:--';
     App.$('statusText').textContent = '会话 ' + (App.sessionId || '') + ' · 类 ' + lastSql.classCount
       + ' · 对象 ' + lastSql.objectCount + ' · ' + (lastSource.lastRun || '未运行');
-    var loopTarget = lastLoop.mode === 'workspace' ? (lastLoop.path || lastLoop.target || '工作目录循环')
-      : (lastLoop.mode === 'example' ? (lastLoop.target || '示例循环') : 'TickCounter.step()');
-    App.$('statusSummary').textContent = lastLoop.running
-      ? '循环执行中 · ' + loopTarget + ' · 第 ' + lastLoop.cycles + ' 次'
-      : (lastLoop.cycles ? '循环已停止 · ' + loopTarget + ' · ' + lastLoop.cycles + ' 次' : '循环未启动');
-    App.$('statusSummary').className = 'badge' + (lastLoop.running ? ' on' : '');
+    var runLogs = (status.logs || []).filter(function (l) { return l.kind === 'run'; });
+    var lastRun = runLogs.length ? runLogs[runLogs.length - 1].message : '运行就绪';
+    App.$('statusSummary').textContent = lastRun;
+    App.$('runState').textContent = runLogs.length ? '上次运行 · ' + App.formatTime(runLogs[runLogs.length - 1].at) : '运行就绪';
     App.$('classSummary').textContent = '类 ' + (lastSql.classCount || 0) + ' · 对象 ' + (lastSql.objectCount || 0);
 
     syncFileClass(true);
     renderClassTree();
     renderClassPanels(findSelectedClass());
-    renderLoop(lastLoop);
     renderAllLogs(status);
   }
 
@@ -701,23 +800,7 @@
     return '<div class="ref-block"><b>' + App.escapeHtml(title) + '</b><div>' + body + '</div></div>';
   }
 
-  function renderLoop(loop) {
-    var btn = App.$('liveLoopBtn');
-    var label = loop.mode === 'workspace' ? (loop.path || loop.target || '工作目录循环')
-      : (loop.mode === 'example' ? (loop.target || '示例循环') : 'TickCounter.step()');
-    if (loop.running) {
-      btn.textContent = '⏸ 停止循环';
-      btn.className = 'btn danger mini';
-    } else {
-      btn.textContent = '▶ 循环运行';
-      btn.className = 'btn primary mini';
-    }
-    App.$('loopState').textContent = loop.running
-      ? label + ' · 第 ' + loop.cycles + ' 次'
-      : (loop.cycles ? '已停止 · ' + label + ' · ' + loop.cycles + ' 次' : '未启动');
-  }
-
-  // ---------- 底部日志：运行日志（含执行记录/循环实例）/ SQL执行 / 查询结果 / 类列表 ----------
+  // ---------- 底部日志：运行日志（含执行记录）/ SQL执行 / 查询结果 / 类列表 ----------
   function renderAllLogs(status) {
     if (logCleared) return;
     var runtimeLines = (status.logs || []).map(function (l) {
@@ -732,10 +815,6 @@
       runtimeLines.push('── 执行记录（与运行日志合并） ──');
       runtimeLines = runtimeLines.concat(execLines);
     }
-    // 「循环实例」页签已改为「类列表」；循环状态并入运行日志，避免丢失运行态信息。
-    if (runtimeLines.length) runtimeLines.push('');
-    runtimeLines.push('── 循环实例（与运行日志合并） ──');
-    runtimeLines = runtimeLines.concat(loopLogLines());
     setLog('runtimeLog', runtimeLines, '// 暂无运行日志');
 
     // SQL 层与目录/建类执行信息全部收敛到这里，含返回行与多行摘要
@@ -747,25 +826,6 @@
       return head;
     }), '// 暂无 SQL 执行日志');
 
-  }
-
-  function loopLogLines() {
-    var loopBody = lastLoop.mode === 'workspace'
-      ? ('工作目录源码 ' + (lastLoop.path || '-') + ' · 主类 ' + (lastLoop.mainClass || 'main()'))
-      : (lastLoop.mode === 'example'
-        ? ('示例目录 ' + (lastLoop.dirId || '-') + ' · 主类 ' + (lastLoop.mainClass || '-'))
-        : '实例方法 TickCounter.step()');
-    var loopLines = [
-      '循环体: ' + loopBody,
-      '目标: ' + (lastLoop.target || 'TickCounter.step()'),
-      '状态: ' + (lastLoop.running ? '执行中' : (lastLoop.cycles ? '已停止' : '未启动')),
-      '次数: ' + (lastLoop.cycles || 0) + (lastLoop.mode === 'method'
-        ? ' / 到 ' + (lastLoop.resetAt || 100) + ' 后归零' : '（循环运行真实 main）'),
-      '当前: ' + (lastLoop.current == null ? '-' : lastLoop.current),
-      '目标对象: ' + (lastLoop.oid || '-') + '  间隔: ' + ((lastLoop.intervalMs || 2000) / 1000) + 's',
-      '最近消息: ' + (lastLoop.lastMessage || '-')
-    ];
-    return loopLines.concat(lastLoop.error ? ['错误: ' + lastLoop.error] : []);
   }
 
   function indentLines(text) {

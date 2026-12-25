@@ -48,10 +48,15 @@ scriptFiles.forEach(function (f) {
 });
 
 // 新增运行控制与代码页结构的静态契约
-['runTargetSelect', 'runMainClass', 'runOnceBtn', 'liveLoopBtn', 'codeWorkspaceTree', 'codeFileView',
+['runTargetSelect', 'runMainClass', 'runProjectBtn', 'codeWorkspaceTree', 'codeFileView',
+  'codeRunBtn', 'codeMainBadge', 'runState',
   'sqlDocCats', 'sqlDocList', 'sqlDocSummary', 'sqlDocCopyAllBtn', 'runtimeSqlCode',
   'queryResultPanel', 'sqlResultTable', 'workspaceBadge', 'classListPanel', 'classTree', 'classSummary']
   .forEach(function (id) { ok(htmlIds.has(id), 'index.html 缺少控件: ' + id); });
+ok(html.indexOf('▶ 循环运行') < 0 && html.indexOf('单次运行') < 0,
+  '运行按钮应统一为「运行」，不再出现循环运行/单次运行');
+ok(html.indexOf('id="liveLoopBtn"') < 0 && html.indexOf('id="loopState"') < 0,
+  '循环运行控件应全部移除');
 ok(html.indexOf('data-logtab="results"') >= 0, '底部应有查询结果页签');
 ok(html.indexOf('data-logtab="executions"') < 0, '执行记录应与运行日志合并，不再单独成页签');
 ok(html.indexOf('data-logtab="classes"') >= 0, '底部最右侧应为类列表页签');
@@ -81,17 +86,20 @@ ok(cssText.indexOf('flex-wrap: nowrap; white-space: nowrap; margin-bottom: 12px;
   'CSS 应保证运行态头部单行且提示悬浮显示');
 const runtimeCode = scriptCodes['runtime-tab.js'];
 [
-  "'/api/workspace/run-targets'", "'/api/workspace/run'", "'/api/live/start'",
-  'body.path = selectedRunTarget.id', "scope: 'workspace'",
-  'codeWorkspaceTree', 'runSelectedOnce', 'loadRunTargets',
-  'option.title = t.title || t.id', 'f.className || baseName(f.path)',
+  "'/api/workspace/run-targets'", "'/api/workspace/run'", "'/api/workspace/run-source'",
+  'path: target.id', "scope: 'workspace'",
+  'codeWorkspaceTree', 'runSelectedProject', 'runEditorSource', 'decorateCodeLens',
+  'loadRunTargets', 'option.title = t.title || t.id', 'f.className || baseName(f.path)',
   "'queryResultPanel'", 'App.queryRows(results).length', '执行记录（与运行日志合并）',
-  '循环实例（与运行日志合并）', 'loopLogLines()', "activateTopTab('class')",
-  "App.$('classTree')", "App.$('workspaceBadge')", "active.id === 'classListPanel'"
+  "activateTopTab('class')", "App.$('classTree')", "App.$('workspaceBadge')",
+  "active.id === 'classListPanel'"
 ].forEach(function (token) {
   ok(runtimeCode.indexOf(token) >= 0, 'runtime-tab.js 缺少运行/代码页/查询结果契约: ' + token);
 });
-ok(runtimeCode.indexOf("setLog('loopLog'") < 0, '循环实例不应再写入独立日志面板');
+ok(runtimeCode.indexOf("'/api/live/start'") < 0 && runtimeCode.indexOf("'/api/live/stop'") < 0,
+  '前端不应再调用循环运行接口');
+ok(runtimeCode.indexOf('loopLogLines()') < 0 && runtimeCode.indexOf('循环实例（与运行日志合并）') < 0,
+  '循环实例日志应移除');
 ok(runtimeCode.indexOf('请从底部「类列表」选择一个类') >= 0, '类面板空提示应指向底部类列表');
 ['sensor.z', 'reading.z', 'dashboard.z', 'main.z'].forEach(function (name) {
   const file = path.join(root, 'demos', 'live-graph', name);
@@ -102,9 +110,11 @@ const liveMain = fs.readFileSync(path.join(root, 'demos', 'live-graph', 'main.z'
   ok(liveMain.indexOf(token) >= 0, '实时对象示例 main 应真实分配多个类对象: ' + token);
 });
 const controllerCode = fs.readFileSync(path.join(root, 'zlang-web', 'src', 'main', 'java', 'z', 'web', 'ZDemoController.java'), 'utf8');
-ok(controllerCode.indexOf('startWorkspaceLoop') >= 0, '工作目录循环体应走 startWorkspaceLoop');
-ok(controllerCode.indexOf('runWorkspaceFile') >= 0, '单次运行应走真实 .z 文件');
+ok(controllerCode.indexOf('runWorkspaceFile') >= 0, '运行项目应走真实 .z 文件');
+ok(controllerCode.indexOf('runEditorSource') >= 0, '应支持运行编辑器当前源码');
 ok(controllerCode.indexOf('workspaceRunTargets') >= 0, '应返回工作目录运行主类候选');
+ok(controllerCode.indexOf('/api/live/start') < 0 && controllerCode.indexOf('/api/live/stop') < 0,
+  '后端不应再暴露循环运行接口');
 
 // ---------- 2. 最小 DOM shim ----------
 class ClassList {

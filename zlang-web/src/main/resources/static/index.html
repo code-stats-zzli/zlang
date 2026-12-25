@@ -123,16 +123,15 @@
     <div class="runtime-head">
       <div class="runtime-title">
         <h2>实时运行态</h2>
-        <span class="hint-icon" tabindex="0" role="button" aria-label="布局说明">?<span class="hint-bubble">左：工作目录源码树（zedit 目录树）· 中：代码（zedit 编辑 + 智能提示）· 类（数据/字段/方法/引用）· Z + SQL 交互终端 · 关系图 · 命令手册 · 底：运行日志（含执行记录/循环实例）/SQL执行/查询结果/类列表，可拖动、可切换下方/右方。</span></span>
+        <span class="hint-icon" tabindex="0" role="button" aria-label="布局说明">?<span class="hint-bubble">当前工作目录即主项目空间 · 左：工作目录源码树（zedit 目录树）· 中：代码（zedit 编辑 + 智能提示 + 含 main() 的类内「运行」按钮）· 类（数据/字段/方法/引用）· Z + SQL 交互终端 · 关系图 · 命令手册 · 底：运行日志/SQL执行/查询结果/类列表，可拖动、可切换下方/右方。</span></span>
       </div>
       <div class="runtime-tools">
         <span class="badge" id="runtimeClock">--:--:--</span>
-        <span class="badge" id="statusSummary">循环未启动</span>
+        <span class="badge" id="statusSummary">运行就绪</span>
         <div class="run-controls">
-          <select id="runTargetSelect" class="sel run-target" title="工作目录全部 .z 源码，选择真实运行主类"></select>
-          <span class="badge" id="runMainClass">工作目录 · 默认演示</span>
-          <button id="runOnceBtn" class="btn ghost mini">单次运行</button>
-          <button id="liveLoopBtn" class="btn primary mini">▶ 循环运行</button>
+          <select id="runTargetSelect" class="sel run-target" title="配置主类：当前工作目录全部 .z 源码，选择运行入口"></select>
+          <span class="badge" id="runMainClass">主类 · 默认演示</span>
+          <button id="runProjectBtn" class="btn primary mini">▶ 运行</button>
         </div>
         <button id="dockToggleBtn" class="btn ghost">停靠：下方</button>
         <button id="refreshRuntimeBtn" class="btn ghost">立即刷新</button>
@@ -165,20 +164,27 @@
             <div class="subpanel active" id="centerCode">
               <div class="code-head">
                 <div>
-                  <b>工作目录</b>
-                  <span class="muted">左侧 zedit 目录树选文件或目录，右侧 zedit 编辑区自动载入并支持智能提示。</span>
+                  <b>工作目录 · Z 语言编辑器</b>
+                  <span class="muted">左侧 zedit 目录树选文件或目录，右侧 zedit 编辑区载入源码、智能提示；含 main() 的源码在编辑器内直接显示「运行」按钮。</span>
                 </div>
                 <div>
                   <span class="badge" id="codeCurrentClass">未选中类</span>
-                  <button id="codeLoadBtn" class="btn primary mini">加载并创建类</button>
+                  <button id="codeLoadBtn" class="btn ghost mini">仅加载类</button>
                   <button id="classDdlBtn" class="btn ghost mini" disabled>当前类 DDL / 修改</button>
                 </div>
               </div>
               <div class="code-pane">
-                <div class="code-pane-head"><b>文件内容 / 目录内容</b><span class="badge" id="codeFileBadge">未选择</span></div>
+                <div class="code-pane-head">
+                  <b>文件内容 / 目录内容</b>
+                  <span class="badge" id="codeFileBadge">未选择</span>
+                  <div class="code-run-tools">
+                    <span class="badge" id="codeMainBadge" hidden>main() 入口</span>
+                    <button id="codeRunBtn" class="btn primary mini" hidden>▶ 运行</button>
+                  </div>
+                </div>
                 <div id="codeFileView" class="code-editor"></div>
                 <div id="codeFileHints" class="sql-console-hints" hidden></div>
-                <div class="muted">左侧目录树默认显示在类列表位置，选中文件/目录后自动载入编辑区并设为当前加载目标；仅按完整类加载，摘要统一显示在底部「SQL执行」日志。</div>
+                <div class="muted">点编辑器内 main() 上方的「▶ 运行」直接跑当前编辑内容；「仅加载类」只注册完整 class 定义，摘要统一显示在底部「SQL执行」日志。</div>
               </div>
             </div>
           </div>
@@ -312,7 +318,7 @@
             <button type="button" class="logtab" data-logtab="classes">类列表</button>
           </div>
           <div class="dock-actions">
-            <span id="loopState" class="badge">未启动</span>
+            <span id="runState" class="badge">运行就绪</span>
             <button id="clearLogBtn" class="btn ghost mini">清空视图</button>
           </div>
         </div>

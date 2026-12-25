@@ -247,6 +247,9 @@ textarea:focus { border-color: var(--accent); }
 #codeFileView .mark-code.mark-bold, #sqlReplEditor .mark-code.mark-bold, #sqlBatchEditor .mark-code.mark-bold { color: #ffcb6b; font-weight: 600; }
 .code-pane #codeFileHints { position: absolute; left: 8px; right: 8px; top: 44px; bottom: auto; margin-top: 0; max-height: 150px; }
 .code-pane .muted { flex: 0 0 auto; }
+.code-run-tools { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+.code-lens { display: flex; align-items: center; gap: 8px; padding: 3px 6px; margin: 2px 0; font-size: 11px; background: rgba(56, 189, 248, .08); border-left: 2px solid #38bdf8; border-radius: 4px; }
+.code-lens-run { padding: 2px 8px; }
 
 /* 关系图：类 + 全量堆对象 + 引用边 */
 .graph-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; flex: 0 0 auto; }
