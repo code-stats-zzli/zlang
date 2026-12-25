@@ -149,11 +149,63 @@
 
   var running = false;
 
-  function appendEntry(out, kind, text) {
+  /** 用 zedit 的 sw-markdown 渲染文本结果，取得统一主题与富内容交互。 */
+  function appendMarkdown(host, content) {
+    var md = document.createElement('sw-markdown');
+    if (typeof customElements !== 'undefined' && customElements.get('sw-markdown')) {
+      md.setData({ content: String(content || '').replace(/^>/gm, '›') });
+      if (md.flush) md.flush();
+    } else {
+      md.textContent = content || '';
+    }
+    host.appendChild(md);
+    return md;
+  }
+
+  /** 用 zedit 的 sw-table 渲染查询结果（自带复制 CSV / 导出）。 */
+  function appendTables(host, results) {
+    var sets = App.queryRows ? App.queryRows(results) : [];
+    if (!sets.length) return false;
+    sets.forEach(function (r, index) {
+      var cols = [];
+      r.rows.forEach(function (row) {
+        Object.keys(row).forEach(function (col) {
+          if (cols.indexOf(col) < 0) cols.push(col);
+        });
+      });
+      var head = document.createElement('div');
+      head.className = 'query-set-head';
+      head.innerHTML = '<b>' + App.escapeHtml((index + 1) + '. ' + (r.status || (r.ok ? 'OK' : 'ERR')))
+        + '</b><span class="query-command">' + App.escapeHtml(r.command || '')
+        + '</span><span class="badge">' + r.rows.length + ' 行</span>';
+      host.appendChild(head);
+      var table = document.createElement('sw-table');
+      if (typeof customElements !== 'undefined' && customElements.get('sw-table')) {
+        table.setData({
+          header: cols,
+          rows: r.rows.map(function (row) {
+            return cols.map(function (col) { return row[col] == null ? '' : String(row[col]); });
+          })
+        });
+      } else {
+        table.innerHTML = App.queryTablesHtml ? App.queryTablesHtml([r]) : '';
+      }
+      host.appendChild(table);
+    });
+    return true;
+  }
+
+  function appendEntry(out, kind, text, results) {
     if (!out) return null;
     var row = document.createElement('div');
     row.className = 'sql-console-entry ' + kind;
-    row.textContent = text || '';
+    if (kind === 'result') {
+      if (!appendTables(row, results)) appendMarkdown(row, text || 'OK');
+    } else if (kind === 'info' || kind === 'error') {
+      appendMarkdown(row, text);
+    } else {
+      row.textContent = text || '';
+    }
     out.appendChild(row);
     if (typeof out.scrollHeight === 'number') out.scrollTop = out.scrollHeight;
     return row;
@@ -225,9 +277,8 @@
           || errLines.join('\n') || '执行失败'));
       } else {
         var queries = App.queryRows ? App.queryRows(results) : [];
-        if (queries.length && App.queryTablesHtml) {
-          var box = appendEntry(out, 'result', '');
-          if (box) box.innerHTML = App.queryTablesHtml(results);
+        if (queries.length) {
+          appendEntry(out, 'result', '', results);
         } else if (shell.output && shell.output.length) {
           appendEntry(out, 'info', shell.output.join('\n'));
         } else {
