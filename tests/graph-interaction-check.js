@@ -62,9 +62,12 @@ ok(!!leftAside && leftAside[1].indexOf('id="codeWorkspaceTree"') >= 0,
   '工作目录源码树应默认显示在左侧类列表位置');
 ok(!!leftAside && leftAside[1].indexOf('id="classTree"') < 0,
   '左侧不应再保留整块类列表');
-const codeSection = html.slice(html.indexOf('<div class="toplevel-panel" data-toptab="code">'), html.indexOf('<div class="toplevel-panel" data-toptab="graph">'));
+const codeStart = html.search(/<div class="toplevel-panel active" data-toptab="code">/);
+ok(codeStart >= 0, '运行态代码页应位于第一位且默认激活');
+const codeSection = html.slice(codeStart, html.indexOf('<div class="toplevel-panel" data-toptab="graph">'));
 ok(codeSection.indexOf('id="codeWorkspaceTree"') < 0, '代码页内不应再重复渲染左侧目录树');
-ok(codeSection.indexOf('id="codeFileView"') >= 0, '代码页应保留文件预览');
+ok(codeSection.indexOf('id="codeFileView"') >= 0, '代码页应保留 zedit 编辑区');
+ok(html.indexOf('<sw-tree id="codeWorkspaceTree"') >= 0, '工作目录树应使用 zedit sw-tree 组件');
 const classPanel = /<div class="log-panel class-list-panel" data-logtab="classes" id="classListPanel">([\s\S]*?)<\/div>\s*<\/div>/;
 ok(classPanel.test(html), '底部类列表面板应存在');
 ok(html.indexOf('data-toptab="sqldoc"') >= 0, '关系图之后应有 SQL命令页签');
@@ -442,7 +445,9 @@ consoleInput.value = 'SELECT OID, n FROM T;';
 consoleInput.dispatch('keydown', { key: 'Enter' });
 ok(executed === 'SELECT OID, n FROM T;', '回车应把当前单条命令提交给 SQL 接口');
 out = App.$('sqlConsoleOutput').children;
-ok(out[out.length - 1].innerHTML.indexOf('<table>') >= 0, '查询类命令应在控制台渲染结果表格');
+const lastRow = out[out.length - 1];
+ok(lastRow.children.some(function (c) { return c.tagName === 'sw-table' || c.innerHTML.indexOf('<table>') >= 0; }),
+  '查询类命令应在控制台渲染结果表格（sw-table）');
 ok(consoleInput.value === '', '执行后应清空命令输入');
 
 // 分隔条拖动改变宽度
