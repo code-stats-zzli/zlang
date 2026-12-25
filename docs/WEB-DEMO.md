@@ -22,7 +22,7 @@ java -jar zlang-web/target/zlang-web-0.9.0-beta.jar --server.port=8081
 - **批量执行**：编辑完整 Z 源码或 SQL 脚本，按顶层分号拆分（保留 `$$...$$` 源码块），Ctrl+Enter 或点「执行」逐条提交，状态显示在右侧、查询类结果以表格显示；原「源码运行」与「一键示例」的能力已全部并入本页；
 - **运行态**：实时工作台，每 1 秒自动刷新，按功能分区而非堆叠：
   - **左侧默认显示工作目录源码树**：采用 zedit 的 `<sw-tree>` 组件（矢量图标、计数徽章、折叠展开、无描边融合式样式），项目根下全部 `.z`（排除 `target`/`build`/隐藏目录），文件与目录节点只显示类名/目录名、完整路径悬浮显示；单击文件/目录即在代码页显示内容并设为当前加载目标；原左侧整块类列表已移走；
-  - **顶部运行控制**：与工具按钮同层级，下拉配置**主类**（工作目录即主项目空间，`GET /api/workspace/run-targets` 列出全部 `.z`），**只显示类名**，完整相对路径、入口与 main 信息在悬浮提示中；默认选中多类实时对象演示 `demos/live-graph/main.z`（主类 `Sensor`，加载 `Sensor / Reading / Dashboard` 三个类）；「▶ 运行」走 `POST /api/workspace/run`，合并入口 + 同目录非 main 依赖，**启动独立 JVM 进程**执行一次真实 main；会话只负责 Z + SQL 交互，不承载程序运行态，进程内所有线程结束后 JVM 自然退出、释放内存；只有主类自身启动常驻服务（Web 服务、无限循环、长时等待）时进程才继续存活，此时出现「■ 停止服务」按钮，走 `POST /api/workspace/stop` 杀掉该进程；没有 main() 时不启动进程，直接结束，不补 main、不做方法级运行；
+  - **顶部运行控制**：与工具按钮同层级，下拉配置**主类**（工作目录即主项目空间，`GET /api/workspace/run-targets` 列出全部 `.z`），**只显示类名**，完整相对路径、入口与 main 信息在悬浮提示中；默认选中多类实时对象演示 `demos/live-graph/main.z`（主类 `Sensor`，加载 `Sensor / Reading / Dashboard` 三个类）；「▶ 运行」走 `POST /api/workspace/run`，合并入口 + 同目录非 main 依赖，**启动独立 JVM 进程**执行一次真实 main；会话只负责 Z + SQL 交互，不承载程序运行态。按「程序会不会结束」自然分成三种模式，不额外造常驻循环：① main 与所有线程结束 → JVM 自然退出、释放内存，没有进程 ID，属于一次性运行；② main 启动常驻服务（Web 服务、无限循环、长时等待）→ 进程不结束，返回进程 ID，出现「■ 停止服务」按钮（`POST /api/workspace/stop`）和交互命令输入框（`POST /api/workspace/send`），可向同一进程实时发送 Z/SQL 命令并看到输出；③ 点「▶ 纯交互」（`POST /api/workspace/interactive`）启动无主类的纯交互式进程，全局变量跨命令保留，点「■ 关闭交互」或关闭页面即退出。没有 main() 时不启动进程，直接结束，不补 main、不做方法级运行；
   - **中栏五个顶层页签**：`代码`（第一位，默认激活） / `类` / `Z + SQL 交互终端` / `关系图` / `命令手册`；`类` 下恰好四个子页 `数据` / `字段` / `方法` / `引用`；`Z + SQL 交互终端` 提供 Z 与 SQL 一体逐条 REPL 交互与批量脚本执行、无子页；`命令手册` 为两栏工作台（左侧 Z + SQL 交互终端、右 SQL 命令手册）；
   - **代码页**：目录树常驻左侧（`<sw-tree>`，默认显示，不随顶层页签切换），本页右侧为 zedit 编辑区（无边框、Z 语言语法高亮、Tab 采纳标准类库与上下文补全），进入运行态默认载入第一个 `.z` 文件而非拼接全部源码；在左侧树点选即自动切到代码页显示内容并设为「当前文件或目录修改指向」，当前类与 DDL 入口实时跟随；**含 `main()` 的源码在编辑器内 main 声明行上方显示 CodeLens 风格「▶ 运行」按钮**（编辑区头也同步显示「main() 入口 / ▶ 运行」），点击走 `POST /api/workspace/run-source`，以编辑器当前内容为入口并叠加同目录类依赖，改完即跑、输出进底部「运行日志」；「仅加载类」**只按完整类定义加载**（`CREATE OR REPLACE CLASS ... FROM SOURCE`），不补 main、不执行入口、不调用顶层函数；DDL 不占独立面板，点按钮在弹窗查看/复制/修改；**中栏不再保留任何结果块**；
   - **类 DDL 弹窗**：按 `类 / 字段 / 方法` 三个区块独立切换，各自显示自己的内容与 DDL——类区显示类 DDL 与渲染源码，字段区点字段看字段详情与 `ADD/MODIFY/DROP FIELD` DDL，方法区点方法看方法源码与 `ADD/DROP METHOD` DDL；点 DDL 行填入 SQL 编辑器，底部「复制 DDL → SQL 执行」填当前类 DDL；字段/方法的增删改在各自区块内操作；
@@ -49,7 +49,9 @@ GET  /api/workspace/tree      工作目录树：项目根下所有目录与 .z �
 POST /api/workspace/file      {path}                   读取工作目录单个 .z 文件内容（越界会被拒绝）
 POST /api/workspace/run       {sessionId, path}        运行项目/主类：独立 JVM 进程执行真实 .z 入口与依赖，线程结束自然退出；常驻服务保留进程句柄
 POST /api/workspace/run-source {sessionId, path, source} 运行编辑器当前源码：以编辑器内容为入口，叠加同目录类依赖，同样走独立进程
-POST /api/workspace/stop      {id}                     停止常驻服务进程（一次性运行结束后进程已不存在）
+POST /api/workspace/interactive {sessionId}            启动纯交互式进程（无主类，全局变量跨命令保留）
+POST /api/workspace/send      {id, command}            向存活进程发送交互式 Z/SQL 命令
+POST /api/workspace/stop      {id}                     停止常驻服务/纯交互进程（一次性运行结束后进程已不存在）
 POST /api/source/create-class {sessionId, scope?, dir, file?}  选中目录或单文件仅按完整类加载（不运行入口/函数）；scope=workspace 时 dir 走工作目录安全路径
 POST /api/invoke              {sessionId, source, function, args}  调用顶层函数
 POST /api/sql                 {sessionId, sql}           执行 SQL 数据面板

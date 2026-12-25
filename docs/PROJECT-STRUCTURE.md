@@ -71,6 +71,7 @@ zlang/                          Spring Boot 父子多模块
     src/main/java/z/
       Launcher.java             统一启动器（java -jar 入口）
       EngineSqlDebugMain.java   源码引擎 + SQL 调试控制台
+      RunProcessMain.java      独立进程入口（一次性 / 常驻服务带交互 / 纯交互 --repl）
       host/ZHost.java           框架无关宿主门面（源码 + SQL 双引擎）
       shell/                    Z 脚本 + SQL 统一交互 shell（Router/Buffer/ZShell/Main）
       lang/                     语言前端：Token/Lexer/ZType/Ast/Parser/Sema
@@ -105,7 +106,7 @@ zlang/                          Spring Boot 父子多模块
 - 顶层 `z.*`（25）：Z2 语言、SQL CRUD/CALL/事务/WAL/恢复、v1 兼容、GC、调试入口、RUN 与关键字标识符。
 - `z.host`（4）：SQL 类对源码可见、批量 RUN、运行态快照、类详情/引用/DDL、目录加载与内置示例 Java 语法回归。
 - `z.db`（6）：统一数据引擎 `ZdbDataEngine`、内存引擎、演示脚本、启动类、JDBC，以及移植套件。
-- `z.web`（14）：独立 JVM 进程运行项目/主类与编辑器源码（一次性自然退出、常驻服务可停止）、工作目录源码运行主类候选与类名显示、SQL 命令手册 24 条完整示例逐条实跑、源码/工作目录浏览与越界拒绝。
+- `z.web`（14）：独立 JVM 进程三模式（一次性自然退出、常驻服务带进程 PID 与交互式命令、纯交互进程）、工作目录源码运行主类候选与类名显示、SQL 命令手册 24 条完整示例逐条实跑、源码/工作目录浏览与越界拒绝。
 - `z.legacy`（4）：归档 v1 前端历史单测。
 
 #### 5.3 示例清单
