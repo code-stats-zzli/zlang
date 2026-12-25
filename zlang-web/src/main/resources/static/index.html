@@ -53,24 +53,44 @@
       </div>
 
       <div class="repl-subpanel active" data-repltab="command">
-        <div class="split">
-          <div class="editor-col">
+        <div class="cmd-workbench">
+          <section class="cmd-window" id="cmdWindow">
+            <div class="cmd-titlebar">
+              <div class="cmd-title">
+                <span class="cmd-led"></span><b>Z + SQL 命令窗口</b>
+                <span class="muted">回车执行 · 结果同窗口回显 · Tab 补全 · ↑/↓ 命令历史</span>
+              </div>
+              <div class="doc-tools">
+                <span class="badge" id="sqlReplCompletionCount">智能提示 0</span>
+                <button id="sqlReplRunBtn" class="btn primary mini">▶ 执行</button>
+                <button id="sqlReplClearEditorBtn" class="btn ghost mini">清空输入</button>
+                <button id="sqlReplHelpBtn" class="btn ghost mini">help</button>
+                <button id="sqlReplClearBtn" class="btn ghost mini">清屏</button>
+              </div>
+            </div>
+            <div class="cmd-screen" id="cmdScreen">
+              <div id="sqlReplOutput" class="cmd-history"><div class="sql-console-entry welcome">Z + SQL 命令窗口：输入 int x = 10;、std.time.LocalDate.of(2026, 12, 24);、SELECT ... 后回车，命令与结果在同一窗口依次回显；右侧实时显示全局环境的类与变量。</div></div>
+              <div class="cmd-input-line" id="cmdInputLine">
+                <span class="cmd-prompt">&gt;</span>
+                <div id="sqlReplEditor" class="zedit-repl-editor cmd-editor"></div>
+                <div id="sqlReplHints" class="sql-console-hints cmd-hints" hidden></div>
+              </div>
+            </div>
+          </section>
+          <aside class="env-panel" id="globalEnvPanel">
             <div class="col-head">
-              <h3>命令编辑窗口</h3>
-              <span class="muted">直接编辑执行，无需单行输入框</span>
+              <h3>全局环境</h3>
+              <button id="envRefreshBtn" class="btn ghost mini">刷新</button>
             </div>
-            <div id="sqlReplEditor" class="zedit-repl-editor"></div>
-            <div id="sqlReplHints" class="sql-console-hints" hidden></div>
-            <div class="repl-editor-actions">
-              <button id="sqlReplRunBtn" class="btn primary mini">▶ 执行（Ctrl+Enter）</button>
-              <button id="sqlReplClearEditorBtn" class="btn ghost mini">清空编辑</button>
-              <span class="muted">Z 语句与 SQL 混排；标准类库与上下文类自动提示，Tab / ↑ / ↓ 采纳。</span>
+            <div class="env-section">
+              <div class="env-section-head"><b>变量</b><span id="envVarCount" class="badge">0</span></div>
+              <div id="envVars" class="env-list"><div class="muted empty">暂无变量，输入 int x = 10; 回车</div></div>
             </div>
-          </div>
-          <div class="output-col">
-            <div class="col-head"><h3>执行结果</h3><button id="sqlReplClearOutBtn" class="btn ghost mini">清空</button></div>
-            <div id="sqlReplOutput" class="sql-console-output sql-repl-output"><div class="sql-console-entry welcome">Z + SQL 交互终端：在左侧窗口编辑命令，Ctrl+Enter 或点「执行」直接出结果；可输入 int x = 10;、std.time.LocalDate.of(2026, 12, 24);、SELECT ...，变量与对象同当前会话其他面板共享。</div></div>
-          </div>
+            <div class="env-section">
+              <div class="env-section-head"><b>类</b><span id="envClassCount" class="badge">0</span></div>
+              <div id="envClasses" class="env-list"><div class="muted empty">暂无运行类</div></div>
+            </div>
+          </aside>
         </div>
       </div>
 

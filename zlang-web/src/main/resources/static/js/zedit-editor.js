@@ -153,9 +153,11 @@
 
     if (engine) {
       engine.onChange(scheduleHints);
+      // 捕获阶段拦截，避免 zedit 自身把 Enter 处理成插入换行
       host.addEventListener('keydown', function (e) {
         if (e.ctrlKey && e.key === 'Enter') {
           e.preventDefault();
+          e.stopPropagation();
           hideHints();
           state.execute();
           return;
@@ -164,23 +166,46 @@
         if (state.visible && state.items.length) {
           if (e.key === 'ArrowDown') {
             e.preventDefault();
+            e.stopPropagation();
             state.index = (state.index + 1) % state.items.length;
             renderHints();
             return;
           }
           if (e.key === 'ArrowUp') {
             e.preventDefault();
+            e.stopPropagation();
             state.index = (state.index - 1 + state.items.length) % state.items.length;
             renderHints();
             return;
           }
-          if (e.key === 'Tab') {
+          if (e.key === 'Tab' || e.key === 'Enter') {
             e.preventDefault();
+            e.stopPropagation();
             accept(Math.max(0, state.index));
             return;
           }
         }
-      });
+        if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey && options.enterExecutes) {
+          e.preventDefault();
+          e.stopPropagation();
+          hideHints();
+          state.execute();
+          return;
+        }
+        if (e.key === 'ArrowUp' && options.onHistoryUp) {
+          e.preventDefault();
+          e.stopPropagation();
+          hideHints();
+          options.onHistoryUp();
+          return;
+        }
+        if (e.key === 'ArrowDown' && options.onHistoryDown) {
+          e.preventDefault();
+          e.stopPropagation();
+          hideHints();
+          options.onHistoryDown();
+        }
+      }, true);
     }
 
     return {

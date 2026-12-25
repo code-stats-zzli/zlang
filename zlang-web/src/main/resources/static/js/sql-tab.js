@@ -81,29 +81,129 @@
     next();
   }
 
+  /** 右侧全局环境：显示当前会话的 REPL 变量与运行态类。 */
+  function renderEnv(status) {
+    var varsHost = App.$('envVars');
+    var classesHost = App.$('envClasses');
+    if (!varsHost || !classesHost) return;
+    var variables = (status && status.variables) || {};
+    var varNames = Object.keys(variables);
+    App.$('envVarCount').textContent = String(varNames.length);
+    varsHost.innerHTML = '';
+    if (!varNames.length) {
+      varsHost.innerHTML = '<div class="muted empty">暂无变量，输入 int x = 10; 回车</div>';
+    } else {
+      varNames.forEach(function (name) {
+        var raw = String(variables[name]);
+        var split = raw.indexOf(' = ');
+        var type = split >= 0 ? raw.slice(0, split) : '';
+        var value = split >= 0 ? raw.slice(split + 3) : raw;
+        var row = document.createElement('div');
+        row.className = 'env-row';
+        row.innerHTML = '<b>' + App.escapeHtml(name) + '</b>'
+          + '<span class="env-type">' + App.escapeHtml(type) + '</span>'
+          + '<code>' + App.escapeHtml(value) + '</code>';
+        varsHost.appendChild(row);
+      });
+    }
+    var classes = [];
+    var sqlClasses = (status && status.sqlEngine && status.sqlEngine.classes) || [];
+    sqlClasses.forEach(function (c) {
+      if (c && c.name) {
+        classes.push({ name: c.name, detail: (c.instances != null ? c.instances + ' 实例' : 'v' + (c.version || 1)) });
+      }
+    });
+    ((status && status.sourceEngine && status.sourceEngine.classNames) || []).forEach(function (name) {
+      if (!classes.some(function (c) { return c.name === name; })) classes.push({ name: name, detail: '源码类' });
+    });
+    App.$('envClassCount').textContent = String(classes.length);
+    classesHost.innerHTML = '';
+    if (!classes.length) {
+      classesHost.innerHTML = '<div class="muted empty">暂无运行类</div>';
+    } else {
+      classes.forEach(function (c) {
+        var row = document.createElement('div');
+        row.className = 'env-row';
+        row.innerHTML = '<b>' + App.escapeHtml(c.name) + '</b><span class="env-type">' + App.escapeHtml(c.detail) + '</span>';
+        classesHost.appendChild(row);
+      });
+    }
+  }
+
   App.register('sql', {
     init: function () {
       var replOut = App.$('sqlReplOutput');
+      var cmdScreen = App.$('cmdScreen');
+      var cmdHistory = [];
+      var historyIdx = 0;
+      function scrollCmd() { if (cmdScreen) cmdScreen.scrollTop = cmdScreen.scrollHeight; }
+      function runBatch() {
+        var out = App.$('sqlOut');
+        out.textContent = '执行中…';
+        runLines(batchEditor.getValue(), null, function (results) {
+          var queries = App.queryRows(results);
+          out.textContent = queries.length ? '共 ' + queries.length + ' 条查询，结果见下方表格'
+            : App.formatSqlResults(results);
+          App.renderQueryTables('sqlResultTable', results);
+          App.refreshStatus();
+        });
+      }
+      function submitCommand() {
+        var text = String(commandEditor.getValue() || '').trim();
+        if (!text) return;
+        cmdHistory.push(text);
+        historyIdx = cmdHistory.length;
+        commandEditor.setValue('');
+        runLines(text, replOut, scrollCmd);
+        scrollCmd();
+        App.refreshStatus();
+      }
       var commandEditor = App.ZEdit.mount('sqlReplEditor', {
         hintsHost: 'sqlReplHints',
         countBadge: 'sqlReplCompletionCount',
         completions: true,
-        placeholder: '输入 Z 语句或 SQL 命令，Ctrl+Enter 执行',
-        execute: function () { runLines(commandEditor.getValue(), replOut); }
+        enterExecutes: true,
+        placeholder: '输入 Z 语句或 SQL 命令，回车执行',
+        execute: submitCommand,
+        onHistoryUp: function () {
+          if (!cmdHistory.length) return;
+          historyIdx = Math.max(0, historyIdx - 1);
+          commandEditor.setValue(cmdHistory[historyIdx]);
+          commandEditor.focus();
+        },
+        onHistoryDown: function () {
+          if (!cmdHistory.length) return;
+          historyIdx = Math.min(cmdHistory.length, historyIdx + 1);
+          commandEditor.setValue(historyIdx === cmdHistory.length ? '' : cmdHistory[historyIdx]);
+          commandEditor.focus();
+        }
       });
       var batchEditor = App.ZEdit.mount('sqlBatchEditor', {
         hintsHost: 'sqlBatchHints',
         completions: true,
-        placeholder: '输入批量 Z 源码或 SQL 脚本'
+        enterExecutes: false,
+        placeholder: '输入批量 Z 源码或 SQL 脚本（Ctrl+Enter 执行）',
+        execute: runBatch
       });
 
+      App.on('status', renderEnv);
+      App.$('envRefreshBtn').onclick = function () { App.refreshStatus(); };
+      if (cmdScreen && window.MutationObserver) {
+        new MutationObserver(scrollCmd).observe(replOut, { childList: true, subtree: true, characterData: true });
+      }
+      if (cmdScreen) {
+        cmdScreen.onclick = function (e) {
+          if (!e.target.closest || !e.target.closest('.sql-console-hints')) commandEditor.focus();
+        };
+      }
+
       App.Repl.bindGroupFilter(App.$('sqlReplGroup'), App.$('sqlReplScenarios'), replOut);
-      App.$('sqlReplRunBtn').onclick = function () { runLines(commandEditor.getValue(), replOut); };
+      App.$('sqlReplRunBtn').onclick = submitCommand;
       App.$('sqlReplClearEditorBtn').onclick = function () { commandEditor.setValue(''); commandEditor.focus(); };
-      App.$('sqlReplHelpBtn').onclick = function () { App.Repl.submit('help', replOut); };
+      App.$('sqlReplHelpBtn').onclick = function () { App.Repl.submit('help', replOut); scrollCmd(); };
       App.$('sqlReplClearBtn').onclick = function () {
         replOut.innerHTML = '<div class="sql-console-entry welcome">'
-          + 'Z + SQL 交互终端：在左侧窗口编辑命令，Ctrl+Enter 或点「执行」直接出结果。'
+          + 'Z + SQL 命令窗口：输入命令回车执行，命令与结果在同一窗口依次回显。'
           + '</div>';
       };
 
@@ -129,17 +229,7 @@
         if (extra.length) fillExamples(SQL_EXAMPLES.concat(extra));
       });
 
-      App.$('runSqlBtn').onclick = function () {
-        var out = App.$('sqlOut');
-        out.textContent = '执行中…';
-        runLines(batchEditor.getValue(), null, function (results) {
-          var queries = App.queryRows(results);
-          out.textContent = queries.length ? '共 ' + queries.length + ' 条查询，结果见下方表格'
-            : App.formatSqlResults(results);
-          App.renderQueryTables('sqlResultTable', results);
-          App.refreshStatus();
-        });
-      };
+      App.$('runSqlBtn').onclick = runBatch;
       App.$('clearSqlEditorBtn').onclick = function () { batchEditor.setValue(''); batchEditor.focus(); };
       App.$('clearSqlOut').onclick = function () {
         App.$('sqlOut').textContent = '';
