@@ -76,6 +76,7 @@ EXIT;
 ```bash
 --src <path>     # 指定源码文件，可重复
 --dir <path>     # SQL 运行目录，默认 .zrun
+--fresh          # 执行前清空运行目录，从干净世界开始
 --sql "..."      # 非交互执行内联 SQL 后退出
 --file <path>    # 执行 SQL 文件后退出
 --no-run         # 只加载类，不执行源码 main()

@@ -5,7 +5,11 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Properties;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * 运行目录编排：一个 .zrun 目录就是一轮运行世界。
@@ -28,6 +32,20 @@ public final class RuntimeDirectory {
         this.log = new CommandLog(root);
         this.snapshot = new Snapshot(root);
         this.meta = root.resolve("meta.properties");
+    }
+
+    /** 清空运行目录（用于 --fresh 从干净状态开始），保留根目录本身。 */
+    public void clear() throws IOException {
+        if (!Files.exists(root)) return;
+        if (root.toAbsolutePath().normalize().getNameCount() == 0) {
+            throw new IOException("拒绝清空文件系统根目录");
+        }
+        try (Stream<Path> paths = Files.walk(root)) {
+            List<Path> entries = paths.sorted(Comparator.reverseOrder()).collect(Collectors.toList());
+            for (Path p : entries) {
+                if (!p.equals(root)) Files.deleteIfExists(p);
+            }
+        }
     }
 
     public void initialize() throws IOException {

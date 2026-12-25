@@ -4,6 +4,7 @@ import z.db.data.engine.Repl;
 import z.db.data.engine.SqlEngine;
 import z.db.data.engine.SqlResult;
 import z.db.data.sql.SqlStatements;
+import z.db.data.store.RuntimeDirectory;
 
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -13,6 +14,7 @@ import java.nio.file.Paths;
  *   java -cp z.jar z.db.data.sql.ZsqlMain --dir .zrun           交互模式
  *   java -cp z.jar z.db.data.sql.ZsqlMain --dir .zrun --file a.sql   批处理
  *   java -cp z.jar z.db.data.sql.ZsqlMain --dir .zrun "SQL..."  单条命令
+ *   java -cp z.jar z.db.data.sql.ZsqlMain --dir .zrun --fresh "SQL..."  清空运行目录后执行
  * 兼容入口 z.sql.Main 会转发到这里。
  */
 public final class ZsqlMain {
@@ -20,8 +22,12 @@ public final class ZsqlMain {
         Path dir = Paths.get(".zrun");
         Path file = null;
         String inline = null;
+        boolean fresh = false;
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
+                case "--fresh":
+                    fresh = true;
+                    break;
                 case "--dir":
                     if (i + 1 >= args.length) { System.err.println("--dir 缺少目录参数"); return; }
                     dir = Paths.get(args[++i]);
@@ -36,6 +42,7 @@ public final class ZsqlMain {
             }
         }
 
+        if (fresh) new RuntimeDirectory(dir).clear();
         SqlEngine engine = SqlEngine.open(dir, System.out::println);
         Repl repl = new Repl(engine);
         if (file != null) {
