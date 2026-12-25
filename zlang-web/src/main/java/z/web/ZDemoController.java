@@ -115,6 +115,12 @@ public class ZDemoController {
                 str(body, "sessionId"), str(body, "path"), str(body, "source"))));
     }
 
+    /** 停止常驻服务进程（一次性运行不会停留在此接口）。 */
+    @PostMapping("/workspace/stop")
+    public Map<String, Object> stopProcess(@RequestBody Map<String, Object> body) {
+        return call(() -> ok("process", service.stopProcess(str(body, "id"))));
+    }
+
     /** 加载源码并调用顶层函数。 */
     @PostMapping("/invoke")
     public Map<String, Object> invoke(@RequestBody Map<String, Object> body) {

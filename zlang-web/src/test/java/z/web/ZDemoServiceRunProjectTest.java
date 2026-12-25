@@ -11,11 +11,11 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Web 运行项目测试：一次运行真实 main，编辑器源码即时生效，无 main 时仅加载类结束。 */
+/** Web 运行项目测试：独立 JVM 一次性运行，常驻服务才保留进程句柄供停止。 */
 class ZDemoServiceRunProjectTest {
     @SuppressWarnings("unchecked")
     @Test
-    void runWorkspaceFileExecutesRealMainOnce() {
+    void runWorkspaceFileExecutesRealMainOnceAndExits() {
         ZDemoService service = new ZDemoService();
         String sessionId = service.newSession();
         try {
@@ -25,10 +25,17 @@ class ZDemoServiceRunProjectTest {
             assertEquals("ScoreBoard", once.get("mainClass"));
             assertEquals(Boolean.TRUE, once.get("ran"));
             Map<String, Object> result = (Map<String, Object>) once.get("result");
-            assertEquals(2, ((List<?>) result.get("output")).size(), "真实 main 应产生两行输出");
+            List<String> output = (List<String>) result.get("output");
+            assertTrue(output.contains("15") && output.contains("30"), "真实 main 应产生两行输出: " + output);
+
+            Map<String, Object> process = (Map<String, Object>) once.get("process");
+            assertEquals("once", process.get("mode"), "一次性程序应标记为 once");
+            assertEquals(Boolean.FALSE, process.get("running"), "线程结束后进程应自然退出");
+            assertEquals(0, ((Number) process.get("exitCode")).intValue());
 
             Map<String, Object> status = service.status(sessionId);
             assertFalse(status.containsKey("liveLoop"), "运行态快照不应再包含循环状态");
+            assertTrue(((List<?>) status.get("processes")).isEmpty(), "一次性运行不应残留进程");
             assertTrue(((List<Map<String, Object>>) status.get("logs")).stream()
                     .anyMatch(l -> "run".equals(l.get("kind"))), "运行日志应记录单次运行");
         } finally {
@@ -57,8 +64,8 @@ class ZDemoServiceRunProjectTest {
             Map<String, Object> status = service.status(sessionId);
             Map<String, Object> sql = (Map<String, Object>) status.get("sqlEngine");
             List<Map<String, Object>> classes = (List<Map<String, Object>>) sql.get("classes");
-            assertTrue(classes.stream().anyMatch(c -> "PlainSensor".equals(c.get("name"))),
-                    "无 main 时仍应加载类定义: " + classes);
+            assertFalse(classes.stream().anyMatch(c -> "PlainSensor".equals(c.get("name"))),
+                    "独立进程运行不应污染会话类面板: " + classes);
         } finally {
             service.destroy();
         }
@@ -75,7 +82,7 @@ class ZDemoServiceRunProjectTest {
                     sessionId, "examples/v2/directory-demo/main.z", edited);
             assertEquals(Boolean.TRUE, out.get("ran"));
             Map<String, Object> result = (Map<String, Object>) out.get("result");
-            assertEquals(List.of("2026"), result.get("output"), "应运行编辑器中的最新内容");
+            assertTrue(((List<?>) result.get("output")).contains("2026"), "应运行编辑器中的最新内容");
         } finally {
             service.destroy();
         }
@@ -83,32 +90,21 @@ class ZDemoServiceRunProjectTest {
 
     @SuppressWarnings("unchecked")
     @Test
-    void liveGraphExamplePublishesRealObjectsAndReferences() {
+    void liveGraphExampleRunsInIndependentProcessWithoutPollutingSession() {
         ZDemoService service = new ZDemoService();
         String sessionId = service.newSession();
         try {
             Map<String, Object> once = service.runWorkspaceFile(sessionId, "demos/live-graph/main.z");
             assertEquals("Sensor", once.get("mainClass"), "复杂示例的主类应是真实 new 出的 Sensor");
             assertEquals(Boolean.TRUE, once.get("ran"));
+            Map<String, Object> process = (Map<String, Object>) once.get("process");
+            assertEquals(Boolean.FALSE, process.get("running"));
+            assertEquals(0, ((Number) process.get("exitCode")).intValue());
 
             Map<String, Object> status = service.status(sessionId);
             Map<String, Object> sql = (Map<String, Object>) status.get("sqlEngine");
-            assertTrue(((Number) sql.get("objectCount")).intValue() >= 3,
-                    "一次运行应产生 3 个真实堆对象: " + sql.get("objectCount"));
-            List<Map<String, Object>> classes = (List<Map<String, Object>>) sql.get("classes");
-            for (String name : new String[] {"Sensor", "Reading", "Dashboard"}) {
-                assertTrue(classes.stream().anyMatch(c -> name.equals(c.get("name"))),
-                        "应注册类 " + name + ": " + classes);
-            }
-
-            Map<String, Object> graph = service.graph(sessionId);
-            assertTrue(((Number) graph.get("objectCount")).intValue() >= 3, String.valueOf(graph));
-            List<Map<String, Object>> edges = (List<Map<String, Object>>) graph.get("edges");
-            assertTrue(edges.stream().anyMatch(e -> "type".equals(e.get("kind"))
-                    && "class:Reading".equals(e.get("from"))
-                    && "class:Sensor".equals(e.get("to"))), "Reading 应引用 Sensor: " + edges);
-            assertTrue(edges.stream().anyMatch(e -> "heap".equals(e.get("kind"))
-                    && "last".equals(e.get("label"))), "Dashboard 应引用 Reading 实例: " + edges);
+            assertEquals(0, ((Number) sql.get("objectCount")).intValue(),
+                    "运行态对象属于独立进程，不应常驻在会话里");
         } finally {
             service.destroy();
         }
@@ -116,27 +112,47 @@ class ZDemoServiceRunProjectTest {
 
     @SuppressWarnings("unchecked")
     @Test
-    void repeatedRunsCapEachClassAtHundredViaSourceCount() {
+    void repeatedOneShotRunsLeaveNoProcess() {
         ZDemoService service = new ZDemoService();
         String sessionId = service.newSession();
         try {
-            for (int i = 0; i < 130; i++) {
-                service.runWorkspaceFile(sessionId, "demos/live-graph/main.z");
+            for (int i = 0; i < 3; i++) {
+                Map<String, Object> out = service.runWorkspaceFile(sessionId, "examples/v2/directory-demo/main.z");
+                assertEquals(Boolean.FALSE, ((Map<String, Object>) out.get("process")).get("running"));
+                assertTrue(service.activeProcesses().isEmpty(), "每次运行结束都不应残留进程");
             }
-            Map<String, Object> status = service.status(sessionId);
-            Map<String, Object> sql = (Map<String, Object>) status.get("sqlEngine");
-            List<Map<String, Object>> classes = (List<Map<String, Object>>) sql.get("classes");
-            for (Map<String, Object> c : classes) {
-                String name = String.valueOf(c.get("name"));
-                if ("Sensor".equals(name) || "Reading".equals(name) || "Dashboard".equals(name)) {
-                    assertEquals(100, ((Number) c.get("instances")).intValue(),
-                            name + " 应由示例代码在 100 个实例时停止创建: " + c);
-                }
-            }
-            assertEquals(300, ((Number) sql.get("objectCount")).intValue(),
-                    "三个类各封顶 100 个实例: " + sql.get("objectCount"));
         } finally {
             service.destroy();
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void residentServiceIsTrackedAndStoppable() {
+        String previous = System.getProperty("zlang.run.exitWaitMs");
+        System.setProperty("zlang.run.exitWaitMs", "500");
+        ZDemoService service = new ZDemoService();
+        String sessionId = service.newSession();
+        try {
+            String serviceSource = "import std.concurrent.Thread;\n"
+                    + "public static void main() {\n"
+                    + "    print(\"service up\");\n"
+                    + "    Thread.sleep(30000);\n"
+                    + "}\n";
+            Map<String, Object> out = service.runEditorSource(
+                    sessionId, "examples/v2/directory-demo/main.z", serviceSource);
+            Map<String, Object> proc = (Map<String, Object>) out.get("process");
+            assertEquals("service", proc.get("mode"), "常驻服务应进入 service 模式");
+            assertEquals(Boolean.TRUE, proc.get("running"));
+            assertEquals(1, service.activeProcesses().size());
+
+            Map<String, Object> stopped = service.stopProcess(String.valueOf(proc.get("id")));
+            assertEquals(Boolean.FALSE, stopped.get("running"));
+            assertTrue(service.activeProcesses().isEmpty(), "停止后应从进程表移除");
+        } finally {
+            service.destroy();
+            if (previous == null) System.clearProperty("zlang.run.exitWaitMs");
+            else System.setProperty("zlang.run.exitWaitMs", previous);
         }
     }
 

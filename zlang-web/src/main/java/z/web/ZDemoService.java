@@ -25,6 +25,7 @@ import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -51,6 +52,9 @@ public class ZDemoService implements DisposableBean {
             "\\b(?:public\\s+)?static\\s+void\\s+main\\s*\\(\\s*\\)");
 
     private final ConcurrentHashMap<String, ZHost> sessions = new ConcurrentHashMap<>();
+    /** 仅保存仍存活的常驻服务进程；一次性运行结束后立即移除，不占内存。 */
+    private final ConcurrentHashMap<String, ZRunProcess> runningProcesses = new ConcurrentHashMap<>();
+    private final AtomicLong runIds = new AtomicLong(1);
 
     private ZHost host(String sessionId) {
         String id = sessionId == null || sessionId.trim().isEmpty() ? "default" : sessionId;
@@ -425,23 +429,22 @@ public class ZDemoService implements DisposableBean {
         return declared.find() ? declared.group(1) : null;
     }
 
-    /** 运行项目 / 主类：按真实工作目录 .z 文件加载依赖并运行一次 main；没有 main 时仅加载类后结束。 */
+    /** 运行项目 / 主类：启动独立 JVM 进程运行真实 main；没有 main 时直接结束。 */
     public Map<String, Object> runWorkspaceFile(String sessionId, String path) {
-        return runWorkspaceOnce(host(sessionId), path, null);
+        return runWorkspaceOnce(sessionId, path, null);
     }
 
     /** 运行编辑器当前源码：以编辑器内容作为入口，叠加同目录其他源码的类定义。 */
     public Map<String, Object> runEditorSource(String sessionId, String path, String source) {
-        return runWorkspaceOnce(host(sessionId), path, source);
+        return runWorkspaceOnce(sessionId, path, source);
     }
 
     /**
-     * 加载入口 .z 与同目录非 main 依赖并执行一次真实 main。
-     * editorSource 非空时优先采用编辑器内容，让改完即跑在编辑器内生效；
-     * 找不到 main() 时只加载类、不伪造入口、不报错，直接运行结束。
+     * 合并入口 .z 与同目录非 main 依赖，交给独立 JVM 进程执行。
+     * 会话不承载程序运行态：线程结束后进程自然退出，只有常驻服务才保留进程句柄。
      */
     @SuppressWarnings("unchecked")
-    private Map<String, Object> runWorkspaceOnce(ZHost h, String path, String editorSource) {
+    private Map<String, Object> runWorkspaceOnce(String sessionId, String path, String editorSource) {
         Path target = workspacePath(path);
         if (!Files.isRegularFile(target) || !path.endsWith(".z")) {
             throw new IllegalArgumentException("不是 .z 源码文件: " + path);
@@ -479,7 +482,6 @@ public class ZDemoService implements DisposableBean {
             }
         }
 
-        List<String> selected = new ArrayList<>();
         List<String> dependencies = new ArrayList<>();
         for (Map<String, Object> file : files) {
             String candidate = String.valueOf(file.get("path"));
@@ -491,6 +493,7 @@ public class ZDemoService implements DisposableBean {
             dependencies.add(candidate);
         }
         Collections.sort(dependencies);
+        List<String> selected = new ArrayList<>();
         selected.add(entry == null ? rel : entry);
         selected.addAll(dependencies);
 
@@ -505,28 +508,23 @@ public class ZDemoService implements DisposableBean {
                 throw new IllegalStateException("读取源码失败: " + file, e);
             }
         }
+
         boolean hasMain = entryContent != null && MAIN_PATTERN.matcher(entryContent).find();
-        Map<String, Object> loaded;
-        Map<String, Object> executed;
-        if (hasMain) {
-            loaded = h.load(combined.toString());
-            executed = h.run();
-        } else {
-            // 没有 main() 时不伪造入口，按完整 class 块注册到运行态后直接结束
-            loaded = loadClassesOnly(h, combined.toString());
-            executed = new LinkedHashMap<>();
-            executed.put("output", new ArrayList<String>());
-            executed.put("return", null);
-            executed.put("skipped", true);
-        }
-        // main 里真实 new 出的对象并入统一数据平面，SQL / 类实例 / 关系图都能实时看到。
-        Map<String, Object> published = h.publishSourceObjects();
         String mainClass = hasMain ? mainClassOfSource(entryContent) : null;
-        String message = "运行 " + rel
-                + (hasMain ? " · 入口 " + entry + " · 主类 " + (mainClass == null ? "main()" : mainClass)
-                        : " · 未发现 main() 入口，仅加载类")
-                + " · 加载 " + selected.size() + " 个源码"
-                + " · 堆对象 +" + published.get("objectsAdded") + "（共 " + published.get("objectCount") + "）";
+        Map<String, Object> process = hasMain
+                ? launchProcess(rel, mainClass, combined.toString())
+                : new LinkedHashMap<>();
+        ZHost h = host(sessionId);
+        String message;
+        if (!hasMain) {
+            message = "运行 " + rel + " · 未发现 main() 入口，未启动进程，运行结束";
+        } else if (Boolean.TRUE.equals(process.get("running"))) {
+            message = "运行 " + rel + " · 主类 " + (mainClass == null ? "main()" : mainClass)
+                    + " · 常驻服务进程已启动（可停止）";
+        } else {
+            message = "运行 " + rel + " · 主类 " + (mainClass == null ? "main()" : mainClass)
+                    + " · 独立进程已退出（码 " + process.get("exitCode") + "）";
+        }
         h.log("run", message);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("path", rel);
@@ -534,36 +532,50 @@ public class ZDemoService implements DisposableBean {
         out.put("mainClass", mainClass);
         out.put("ran", hasMain);
         out.put("files", selected);
-        out.put("loaded", loaded);
-        out.put("result", executed);
-        out.put("published", published);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("output", process.getOrDefault("output", new ArrayList<String>()));
+        result.put("skipped", !hasMain);
+        out.put("result", result);
+        out.put("process", process);
         out.put("message", message);
         return out;
     }
 
-    /** 仅按完整 class 块注册类，不补 main、不执行入口（走 SQL Parser + Sema）。 */
-    private static Map<String, Object> loadClassesOnly(ZHost h, String source) {
-        List<Map<String, Object>> created = new ArrayList<>();
-        for (Map.Entry<String, String> e : SourceClasses.extract(source).entrySet()) {
-            String ddl = "CREATE OR REPLACE CLASS " + e.getKey() + " FROM SOURCE $$" + e.getValue() + "$$;";
-            List<Map<String, Object>> results = h.sql(ddl);
-            boolean ok = !results.isEmpty();
-            for (Map<String, Object> r : results) {
-                if (!Boolean.TRUE.equals(r.get("ok"))) ok = false;
-            }
-            Map<String, Object> c = new LinkedHashMap<>();
-            c.put("class", e.getKey());
-            c.put("sql", ddl);
-            c.put("ok", ok);
-            created.add(c);
+    /** 启动独立 JVM；进程自然退出则不登记，常驻服务则登记供停止。 */
+    private Map<String, Object> launchProcess(String path, String mainClass, String source) {
+        String id = "run-" + runIds.getAndIncrement();
+        try {
+            ZRunProcess run = ZRunProcess.start(id, path, mainClass, source, projectRoot());
+            Map<String, Object> snapshot = run.snapshot();
+            if (run.isRunning()) runningProcesses.put(id, run);
+            return snapshot;
+        } catch (Exception e) {
+            throw new IllegalStateException("启动独立运行进程失败: " + describe(e), e);
         }
-        h.logSql("[运行项目] 仅类加载", !created.isEmpty(),
-                "注册 " + created.size() + " 个类，未发现 main() 入口，运行结束");
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("loaded", true);
-        out.put("classes", created.size());
-        out.put("created", created);
-        return out;
+    }
+
+    /** 停止常驻服务进程。 */
+    public Map<String, Object> stopProcess(String id) {
+        ZRunProcess run = runningProcesses.remove(id);
+        if (run == null) {
+            Map<String, Object> missing = new LinkedHashMap<>();
+            missing.put("id", id);
+            missing.put("running", false);
+            missing.put("error", "进程不存在或已退出");
+            return missing;
+        }
+        run.stop();
+        return run.snapshot();
+    }
+
+    /** 当前仍存活的常驻服务进程列表（一次性运行不会出现在这里）。 */
+    public List<Map<String, Object>> activeProcesses() {
+        List<Map<String, Object>> list = new ArrayList<>();
+        for (ZRunProcess run : runningProcesses.values()) {
+            if (run.isRunning()) list.add(run.snapshot());
+            else runningProcesses.remove(run.id());
+        }
+        return list;
     }
 
     /** 读取工作目录下某个 .z 文件的内容（安全路径）。 */
@@ -647,6 +659,7 @@ public class ZDemoService implements DisposableBean {
         ZHost session = host(sessionId);
         Map<String, Object> snapshot = session.runtimeSnapshot();
         snapshot.put("variables", session.shellVariables());
+        snapshot.put("processes", activeProcesses());
         return snapshot;
     }
 
@@ -854,6 +867,8 @@ public class ZDemoService implements DisposableBean {
 
     @Override
     public void destroy() {
+        for (ZRunProcess run : runningProcesses.values()) run.stop();
+        runningProcesses.clear();
         sessions.clear();
     }
 }
