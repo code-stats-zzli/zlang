@@ -55,8 +55,14 @@
     }
 
     function setValue(text) {
-      if (engine) engine.setJSON(textToDoc(text));
-      else host.textContent = text == null ? '' : String(text);
+      var plain = text == null ? '' : String(text);
+      if (engine) {
+        engine.setJSON(window.ZHighlight
+          ? window.ZHighlight.toZeditDoc(plain)
+          : textToDoc(plain));
+      } else {
+        host.textContent = plain;
+      }
       hideHints();
     }
 

@@ -238,6 +238,13 @@ textarea:focus { border-color: var(--accent); }
   flex: 1 1 auto; min-height: 140px; max-height: 460px; overflow: auto;
 }
 .code-editor .zedit-editor, .code-editor:focus, .code-editor:focus-within { outline: none; min-height: 100%; border: none; box-shadow: none; }
+/* Z 语言语法高亮插件：zedit 以 .mark-* 类渲染 marks，仅作用于三个编辑区 */
+#codeFileView .mark-bold, #sqlReplEditor .mark-bold, #sqlBatchEditor .mark-bold { color: #c792ea; font-weight: 600; }
+#codeFileView .mark-code, #sqlReplEditor .mark-code, #sqlBatchEditor .mark-code { color: #82aaff; background: transparent; padding: 0; font-family: inherit; }
+#codeFileView .mark-italic, #sqlReplEditor .mark-italic, #sqlBatchEditor .mark-italic { color: #64748b; font-style: italic; }
+#codeFileView .mark-bold.mark-italic, #sqlReplEditor .mark-bold.mark-italic, #sqlBatchEditor .mark-bold.mark-italic { color: #c3e88d; font-style: normal; font-weight: 600; }
+#codeFileView .mark-code.mark-italic, #sqlReplEditor .mark-code.mark-italic, #sqlBatchEditor .mark-code.mark-italic { color: #f78c6c; font-style: normal; }
+#codeFileView .mark-code.mark-bold, #sqlReplEditor .mark-code.mark-bold, #sqlBatchEditor .mark-code.mark-bold { color: #ffcb6b; font-weight: 600; }
 .code-pane #codeFileHints { position: absolute; left: 8px; right: 8px; top: 44px; bottom: auto; margin-top: 0; max-height: 150px; }
 .code-pane .muted { flex: 0 0 auto; }
 

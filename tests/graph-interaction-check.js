@@ -334,8 +334,8 @@ vm.runInNewContext(docCode, {
 App.modules.sqlDoc.init();
 const docList = App.$('sqlDocList');
 const docCats = App.$('sqlDocCats');
-ok(docList.children.length === 24, 'SQL 手册应列出全部 24 条已实现命令');
-ok(String(App.$('sqlDocSummary').textContent).indexOf('命令 24 条') >= 0, '应显示命令总数');
+ok(docList.children.length === 25, 'SQL 手册应列出全部 25 条已实现命令');
+ok(String(App.$('sqlDocSummary').textContent).indexOf('命令 25 条') >= 0, '应显示命令总数');
 ok(docCats.children.length === 6, '分类按钮应为全部 + 5 个分类');
 const createCard = docList.children.find(function (card) {
   const head = card.children.find(function (el) { return el.className === 'doc-card-head'; });
@@ -359,7 +359,7 @@ fillBtn.onclick();
 ok(App.$('runtimeSqlCode').value === examplePre.textContent, '填入 SQL 执行应写入完整示例');
 const ddlCat = docCats.children.find(function (b) { return String(b.textContent).indexOf('DDL') === 0; });
 ddlCat.onclick();
-ok(docList.children.length === 8, '点击 DDL 分类应只显示该类命令');
+ok(docList.children.length === 9, '点击 DDL 分类应只显示该类命令');
 App.$('sqlDocCopyAllBtn').onclick();
 ok(copied[copied.length - 1].indexOf('CREATE OR REPLACE CLASS DocCounter') >= 0, '复制全部示例应包含全部示例');
 
@@ -467,6 +467,31 @@ ok(html.indexOf('id="graphHideBuiltin"') >= 0, '关系图工具栏应有隐藏 S
 ok(cssText.indexOf('.graph-toggle') >= 0, '隐藏 String 开关应有样式');
 ok(code.indexOf('n.builtin') >= 0 && code.indexOf('visibleIds') >= 0,
   '关系图应根据 builtin 标记过滤 String 节点与关联边');
+
+// Z 语言语法高亮插件：分词无损、marks 合法、覆盖主要语法类别
+const hlWindow = {};
+vm.runInNewContext(scriptCodes['z-highlight.js'], { window: hlWindow });
+const hlSample = 'public class Demo { // hi\n  int x = 42;\n  String s = "Z";\n}';
+const hlDoc = JSON.parse(hlWindow.ZHighlight.toZeditDoc(hlSample));
+const hlRestored = hlDoc.children.map(function (p) {
+  return p.children.map(function (t) { return t.text; }).join('');
+}).join('\n');
+ok(hlRestored === hlSample, '高亮文档文本应与原文逐字节一致');
+const allowedMarks = new Set(['bold', 'italic', 'strike', 'code', 'link']);
+ok(hlDoc.children.every(function (p) {
+  return p.children.every(function (t) {
+    return t.marks.every(function (m) { return allowedMarks.has(m.type); });
+  });
+}), '高亮 marks 必须全部是 zedit 允许的类型');
+const hlHtml = hlWindow.ZHighlight.highlightHtml(hlSample);
+ok(hlHtml.indexOf('zh-kw') >= 0 && hlHtml.indexOf('zh-com') >= 0
+  && hlHtml.indexOf('zh-str') >= 0 && hlHtml.indexOf('zh-num') >= 0,
+  'HTML 高亮应覆盖关键字、注释、字符串与数字');
+ok(html.indexOf('js/z-highlight.js') >= 0 && scriptCodes['zedit-editor.js'].indexOf('ZHighlight') >= 0,
+  '首页应加载高亮插件并由 zedit 适配器接入');
+ok(cssText.indexOf('.mark-bold') >= 0 && cssText.indexOf('.mark-code') >= 0
+  && cssText.indexOf('.mark-italic') >= 0,
+  '高亮样式应匹配 zedit 的 .mark-* 渲染类');
 
 console.log('graph interaction checks: ' + checks + '/' + checks + ' passed');
 process.exit(0);
