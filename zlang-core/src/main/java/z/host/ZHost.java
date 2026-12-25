@@ -128,6 +128,23 @@ public final class ZHost {
                 + "}$$;\n"
                 + "RUN CLASS Acc CALL bump(2);\n"
                 + "RUN SOURCE $$public static void main() { print(42); }$$;"));
+        list.add(example("sql-self-evolve", "SQL · 程序自迭代与事务回滚", "sql",
+                "CREATE OR REPLACE CLASS Evolver (generation int DEFAULT 0);\n"
+                + "INSERT INTO Evolver (generation) VALUES (0) RETURN OID;\n"
+                + "ALTER CLASS Evolver ADD METHOD policy AS $$public int policy(int x) { return x + 1; }$$;\n"
+                + "RUN CLASS Evolver CALL policy(10);\n"
+                + "BEGIN;\n"
+                + "ALTER CLASS Evolver DROP METHOD policy;\n"
+                + "ALTER CLASS Evolver ADD METHOD policy AS $$public int policy(int x) { return x * 3; }$$;\n"
+                + "RUN CLASS Evolver CALL policy(10);\n"
+                + "ROLLBACK;\n"
+                + "BEGIN;\n"
+                + "ALTER CLASS Evolver DROP METHOD policy;\n"
+                + "ALTER CLASS Evolver ADD METHOD policy AS $$public int policy(int x) { return x * 3; }$$;\n"
+                + "UPDATE Evolver SET generation = 1 WHERE OID = @1;\n"
+                + "RUN CLASS Evolver CALL policy(10);\n"
+                + "COMMIT;\n"
+                + "DESCRIBE CLASS Evolver;"));
         return list;
     }
 

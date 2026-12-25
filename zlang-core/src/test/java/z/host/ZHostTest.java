@@ -129,4 +129,20 @@ class ZHostTest {
         Map<String, Object> executed = host.resetSource();
         assertTrue(String.valueOf(executed.get("output")).contains("11"), String.valueOf(executed));
     }
+
+    @Test
+    void builtinSelfEvolutionExampleRuns() {
+        ZHost host = new ZHost(tempDir.resolve("zrun-self-evolve"));
+        Map<String, Object> example = host.examples().stream()
+                .filter(e -> "sql-self-evolve".equals(e.get("id")))
+                .findFirst().orElseThrow(() -> new AssertionError("缺少自迭代内置示例"));
+        List<Map<String, Object>> results = host.sql(String.valueOf(example.get("content")));
+        for (int i = 0; i < results.size(); i++) {
+            assertTrue(Boolean.TRUE.equals(results.get(i).get("ok")), i + ": " + results.get(i));
+        }
+        assertTrue(String.valueOf(results.get(results.size() - 1).get("rows")).contains("generation:int"),
+                String.valueOf(results.get(results.size() - 1)));
+        assertTrue(String.valueOf(results.get(results.size() - 1).get("rows")).contains("policy(int)int"),
+                String.valueOf(results.get(results.size() - 1)));
+    }
 }
