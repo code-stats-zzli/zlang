@@ -129,7 +129,7 @@ final class ZRunProcess {
     Map<String, Object> snapshot() {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", id);
-        m.put("pid", process.pid());
+        m.put("pid", processPid());
         m.put("path", path);
         m.put("mainClass", mainClass);
         m.put("mode", mode());
@@ -145,6 +145,16 @@ final class ZRunProcess {
     private String mode() {
         if (interactiveOnly) return "interactive";
         return running ? "service" : "once";
+    }
+
+    /** Process.pid() 为 Java 9+ API；用反射兼容 Java 8 编译，Java 9+ 运行仍返回真实 PID。 */
+    private Long processPid() {
+        try {
+            Object pid = Process.class.getMethod("pid").invoke(process);
+            return pid instanceof Number ? ((Number) pid).longValue() : null;
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     private void finish(Integer code, String reason) {
