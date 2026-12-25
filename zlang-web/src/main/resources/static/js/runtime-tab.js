@@ -123,6 +123,7 @@
       // 顶层运行控制：当前工作目录即主项目空间，下拉配置主类后点「运行」执行一次
       App.$('runTargetSelect').onchange = selectRunTarget;
       App.$('runProjectBtn').onclick = runSelectedProject;
+      App.$('stopProcessBtn').onclick = stopActiveProcesses;
       loadRunTargets();
 
       // 代码页：zedit 目录树 + zedit 编辑区（带标准类库与上下文补全），只按完整类加载
@@ -295,13 +296,38 @@
         return;
       }
       var r = data.result || {};
-      setRunState(r.ran ? '已运行 · ' + (r.mainClass || 'main()') : '已加载类 · 无 main()');
+      setRunState(runStateOf(r), runMessageOf(r));
       var badge = App.$('runMainClass');
       badge.textContent = '已运行 · ' + (target.label || target.mainClass || baseName(target.id));
       badge.title = target.title || target.path || target.id;
       activateLogTab('logs');
       App.refreshStatus();
     });
+  }
+
+  /** 一次性运行自然退出，常驻服务才标记为运行中并给出停止入口。 */
+  function runStateOf(r) {
+    var p = r.process || {};
+    if (p.running) return '服务运行中 · 可停止';
+    if (!r.ran) return '无 main() · 已结束';
+    return '进程已退出 · 码 ' + (p.exitCode == null ? '?' : p.exitCode);
+  }
+
+  function runMessageOf(r) {
+    return r.message || runStateOf(r);
+  }
+
+  function stopActiveProcesses() {
+    var btn = App.$('stopProcessBtn');
+    var processes = (currentStatus && currentStatus.processes) || [];
+    if (!processes.length) return;
+    processes.forEach(function (p) {
+      App.api('/api/workspace/stop', { id: p.id }, function () {
+        setRunState('服务已停止', '常驻服务进程已停止，内存已释放');
+        App.refreshStatus();
+      });
+    });
+    if (btn) btn.disabled = true;
   }
 
   function setRunState(text, full) {
@@ -362,7 +388,7 @@
       return;
     }
     var r = data.result || {};
-    setRunState(r.ran ? '已运行 · ' + (r.mainClass || baseName(path)) : '已加载类 · 无 main()');
+    setRunState(runStateOf(r), runMessageOf(r));
     activateLogTab('logs');
     App.refreshStatus();
   }
@@ -605,12 +631,21 @@
     App.$('runtimeClock').textContent = status.at ? App.formatTime(status.at) : '--:--:--';
     App.$('statusText').textContent = '会话 ' + (App.sessionId || '') + ' · 类 ' + lastSql.classCount
       + ' · 对象 ' + lastSql.objectCount + ' · ' + (lastSource.lastRun || '未运行');
+    var processes = status.processes || [];
+    var stopBtn = App.$('stopProcessBtn');
+    if (stopBtn) { stopBtn.hidden = !processes.length; stopBtn.disabled = false; }
     var runLogs = (status.logs || []).filter(function (l) { return l.kind === 'run'; });
     var lastRun = runLogs.length ? runLogs[runLogs.length - 1].message : '运行就绪';
-    var shortRun = lastRun === '运行就绪' ? lastRun
-      : lastRun.replace(/^运行 \S+/, '已运行').replace(/ · 入口 \S+/, '')
-        .replace(/ · 加载 \d+ 个源码.*$/, '');
-    setRunState(shortRun.length > 40 ? shortRun.slice(0, 40) + '…' : shortRun, lastRun);
+    if (processes.length) {
+      setRunState('服务运行中 · ' + processes.length + ' 个', lastRun);
+      App.$('statusSummary').className = 'badge on';
+    } else {
+      var shortRun = lastRun === '运行就绪' ? lastRun
+        : (lastRun.indexOf('独立进程已退出') >= 0 ? '进程已退出 · 码 ' + (lastRun.match(/码 (\d+)/) || [])[1]
+          : (lastRun.indexOf('未启动进程') >= 0 ? '无 main() · 已结束' : lastRun));
+      setRunState((shortRun || '').length > 36 ? shortRun.slice(0, 36) + '…' : shortRun, lastRun);
+      App.$('statusSummary').className = 'badge';
+    }
     App.$('classSummary').textContent = '类 ' + (lastSql.classCount || 0) + ' · 对象 ' + (lastSql.objectCount || 0);
 
     syncFileClass(true);
@@ -817,6 +852,11 @@
       runtimeLines.push('── 执行记录（与运行日志合并） ──');
       runtimeLines = runtimeLines.concat(execLines);
     }
+    (status.processes || []).forEach(function (p) {
+      if (runtimeLines.length) runtimeLines.push('');
+      runtimeLines.push('── 常驻服务进程 ' + (p.id || '') + ' · ' + (p.path || '') + '（可停止） ──');
+      (p.output || []).forEach(function (line) { runtimeLines.push(line); });
+    });
     setLog('runtimeLog', runtimeLines, '// 暂无运行日志');
 
     // SQL 层与目录/建类执行信息全部收敛到这里，含返回行与多行摘要

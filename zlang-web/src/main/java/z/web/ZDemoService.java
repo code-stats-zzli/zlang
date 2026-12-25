@@ -525,6 +525,15 @@ public class ZDemoService implements DisposableBean {
             message = "运行 " + rel + " · 主类 " + (mainClass == null ? "main()" : mainClass)
                     + " · 独立进程已退出（码 " + process.get("exitCode") + "）";
         }
+        // 独立进程真实 stdout 落到运行日志，让程序输出与退出信息一并可见
+        List<?> lines = (List<?>) process.getOrDefault("output", Collections.emptyList());
+        int logged = 0;
+        for (Object line : lines) {
+            String text = String.valueOf(line);
+            if (text.startsWith("[加载]")) continue;
+            if (logged++ >= 60) { h.log("run", "… 输出已截断"); break; }
+            h.log("run", text);
+        }
         h.log("run", message);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("path", rel);

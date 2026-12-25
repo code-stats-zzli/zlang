@@ -48,7 +48,7 @@ scriptFiles.forEach(function (f) {
 });
 
 // 新增运行控制与代码页结构的静态契约
-['runTargetSelect', 'runMainClass', 'runProjectBtn', 'codeWorkspaceTree', 'codeFileView',
+['runTargetSelect', 'runMainClass', 'runProjectBtn', 'stopProcessBtn', 'codeWorkspaceTree', 'codeFileView',
   'codeRunBtn', 'codeMainBadge', 'runState',
   'sqlDocCats', 'sqlDocList', 'sqlDocSummary', 'sqlDocCopyAllBtn', 'runtimeSqlCode',
   'queryResultPanel', 'sqlResultTable', 'workspaceBadge', 'classListPanel', 'classTree', 'classSummary']
@@ -87,6 +87,7 @@ ok(cssText.indexOf('flex-wrap: nowrap; white-space: nowrap; margin-bottom: 12px;
 const runtimeCode = scriptCodes['runtime-tab.js'];
 [
   "'/api/workspace/run-targets'", "'/api/workspace/run'", "'/api/workspace/run-source'",
+  "'/api/workspace/stop'", 'runStateOf', 'stopActiveProcesses', 'status.processes',
   'path: target.id', "scope: 'workspace'",
   'codeWorkspaceTree', 'runSelectedProject', 'runEditorSource', 'decorateCodeLens',
   'loadRunTargets', 'option.title = t.title || t.id', 'f.className || baseName(f.path)',
@@ -113,6 +114,7 @@ const controllerCode = fs.readFileSync(path.join(root, 'zlang-web', 'src', 'main
 ok(controllerCode.indexOf('runWorkspaceFile') >= 0, '运行项目应走真实 .z 文件');
 ok(controllerCode.indexOf('runEditorSource') >= 0, '应支持运行编辑器当前源码');
 ok(controllerCode.indexOf('workspaceRunTargets') >= 0, '应返回工作目录运行主类候选');
+ok(controllerCode.indexOf('stopProcess') >= 0, '应支持停止常驻服务进程');
 ok(controllerCode.indexOf('/api/live/start') < 0 && controllerCode.indexOf('/api/live/stop') < 0,
   '后端不应再暴露循环运行接口');
 
