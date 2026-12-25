@@ -10,6 +10,7 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -31,7 +32,16 @@ import java.util.stream.Stream;
  */
 public final class Launcher {
 
+    /** 默认加载 jar 内嵌标准库；--no-stdlib 时关闭。 */
+    static boolean stdlibEnabled = true;
+
     public static void main(String[] args) {
+        List<String> clean = new ArrayList<>();
+        for (String arg : args) {
+            if ("--no-stdlib".equals(arg)) stdlibEnabled = false;
+            else clean.add(arg);
+        }
+        args = clean.toArray(new String[0]);
         Path root = findProjectRoot();
         System.out.println("=== Z 源码启动器 | 项目根: " + root + " ===");
 
@@ -85,7 +95,7 @@ public final class Launcher {
                 + "    int b = 4;\n"
                 + "    print(a + b * 2);   // 11\n"
                 + "}\n";
-        ZEngine engine = ZEngine.create();
+        ZEngine engine = newEngine(System.out::println);
         System.out.println("\n--- [内置源码] a + b * 2 ---");
         engine.loadSource(source, "<inline>");
         engine.runMain();
@@ -99,7 +109,7 @@ public final class Launcher {
             System.err.println("找不到示例文件: " + file);
             return;
         }
-        ZEngine engine = ZEngine.create();
+        ZEngine engine = newEngine(System.out::println);
         System.out.println("\n--- [示例] " + file.getFileName() + " ---");
         try {
             LoadResult r = engine.loadFile(file);
@@ -118,7 +128,7 @@ public final class Launcher {
             System.err.println("找不到目录: " + dir);
             return;
         }
-        ZEngine engine = ZEngine.create();
+        ZEngine engine = newEngine(System.out::println);
         System.out.println("\n--- [目录] " + dirArg + " ---");
         try {
             LoadResult r = engine.loadDirectory(dir);
@@ -138,7 +148,7 @@ public final class Launcher {
             return;
         }
         List<String> dom = new ArrayList<>();
-        ZEngine engine = ZEngine.withOutput(line -> dom.add("<div class=\"z-value\">" + line + "</div>"));
+        ZEngine engine = newEngine(line -> dom.add("<div class=\"z-value\">" + line + "</div>"));
         System.out.println("\n--- [动态渲染] " + dir + " ---");
         try {
             engine.loadDirectory(dir);
@@ -238,6 +248,16 @@ public final class Launcher {
         z.db.ZdbEngineMain.main(zdbArgs);
     }
 
+    /** 构造源码引擎：默认挂载 jar 内嵌标准库，--no-stdlib 时仅跑用户源码。 */
+    static ZEngine newEngine(Consumer<String> sink) {
+        if (!stdlibEnabled) return ZEngine.withOutput(sink);
+        try {
+            return ZEngine.withStandardLibrary(sink);
+        } catch (IOException e) {
+            throw new IllegalStateException("加载内嵌标准库失败: " + e.getMessage(), e);
+        }
+    }
+
     private static void printStats(ZEngine engine) {
         System.out.println("[运行时] GC=" + engine.gcCount()
                 + ", 存活对象=" + engine.liveCount()
@@ -260,6 +280,7 @@ public final class Launcher {
         System.out.println("  --dir <相对目录>             按目录加载并运行 main");
         System.out.println("  --demo                       动态渲染热重载演示");
         System.out.println("  --stdlib <.z文件或目录>       使用 jar 内嵌标准库直接运行（无需 --lib）");
+        System.out.println("  --no-stdlib                  关闭默认内嵌标准库（默认自动加载 212 个标准类）");
         System.out.println("  --sql [--dir D] [--file F]   Z2 SQL 数据平面控制台");
         System.out.println("  --shell [--dir D] [--sql S]  Z 脚本 + SQL 统一交互 shell");
         System.out.println("  --debug [选项]               加载源码示例后进入 SQL 调试控制台");

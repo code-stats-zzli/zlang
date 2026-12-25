@@ -395,13 +395,20 @@ public final class Sema {
         }
         List<String> hits = shortNames.get(raw);
         if (hits != null) {
-            // REPL 会话中无包名的本地/Catalog 类优先于带包名的标准库同名类。
-            if (sessionMode && hits.contains(raw)) return raw;
+            // 当前源程序或 REPL 会话自己声明的无包类，优先于带包名的标准库同名类。
+            if (hits.contains(raw) && (sessionMode || declaresLocalClass(raw))) return raw;
             // 名字冲突时优先标准库中的带包类，内核兼容引导类仅作裸程序兜底。
             for (String hit : hits) if (hit.contains(".")) return hit;
             if (hits.size() == 1) return hits.get(0);
         }
         return classes.containsKey(raw) ? raw : null;
+    }
+
+    private boolean declaresLocalClass(String raw) {
+        for (Ast.ClassDecl c : program.classes) {
+            if (c.qualifiedName().equals(raw)) return true;
+        }
+        return false;
     }
 
     /** 静态导入短名展开：返回所属类全名；非静态导入或未命中返回 null。 */
