@@ -613,10 +613,14 @@ public class ZDemoService implements DisposableBean {
             for (Map.Entry<String, z.compiler.Bytecode.ClassCode> e : std.classes().entrySet()) {
                 String full = e.getKey();
                 String simple = full.substring(full.lastIndexOf('.') + 1);
-                if (!memberHint || p.indexOf('.') >= 0) {
+                if (!memberHint) {
                     addHint(items, seen, full, "标准类", "z.stdlib", p);
-                    if (!memberHint && simple.startsWith(p)) addHint(items, seen, simple, "标准类", full, p);
-                } else if (full.endsWith(receiver) || simple.equals(receiver)) {
+                    if (simple.startsWith(p)) addHint(items, seen, simple, "标准类", full, p);
+                }
+                if (memberHint && full.startsWith(p)) {
+                    addHint(items, seen, full, "标准类", "z.stdlib", p);
+                }
+                if (memberHint && (full.endsWith(receiver) || simple.equals(receiver))) {
                     z.compiler.Bytecode.ClassCode code = e.getValue();
                     for (z.compiler.Bytecode.MethodCode m : code.methods.values()) {
                         addHint(items, seen, m.name, "标准方法", full, "");
