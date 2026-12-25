@@ -128,7 +128,7 @@ class ZDemoServiceRunProjectTest {
 
     @SuppressWarnings("unchecked")
     @Test
-    void residentServiceIsTrackedAndStoppable() {
+    void residentServiceIsTrackedAndStoppable() throws Exception {
         String previous = System.getProperty("zlang.run.exitWaitMs");
         System.setProperty("zlang.run.exitWaitMs", "500");
         ZDemoService service = new ZDemoService();
@@ -145,6 +145,18 @@ class ZDemoServiceRunProjectTest {
             assertEquals("service", proc.get("mode"), "常驻服务应进入 service 模式");
             assertEquals(Boolean.TRUE, proc.get("running"));
             assertEquals(1, service.activeProcesses().size());
+            assertNotNull(proc.get("pid"), "存活进程应返回进程 ID");
+
+            // 向存活进程发送交互式命令，输出应与主程序共享 stdout
+            Map<String, Object> sent = service.sendCommand(String.valueOf(proc.get("id")), "print(777);");
+            assertEquals(Boolean.TRUE, sent.get("sent"));
+            boolean echoed = false;
+            for (int i = 0; i < 30; i++) {
+                Map<String, Object> live = service.activeProcesses().get(0);
+                if (((List<?>) live.get("output")).contains("[REPL] 777")) { echoed = true; break; }
+                Thread.sleep(100);
+            }
+            assertTrue(echoed, "交互式命令应在存活进程内执行并回显: " + service.activeProcesses());
 
             Map<String, Object> stopped = service.stopProcess(String.valueOf(proc.get("id")));
             assertEquals(Boolean.FALSE, stopped.get("running"));
@@ -153,6 +165,36 @@ class ZDemoServiceRunProjectTest {
             service.destroy();
             if (previous == null) System.clearProperty("zlang.run.exitWaitMs");
             else System.setProperty("zlang.run.exitWaitMs", previous);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void pureInteractiveProcessKeepsGlobalsUntilStopped() throws Exception {
+        ZDemoService service = new ZDemoService();
+        String sessionId = service.newSession();
+        try {
+            Map<String, Object> proc = service.startInteractiveSession(sessionId);
+            assertEquals("interactive", proc.get("mode"));
+            assertEquals(Boolean.TRUE, proc.get("running"));
+            assertNotNull(proc.get("pid"));
+            String id = String.valueOf(proc.get("id"));
+
+            service.sendCommand(id, "int x = 10;");
+            service.sendCommand(id, "x + 2;");
+            boolean echoed = false;
+            for (int i = 0; i < 30; i++) {
+                Map<String, Object> live = service.activeProcesses().get(0);
+                if (((List<?>) live.get("output")).contains("[REPL] 12")) { echoed = true; break; }
+                Thread.sleep(100);
+            }
+            assertTrue(echoed, "纯交互进程应跨命令保留全局变量: " + service.activeProcesses());
+
+            Map<String, Object> stopped = service.stopProcess(id);
+            assertEquals(Boolean.FALSE, stopped.get("running"));
+            assertTrue(service.activeProcesses().isEmpty());
+        } finally {
+            service.destroy();
         }
     }
 

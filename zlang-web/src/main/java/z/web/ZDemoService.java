@@ -577,6 +577,35 @@ public class ZDemoService implements DisposableBean {
         return run.snapshot();
     }
 
+    /** 启动纯交互式进程：没有主类程序，全局变量跨命令保留，停止或关闭窗口即退出。 */
+    public Map<String, Object> startInteractiveSession(String sessionId) {
+        String id = "repl-" + runIds.getAndIncrement();
+        try {
+            ZRunProcess run = ZRunProcess.startInteractive(id, projectRoot());
+            runningProcesses.put(id, run);
+            Map<String, Object> snapshot = run.snapshot();
+            host(sessionId).log("run", "纯交互进程已启动 · PID " + snapshot.get("pid")
+                    + " · 全局变量跨命令保留，可发送交互命令或停止");
+            return snapshot;
+        } catch (Exception e) {
+            throw new IllegalStateException("启动纯交互进程失败: " + describe(e), e);
+        }
+    }
+
+    /** 向存活的常驻服务进程发送交互式 Z/SQL 命令。 */
+    public Map<String, Object> sendCommand(String id, String command) {
+        ZRunProcess run = runningProcesses.get(id);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("id", id);
+        if (run == null || !run.isRunning()) {
+            out.put("sent", false);
+            out.put("error", "进程不存在或已退出");
+            return out;
+        }
+        out.put("sent", run.send(command));
+        return out;
+    }
+
     /** 当前仍存活的常驻服务进程列表（一次性运行不会出现在这里）。 */
     public List<Map<String, Object>> activeProcesses() {
         List<Map<String, Object>> list = new ArrayList<>();

@@ -121,6 +121,18 @@ public class ZDemoController {
         return call(() -> ok("process", service.stopProcess(str(body, "id"))));
     }
 
+    /** 启动纯交互式进程（无主类程序，全局变量跨命令保留，停止即退出）。 */
+    @PostMapping("/workspace/interactive")
+    public Map<String, Object> startInteractive(@RequestBody Map<String, Object> body) {
+        return call(() -> ok("process", service.startInteractiveSession(str(body, "sessionId"))));
+    }
+
+    /** 向存活的常驻服务进程发送交互式 Z/SQL 命令。 */
+    @PostMapping("/workspace/send")
+    public Map<String, Object> sendCommand(@RequestBody Map<String, Object> body) {
+        return call(() -> ok("sent", service.sendCommand(str(body, "id"), str(body, "command"))));
+    }
+
     /** 加载源码并调用顶层函数。 */
     @PostMapping("/invoke")
     public Map<String, Object> invoke(@RequestBody Map<String, Object> body) {
