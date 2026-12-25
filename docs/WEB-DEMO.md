@@ -1,5 +1,7 @@
 # Web 演示台与 REST API
 
+> 真实交互截图见 `demos/screenshots/`（cmd 一体命令窗口、运行态代码页、标准类库智能补全）。
+
 > 启动方式：`./mvnw clean verify` 后执行 `java -jar zlang-web/target/zlang-web-1.0.0-SNAPSHOT.jar`，浏览器打开 `http://localhost:8080`（自定义端口加 `--server.port=8081`）。
 
 #### 4.1.1 启动 Web 演示界面
