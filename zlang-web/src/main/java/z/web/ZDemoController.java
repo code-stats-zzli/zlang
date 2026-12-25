@@ -127,6 +127,13 @@ public class ZDemoController {
         return call(() -> ok("shell", service.shell(str(body, "sessionId"), str(body, "input"))));
     }
 
+    /** 智能补全：标准类库 + 运行态上下文类/字段/方法/对象 + 关键字。 */
+    @PostMapping("/completions")
+    public Map<String, Object> completions(@RequestBody Map<String, Object> body) {
+        return call(() -> ok("items", service.completions(
+                str(body, "sessionId"), str(body, "prefix"), str(body, "line"))));
+    }
+
     /** 内置示例列表。 */
     @GetMapping("/examples")
     public Map<String, Object> examples() {

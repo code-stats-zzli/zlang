@@ -597,6 +597,94 @@ public class ZDemoService implements DisposableBean {
         return snapshot;
     }
 
+    /** 智能补全：内嵌标准类库类名/成员 + 当前会话运行态类、字段、方法、OID + 关键字。 */
+    public List<Map<String, Object>> completions(String sessionId, String prefix, String line) {
+        String p = prefix == null ? "" : prefix.trim();
+        String ctx = line == null ? "" : line;
+        int dot = ctx.lastIndexOf('.');
+        boolean memberHint = dot >= 0 && dot > ctx.lastIndexOf(' ');
+        String receiver = memberHint ? ctx.substring(0, dot).trim() : "";
+        List<Map<String, Object>> items = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+
+        // 1) 内嵌标准库：全限定类名 + 方法/字段（按 receiver 过滤）
+        try {
+            ZbcLibrary std = ZbcLibrary.standard();
+            for (Map.Entry<String, z.compiler.Bytecode.ClassCode> e : std.classes().entrySet()) {
+                String full = e.getKey();
+                String simple = full.substring(full.lastIndexOf('.') + 1);
+                if (!memberHint) {
+                    addHint(items, seen, full, "标准类", "z.stdlib", p);
+                    if (simple.startsWith(p)) addHint(items, seen, simple, "标准类", full, p);
+                } else if (full.endsWith(receiver) || simple.equals(receiver)) {
+                    z.compiler.Bytecode.ClassCode code = e.getValue();
+                    for (z.compiler.Bytecode.MethodCode m : code.methods.values()) {
+                        addHint(items, seen, m.name, "标准方法", full, p);
+                    }
+                    for (z.compiler.Bytecode.FieldCode f : code.fields) {
+                        addHint(items, seen, f.name, "标准字段", full, p);
+                    }
+                    for (z.compiler.Bytecode.FieldCode f : code.staticFields) {
+                        addHint(items, seen, f.name, "标准字段", full, p);
+                    }
+                }
+            }
+        } catch (IOException ignored) {
+            // 内嵌标准库不可用时仍返回运行态与关键字提示
+        }
+
+        // 2) 当前会话运行态：类、字段、方法、OID
+        Map<String, Object> sqlEngine = status(sessionId);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> rt = (Map<String, Object>) sqlEngine.getOrDefault("sqlEngine", new LinkedHashMap<>());
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> classes = (List<Map<String, Object>>) rt.getOrDefault("classes", new ArrayList<>());
+        for (Map<String, Object> c : classes) {
+            String name = String.valueOf(c.getOrDefault("name", ""));
+            if (!memberHint) {
+                addHint(items, seen, name, "运行类", "v" + c.getOrDefault("version", 0), p);
+                @SuppressWarnings("unchecked")
+                List<Map<String, Object>> objs = (List<Map<String, Object>>) c.getOrDefault("objects", new ArrayList<>());
+                for (Map<String, Object> o : objs) {
+                    Object oid = o.get("oid") != null ? o.get("oid") : o.get("id");
+                    if (oid != null) addHint(items, seen, "@" + String.valueOf(oid).replaceFirst("^@", ""), "对象", name, p);
+                }
+            } else if (name.equals(receiver)) {
+                @SuppressWarnings("unchecked")
+                List<Map<String, Object>> fields = (List<Map<String, Object>>) c.getOrDefault("fields", new ArrayList<>());
+                for (Map<String, Object> f : fields) {
+                    addHint(items, seen, String.valueOf(f.getOrDefault("name", "")), "字段", String.valueOf(f.getOrDefault("type", "")), p);
+                }
+                @SuppressWarnings("unchecked")
+                List<Map<String, Object>> methods = (List<Map<String, Object>>) c.getOrDefault("methods", new ArrayList<>());
+                for (Map<String, Object> m : methods) {
+                    addHint(items, seen, String.valueOf(m.getOrDefault("name", "")), "方法", String.valueOf(m.getOrDefault("descriptor", "")), p);
+                }
+            }
+        }
+
+        // 3) 关键字兜底
+        if (!memberHint) {
+            for (String kw : new String[] { "public", "class", "static", "void", "int", "long", "double", "boolean",
+                    "return", "if", "else", "for", "while", "new", "print", "try", "catch", "finally",
+                    "SELECT", "INSERT", "UPDATE", "DELETE", "CREATE", "ALTER", "CALL", "RUN", "BEGIN", "COMMIT", "ROLLBACK" }) {
+                addHint(items, seen, kw, "关键字", "", p);
+            }
+        }
+        return items.size() > 60 ? items.subList(0, 60) : items;
+    }
+
+    private static void addHint(List<Map<String, Object>> items, Set<String> seen,
+                                String label, String kind, String detail, String prefix) {
+        if (label == null || label.isEmpty() || !label.startsWith(prefix) || !seen.add(label)) return;
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("label", label);
+        m.put("insert", label);
+        m.put("kind", kind);
+        m.put("detail", detail == null ? "" : detail);
+        items.add(m);
+    }
+
     /** 「关系图」页：完整类 + 全部堆对象 + 引用边，不截断。 */
     public Map<String, Object> graph(String sessionId) {
         return host(sessionId).graphSnapshot();
