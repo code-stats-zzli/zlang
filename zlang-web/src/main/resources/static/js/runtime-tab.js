@@ -304,11 +304,11 @@
     });
   }
 
-  function setRunState(text) {
+  function setRunState(text, full) {
     var badge = App.$('runState');
     if (badge) badge.textContent = text;
     var summary = App.$('statusSummary');
-    if (summary) summary.textContent = text;
+    if (summary) { summary.textContent = text; summary.title = full || text; }
   }
 
   function hasMainDecl(text) {
@@ -607,8 +607,10 @@
       + ' · 对象 ' + lastSql.objectCount + ' · ' + (lastSource.lastRun || '未运行');
     var runLogs = (status.logs || []).filter(function (l) { return l.kind === 'run'; });
     var lastRun = runLogs.length ? runLogs[runLogs.length - 1].message : '运行就绪';
-    App.$('statusSummary').textContent = lastRun;
-    App.$('runState').textContent = runLogs.length ? '上次运行 · ' + App.formatTime(runLogs[runLogs.length - 1].at) : '运行就绪';
+    var shortRun = lastRun === '运行就绪' ? lastRun
+      : lastRun.replace(/^运行 \S+/, '已运行').replace(/ · 入口 \S+/, '')
+        .replace(/ · 加载 \d+ 个源码.*$/, '');
+    setRunState(shortRun.length > 40 ? shortRun.slice(0, 40) + '…' : shortRun, lastRun);
     App.$('classSummary').textContent = '类 ' + (lastSql.classCount || 0) + ' · 对象 ' + (lastSql.objectCount || 0);
 
     syncFileClass(true);
