@@ -169,33 +169,34 @@ Z 是一门用 Java 实现的**静态类型语言**：类 Java 语法、八种�
 
 > 完整原理、元数据字段、事务/并发边界与命令全集见 **[《Z 语言类加载、运行逻辑与修改类：完整图解与原理》](docs/CLASS-LOADING-AND-MUTATION.md)**；设计评估见 [PROJECT-METADATA-DESIGN.md](docs/PROJECT-METADATA-DESIGN.md)。
 
-### 一、类加载：有序类路径 → 统一 `LoadUnit`
+### 一、类加载：包路径唯一、三级优先级、双生命周期
 
-`ZClassLoader` 把**目录、`.zpak`/`.zip` 压缩包、内嵌标准库**第一次走同一条加载路径，按序 first-wins，默认重复类名报冲突而非静默覆盖；`ClasspathEntry` 是「来源与只读」的真实源头，`ClassDef` 的 `owner/module/origin/readonly/sourceHash` 只是它在 SQL `Catalog` 中的投影。
+以「包路径.类名」为全类空间唯一键，按 `标准类 > 扩展类 > app` 优先级占位；**只有 `--project` 显式指定的源码是 app（一次性全量加载、常驻不卸载、可修改），其余未指定源码的类全部是依赖（运行时按需解析、无引用即卸载、只读）**。
 
 ```mermaid
 flowchart TD
-    A["ZHost.startProject(ClasspathSpec)<br/>CLI: --project &lt;dir|.zpak&gt; [--lib ...]"] --> B["有序 Classpath"]
-    B --> C1["1. PROJECT 目录/.zpak<br/>origin=USER, readonly=false"]
-    B --> C2["2. DEPENDENCY 目录/.zpak<br/>origin=DEPENDENCY, readonly=true, SHA-256 校验"]
-    B --> C3["3. STDLIB EMBEDDED<br/>origin=STDLIB, readonly=true, 212 类"]
-    C1 --> D["ZClassLoader.loadAll"]
+    A["ZHost.startProject(ClasspathSpec)<br/>CLI: --project &lt;dir|.zpak&gt; [--lib ...]"] --> B["Classpath.byPriority()"]
+    B --> C1["1. STDLIB 标准类<br/>EMBEDDED 212 类，只读"]
+    B --> C2["2. EXTENSION 扩展类<br/>目录/.zpak，只读，SHA-256 校验"]
+    B --> C3["3. APP 项目源码<br/>--project 目录/.zpak，可写"]
+    C1 --> D["ZClassLoader.index(cp)<br/>包路径唯一 + 优先级占位<br/>只留 ClassIndex.Ref 定位元数据"]
     C2 --> D
     C3 --> D
-    D --> E["统一扫描 .z / .zbc / zlib.json / project.manifest<br/>ZIP 路径穿越校验 + 重复类名冲突检测"]
-    E --> F["LoadUnit：源码 + 带来源元数据的 .zbc 类库 + 类清单"]
-    F --> G["内核 EngineKernel.installLocked<br/>全量 Parser + Sema，失败拒绝启动"]
-    F --> H["SQL Catalog：仅注册 USER 自有类<br/>installProjectClasses + validateAll"]
+    D --> E["loadProject(app, index)<br/>剥离被遮蔽类，一次性全量加载 app"]
+    E --> F["ZEngine.withDependencyIndex(index)<br/>常驻 base = STDLIB + APP<br/>Parser + Sema 失败拒绝启动"]
+    F --> G["SqlEngine.installProjectClasses<br/>仅注册 APP/USER 自有类 + validateAll"]
+    D --> H["DependencyCache<br/>运行时 resolve 单个依赖，无引用卸载"]
 ```
 
 | 规则 | 行为 |
 |---|---|
-| 冲突 | `failOnDuplicate=true`（默认）报出两个来源条目；`false` 时 first-wins 记录覆盖 |
-| 只读 | `origin != USER` 强制 `readonly=true`；内核类表与 SQL `Catalog` 双入口保护 |
-| 兼容 | 旧 `.zclass` 缺元数据字段时补默认值；有 `project.manifest` 可校验依赖哈希 |
+| 唯一与优先级 | 同包路径高优先级先占位，低优先级记入 `shadowed` 并从 app 源码剥离；同优先级重复报冲突，不静默覆盖 |
+| 生命周期 | 项目源码一次性全量加载、常驻不卸载、可 SQL 修改；依赖只建索引，运行时按需装载，对象 GC 后卸载 |
+| 只读 | `origin != APP` 强制 `readonly=true`；`z.std.*` 保留前缀兜底；`ClassDef` 5 字段是 SQL Catalog 投影 |
+| 兼容 | 旧 `.zclass` 缺元数据字段时补默认值；`project.manifest` 可校验依赖哈希 |
 | 导出 | `EXPORT PROJECT TO <dir> [INCLUDE DATA] [OVERWRITE]`：从 Catalog 单向导出 `.z` 源码树 + 清单，临时目录校验后原子替换 |
 
-### 二、运行逻辑：单一内核、两层类表、一个共享对象堆
+### 二、运行逻辑：常驻基类 + 按需依赖 + 共享对象堆与 GC
 
 ```mermaid
 flowchart LR
@@ -203,32 +204,34 @@ flowchart LR
         CLI["CLI / Web 三模式"]
     end
     subgraph 宿主 z.host
-        HOST["ZHost<br/>startProject · load · run · sql · shell<br/>catalogSourcePrefix"]
+        HOST["ZHost<br/>startProject · load · run · sql · shell<br/>syncEngineView"]
     end
     subgraph 内核
         ENG["ZEngine → EngineKernel<br/>Parser + Sema<br/>Interpreter / ZBC3 Vm"]
-        LIB["内核锁定类表<br/>STDLIB 212 类 + DEPENDENCY + 项目源码"]
+        BASE["常驻 base<br/>STDLIB 212 类 + APP 项目类"]
+        DEP["DependencyCache<br/>按需 resolve · Vm 可变类表 · 卸载"]
     end
     subgraph 数据平面 z.db.data
         SQL["SqlEngine<br/>exec → checkWritable → dispatch"]
         CAT["Catalog<br/>USER 类 ClassDef"]
-        HEAP["ObjectStore<br/>ZObject(oid, className, fields)"]
+        HEAP["ObjectStore + ObjectHeap<br/>ZObject(oid, className, fields) + 标记清除 GC"]
         DISK[".zrun<br/>zclass / zdata / WAL / snapshot"]
     end
     CLI --> HOST
     HOST --> ENG
     HOST --> SQL
-    ENG <--> LIB
+    ENG --> BASE
+    ENG <--> DEP
     SQL --> CAT
     SQL --> HEAP
     SQL --> DISK
-    CAT -->|"渲染 Z 源码前缀"| HOST
+    CAT -->|"渲染 Z 源码 / DDL 后同步执行视图"| HOST
     ENG <-->|"同一 ObjectTable / OID"| HEAP
 ```
 
-- **源码可见 Catalog**：`catalogSourcePrefix()` 把 `Catalog` 类渲染成 Z 源码拼到用户程序前，SQL 建的类可直接 `new`；
-- **统一对象堆**：`main()` 中 `new` 的对象与 `INSERT` 的对象共享 OID，可直接 `SELECT`/`@OID`/关系图查看；
-- **两层类表分工**：内核锁定类表承载标准库与依赖（只读），SQL `Catalog` 承载自有类（可演化）；
+- **源码可见 Catalog**：`catalogSourcePrefix()` 把 `Catalog` 类渲染成 Z 源码拼到用户程序前；SQL 改类后 `syncEngineView()` 重建执行视图，`runMain()` 立即看到新定义；
+- **统一对象堆与 GC**：`main()` 中 `new` 的对象与 `INSERT` 的对象共享 OID；`ObjectHeap.adopt()` + `Vm.rootSource()` 让解释与字节码两条路径的对象都参与标记-清除，**类常驻 ≠ 对象常驻，项目数据也可回收**；
+- **依赖按需与卸载**：`unloadUnusedDependencies()` 先触发对象 GC，再以 `ObjectStore` 存活对象的 `className` 为依据从 `Vm` 类表卸载无引用的依赖类；
 - **Web 三模式**：独立 JVM 进程实现一次性自然退出（无 PID）、常驻服务带 PID 可发交互命令或停止、纯交互 REPL。
 
 ```bash

@@ -11,7 +11,7 @@ java -jar zlang-core/target/z.jar v2/main.z                        # 运行 exam
 java -cp zlang-core/target/z.jar z.SourceMain examples/v2/main.z   # 按相对/绝对路径运行任意 .z 文件
 java -jar zlang-core/target/z.jar --all                            # 运行 examples/v2 全部 Java 语法示例
 java -jar zlang-core/target/z.jar --dir examples                   # 按目录加载运行 main
-java -jar zlang-core/target/z.jar --project <目录|.zpak> [--lib <目录|.zpak>...] [--no-run]  # 有序类路径全量加载项目与只读依赖
+java -jar zlang-core/target/z.jar --project <目录|.zpak> [--lib <目录|.zpak>...] [--no-run]  # 项目源码全量常驻可改，依赖按需加载
 java -jar zlang-core/target/z.jar --demo                           # 热重载动态渲染演示
 java -cp zlang-core/target/z.jar z.SourceMain examples/v2/main.z   # Java 风格源码直跑
 

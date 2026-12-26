@@ -1,6 +1,6 @@
 # Z 语言类加载器、类路径与项目工程化：完整设计方案与架构评估
 
-> **状态：阶段 1–6 已按最小提交落地**（`abcb7f8` 类加载器、`87bb3de` 元数据与权限、`3732059` 全量加载项目与导出）；`.zpak` 签名、历史栈治理仍属演进。已实现链路的图解与原理见 [CLASS-LOADING-AND-MUTATION.md](CLASS-LOADING-AND-MUTATION.md)，事务与持久化见 [DB-ENGINE.md](DB-ENGINE.md)。本文保留完整设计推演与目录结构/拆分评估。
+> **状态：阶段 1–6 已按最小提交落地，并经 `ade67b6` / `f231422` 修正为「包路径唯一 + 三级优先级 + 双生命周期」模型**；`.zpak` 签名、历史栈治理仍属演进。已实现链路的图解与原理以 [CLASS-LOADING-AND-MUTATION.md](CLASS-LOADING-AND-MUTATION.md) 为准，事务与持久化见 [DB-ENGINE.md](DB-ENGINE.md)。本文保留原设计推演与目录结构/拆分评估；其中「项目覆盖依赖、全类路径一次性加载」等早期推演已被后续分层生命周期模型取代。
 
 ---
 
@@ -300,8 +300,9 @@ myapp.zpak (zip)
 | 5 `startProject` 全量加载 | ✅ `3732059` | `ZHost.startProject(ClasspathSpec)` + CLI `--project/--lib`；无 main 时补空 main；含依赖哈希校验 |
 | 6 `EXPORT PROJECT` | ✅ `3732059` | `ProjectExporter` + SQL 命令；`Parser + Sema` 校验后原子替换，默认只导 USER 类 |
 | 7 `.zpak` 与清单整合 | ⏸ 部分 | `.zpak` 已可直接作为类路径条目；`project.manifest` 可解析；签名与仓库联动后置 |
+| 8 分层生命周期修正 | ✅ `ade67b6` / `f231422` | `STDLIB > EXTENSION > APP` 按包路径唯一占位；`loadProject` 全量加载 app 常驻可改，`ClassIndex` + `DependencyCache` 运行时按需解析与卸载；`Vm.rootSource` + `ObjectHeap.adopt` 统一对象 GC；SQL 改类后 `syncEngineView` 同步执行视图 |
 
-全量验证：`./mvnw clean verify` → BUILD SUCCESS（core 211 + web 34 = 245 tests，0 failures/errors，1 skipped）。
+全量验证：`./mvnw clean verify` → BUILD SUCCESS（core 213 + web 34 = 247 tests，0 failures/errors，1 skipped）。
 
 ---
 

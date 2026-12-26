@@ -1,25 +1,28 @@
 # Z 语言类加载、运行逻辑与修改类：完整图解与原理
 
-> 本文基于已实现代码（提交 `abcb7f8`、`87bb3de`、`3732059`）逐条核对，描述**当前真实运行链路**，不是规划稿。配套文档：[DB-ENGINE.md](DB-ENGINE.md)（SQL 事务与持久化）、[Z-STORAGE-ARCHITECTURE.md](Z-STORAGE-ARCHITECTURE.md)（类/对象存储与多版本）、[PROJECT-METADATA-DESIGN.md](PROJECT-METADATA-DESIGN.md)（设计与拆分评估）。
+> 本文基于已实现代码（提交 `ade67b6`、`f231422` 及后续执行视图同步）逐条核对，描述**当前真实运行链路**，不是规划稿。配套文档：[DB-ENGINE.md](DB-ENGINE.md)（SQL 事务与持久化）、[Z-STORAGE-ARCHITECTURE.md](Z-STORAGE-ARCHITECTURE.md)（类/对象存储与多版本）、[PROJECT-METADATA-DESIGN.md](PROJECT-METADATA-DESIGN.md)（设计与拆分评估）。
 
 ---
 
 ## 0. 一句话总览
 
-**类加载器先按有序类路径把所有来源归一为 `LoadUnit`，内核类表与 SQL Catalog 各自承接不同职责；运行时源码引擎与 SQL 引擎共享同一 `ObjectStore`；修改类与修改对象走同一条 `Parser + Sema` 校验与严格语义事务。**
+**以「包路径.类名」为全类空间唯一键，按 `标准类 > 扩展类 > app` 优先级占位；显式指定的项目源码一次性全量加载、常驻不卸载、可修改，未指定为项目源码的一切都是依赖，按索引在运行时按需解析、无引用即卸载；项目类与依赖类创建的对象都由同一 `ObjectHeap` 标记-清除回收。**
 
 ```text
 来源（目录 / .zpak / 内嵌 stdlib）
-   │  ZClassLoader.loadAll(Classpath)  ← 有序、first-wins、冲突检测、哈希校验
-   ▼
-LoadUnit（源码文本 + .zbc 字节码 + 来源元数据表）
-   ├──▶ EngineKernel.installLocked()  → 内核锁定类表（STDLIB / DEPENDENCY / 项目源码）
-   └──▶ SqlEngine.installProjectClasses() → SQL Catalog（只注册 USER 自有类）
-                                              │
-                       ┌──────────────────────┴──────────────────────┐
-                       ▼                                             ▼
-         ZEngine（AST 解释器 / ZBC3 VM）                 SQL 引擎（DDL / DML / CALL / RUN）
-                       └─────────────── 共享 ObjectStore ─────────────┘
+   │  ZClassLoader.index(Classpath)  ← 包路径唯一 + STDLIB>EXTENSION>APP 优先级占位
+   ├──▶ loadProject(app, index) → LoadUnit（仅 app 胜出类，一次性全量、常驻、可改）
+   │        ├──▶ EngineKernel 常驻 base（STDLIB + APP）
+   │        └──▶ SqlEngine.installProjectClasses → SQL Catalog（只注册 USER 类）
+   └──▶ ClassIndex（仅定位元数据：fullName → entry/file/hash）
+            └──▶ DependencyCache（运行时按需 resolve 单个类）
+                     ├──▶ 签名：ensureSignatures → Sema / SchemaSource.validate
+                     └──▶ 字节码：Vm 可变类表 + SoftReference，无存活对象即卸载
+                                  │
+                       ┌──────────┴──────────┐
+                       ▼                     ▼
+         ZEngine（Interpreter / Vm）   SqlEngine（DDL / DML / CALL / RUN）
+                       └────── 共享 ObjectStore + ObjectHeap GC ──────┘
                                               │
                                        .zrun 持久化
                          catalog/*.zclass + data/objects.zdata
@@ -28,58 +31,72 @@ LoadUnit（源码文本 + .zbc 字节码 + 来源元数据表）
 
 ---
 
-## 1. 类加载：有序类路径与统一载体
+## 1. 类加载：包路径唯一、三级优先级与双生命周期
 
 ### 1.1 完整流程图
 
 ```mermaid
 flowchart TD
-    A["ZHost.startProject(ClasspathSpec)<br/>或 CLI: --project &lt;dir|.zpak&gt; [--lib ...]"] --> B["构建有序 Classpath"]
-    B --> C1["1. PROJECT<br/>DIRECTORY / ARCHIVE<br/>origin=USER, readonly=false"]
-    B --> C2["2. DEPENDENCY<br/>DIRECTORY / ARCHIVE<br/>origin=DEPENDENCY, readonly=true, hash 校验"]
-    B --> C3["3. STDLIB<br/>EMBEDDED: classpath:/z/stdlib/stdlib.zbc<br/>origin=STDLIB, readonly=true"]
+    A["ZHost.startProject(ClasspathSpec)<br/>或 CLI: --project &lt;dir|.zpak&gt; [--lib ...]"] --> B["构建 Classpath<br/>按 origin.priority() 稳定排序"]
+    B --> C1["1. STDLIB（最高）<br/>EMBEDDED: /z/stdlib/stdlib.zbc<br/>origin=STDLIB, readonly=true"]
+    B --> C2["2. EXTENSION<br/>--lib 指定或其余全部类路径<br/>origin=EXTENSION, readonly=true, hash 校验"]
+    B --> C3["3. APP（最低）<br/>--project 显式指定的源码目录/.zpak<br/>origin=APP, readonly=false"]
 
-    C1 --> D["ZClassLoader.loadAll(Classpath)"]
+    C1 --> D["ZClassLoader.index(Classpath)<br/>按包路径.类名唯一占位"]
     C2 --> D
     C3 --> D
+    D --> E{"同优先级重复包路径？"}
+    E -->|"是，failOnDuplicate=true"| F["IOException 报出两来源<br/>拒绝启动，不半写"]
+    E -->|"低优先级被高优先级遮蔽"| G["ClassIndex.shadowed 记录<br/>app 源码剥离被遮蔽类声明"]
+    E -->|"否"| H["ClassIndex.Ref<br/>fullName → entry/file/hash（不保留 AST/字节码）"]
 
-    D --> E1["统一扫描：<br/>.z 源码 → Parser.parse 取 qualifiedName<br/>.zbc → ZbcLibrary.loadBytes<br/>zlib.json / project.manifest → 清单"]
-    E1 --> E2["ZIP 条目校验：拒绝 '..' 与绝对路径<br/>哈希校验：SHA-256 比对"]
-    E2 --> F{"同类名已存在？"}
-    F -->|"是，failOnDuplicate=true"| G["IOException：报出两个来源条目<br/>拒绝启动，不半写"]
-    F -->|"是，failOnDuplicate=false"| H["first-wins 保留先出现者<br/>记录 override 报告"]
-    F -->|"否"| I["登记 ClassSource<br/>fullName/origin/readonly/sourceHash/source/code/from"]
-
+    G --> I["ZClassLoader.loadProject(app, index)<br/>一次性全量加载 app 胜出类 → LoadUnit"]
     H --> I
-    I --> J["产出 LoadUnit<br/>源码文本 + ZbcLibrary + 来源元数据表 + 清单"]
-
-    J --> K["ZEngine.loadLibrary(unit.library())<br/>ZEngine.loadSources(unit.sourceTexts())"]
-    K --> L["EngineKernel.installLocked()<br/>Parser + Sema 全量校验<br/>失败则拒绝启动"]
-    L --> M["SqlEngine.installProjectClasses(userDefs, owner)<br/>副本装配 → validateAll → 原子安装 + 落盘"]
-    M --> N["启动完成：所有类已校验、依赖只读、项目类可写"]
+    I --> J["ZEngine.withDependencyIndex(index)<br/>loadLibrary(app 字节码) + loadSources(app 源码)"]
+    J --> K["EngineKernel.installLocked()<br/>常驻 base = STDLIB + APP<br/>ensureSignatures 只解析被引用的依赖签名"]
+    K --> L["SqlEngine.installProjectClasses(userDefs, owner, external)<br/>副本装配 → validateAll(含依赖签名) → 原子安装 + 落盘"]
+    L --> M["启动完成：app 常驻可改；依赖仅建索引<br/>运行时由 DependencyCache 按需装载，无引用即卸载"]
 ```
 
-### 1.2 类路径顺序与冲突规则
+### 1.2 优先级、冲突与生命周期规则
 
-| 顺序 | 条目类型 | 载体 | origin | readonly | 说明 |
+| 优先级 | 条目类型 | 载体 | `ClasspathEntry.Origin` | readonly | 生命周期 |
 |---:|---|---|---|---|---|
-| 1 | PROJECT | 目录 / `.zpak` / `.zip` | `USER` | `false` | 当前项目源码，可经 SQL 修改 |
-| 2 | DEPENDENCY | 目录 / `.zpak` / `.zip` | `DEPENDENCY` | `true` | 只读依赖；可带 SHA-256 哈希锁 |
-| 3 | STDLIB | `EMBEDDED` | `STDLIB` | `true` | 内嵌 212 个标准类，由内核锁定 |
+| 1 最高 | STDLIB 标准类 | `EMBEDDED` | `STDLIB` | `true` | 内核锁定常驻，212 类 |
+| 2 | EXTENSION 扩展类 | 目录 / `.zpak` / `.zip` | `EXTENSION` | `true` | 运行时按 `ClassIndex` 解析，无引用卸载 |
+| 3 最低 | APP 项目源码 | 目录 / `.zpak` / `.zip` | `APP` | `false` | 启动一次性全量加载，常驻不卸载，SQL 可改 |
 
-- **first-wins**：按加入顺序解析，项目优先于依赖；`failOnDuplicate=true`（默认）遇到重复全限定类名直接报冲突，不再像早期 `ZbcLibrary.merge()` 那样静默 `putAll` 覆盖。
-- **统一载体**：`DIRECTORY` 递归扫描 `.z`/`.zbc`/`zlib.json`/`project.manifest`；`ARCHIVE` 用 `ZipInputStream` 流式读取同一批文件并校验路径穿越，无需先解包；`EMBEDDED` 读取 `/z/stdlib/stdlib.zbc` 与 `zlib.json`。
-- **无 main 也能加载**：导出源码树或纯类库没有 `main()` 时，`startProject` 自动补一个空 `main` 满足 `Sema` 入口要求，不改变项目类语义。
+- **口径**：只有 `--project` 显式指定的源码是 app；**其余未指定为项目源码的类全部是依赖**，只读且按需加载。
+- **按包路径唯一、高优先级先占位**：`Classpath.byPriority()` 稳定排序；同优先级重复报冲突（默认 `failOnDuplicate=true`），低优先级被遮蔽时记入 `ClassIndex.shadowed()`，并从 app 源码中剥离被遮蔽类声明（保留 `package`/`import`/`main`）。
+- **统一载体**：`DIRECTORY` 递归扫描 `.z`/`.zbc`/`zlib.json`/`project.manifest`；`ARCHIVE` 用 `ZipInputStream` 流式读取并校验路径穿越，不解包；`EMBEDDED` 读取内嵌标准库。
+- **无 main 也能加载**：纯类库或导出源码树没有 `main()` 时 `startProject` 自动补空 `main`。
 
-### 1.3 来源元数据的正确归属
+### 1.3 依赖按需解析与卸载（`DependencyCache`）
+
+```text
+ClassIndex（仅定位元数据）
+   │  resolve(index, fullName)  ← 运行时按单个类名解析
+   ▼
+DependencyCache
+   ├── base（STDLIB + APP 常驻）──▶ vmClasses 初值
+   ├── ensureSignatures(app 源码) ──▶ 只为被引用的依赖解析签名 → Sema / SchemaSource.validate
+   ├── load(fullName) ──▶ 字节码装入 Vm 可变类表 + SoftReference 缓存
+   └── unloadUnused(liveClassNames) ──▶ 无存活对象引用时从 Vm 类表与缓存移除
+```
+
+- `ZHost.unloadUnusedDependencies()` 先触发一次 `ObjectHeap.collect()`（对象标记-清除），再以 `ObjectStore` 存活对象的 `className` 为依据卸载无引用的动态依赖类；app 类始终常驻。
+- `ObjectHeap.adopt()` 与 `Vm.rootSource()` 让字节码执行路径创建的对象也纳入统一 GC，当前线程活跃 `Frame` 的栈与局部变量作为 GC 根，避免误回收。
+- **类常驻 ≠ 对象常驻**：app 类不卸载，但 app 创建的实例对象同样可被 GC 回收。
+
+### 1.4 来源元数据的正确归属
 
 ```text
 ClasspathEntry（真实来源：location / kind / origin / readonly / version / hash）
         │  ZClassLoader 扫描派生
         ▼
 ClassSource（每类一份：fullName / origin / readonly / sourceHash / source / code / from）
-        ├──▶ 内核类表：ZbcLibrary（依赖 + 标准库以签名参与 Sema、字节码参与 Vm）
-        └──▶ SQL Catalog.ClassDef（投影 5 字段，仅 USER 类）
+        ├──▶ 内核常驻基类：STDLIB + APP（签名参与 Sema、字节码参与 Vm）
+        └──▶ SQL Catalog.ClassDef（投影 5 字段，仅 APP/USER 类）
 ```
 
 `ClassDef` 新增 5 个字段，旧 `.zclass` 缺字段时按默认值兼容加载：
@@ -88,7 +105,7 @@ ClassSource（每类一份：fullName / origin / readonly / sourceHash / source 
 |---|---|---|---|
 | `owner` | `String` | `""` | 程序/模块标识，如 `"demo-app"` |
 | `module` | `String` | `""` | 模块路径 |
-| `origin` | `enum Origin` | `USER` | `USER / DEPENDENCY / STDLIB` |
+| `origin` | `enum Origin` | `USER` | `USER / DEPENDENCY / STDLIB`（SQL Catalog 投影） |
 | `readonly` | `boolean` | `false` | `origin != USER` 强制 `true` |
 | `sourceHash` | `String` | `null` | 源码/字节码 SHA-256 |
 
@@ -142,11 +159,13 @@ flowchart LR
 
 1. **源码可见 Catalog**：`ZHost.catalogSourcePrefix()` 把 `Catalog` 中所有类用 `SchemaSource.renderClass(def)` 渲染成 Z 源码，拼到用户程序前面；因此 SQL 建的类、项目加载的类都能在 `.z` 源码里直接 `new`。
 2. **统一对象堆**：`ZEngine` 与 `SqlEngine` 通过 `ZEngine.withStore(..., () -> sqlEngine.store())` 共享同一 `ObjectStore`；`main()` 中 `new` 出的对象与 `INSERT` 的对象拥有同一个 OID，可直接 `SELECT` / `@OID` 引用 / 关系图展示。
-3. **两层类表不混淆**：
-   - 内核锁定类表（`EngineKernel`）：标准库 212 类 + 依赖类 + 项目源码，供 `Parser + Sema + Interpreter/Vm` 使用，**只读保护**；
-   - SQL `Catalog`：仅 `USER` 自有类，供 SQL DDL/DML、元数据查询与自迭代使用，单版本原地升级。
-4. **入口模式**：
-   - `java -cp z.jar z.Launcher --project <dir|.zpak> [--lib ...] [--no-run]`：按有序类路径全量加载并运行 `main`；
+3. **常驻基类 + 按需依赖 + 可写 Catalog**：
+   - `EngineKernel` 常驻 `base`：标准库 212 类 + app 项目源码，供 `Parser + Sema + Interpreter/Vm` 使用；
+   - `DependencyCache`：其余依赖按 `ClassIndex` 运行时解析，无存活对象引用时从 `Vm` 可变类表卸载，只读不可改；
+   - SQL `Catalog`：仅 `USER` 自有类（app 与 SQL 新增类），供 SQL DDL/DML、元数据查询与自迭代使用，单版本原地升级。
+4. **SQL 改类后执行视图同步**：`ZHost.sql()` 在 DDL 成功后调用 `syncEngineView()`，用 `Catalog` 中最新 `USER` 类替换项目源码视图并重建 `ZEngine`（共享同一 `ObjectStore` 与依赖索引），因此 `runMain()` 立即看到改后定义；`ZShell.ensureRepl()` 通过 `repl.syncClasses()` 同步交互会话。
+5. **入口模式**：
+   - `java -cp z.jar z.Launcher --project <dir|.zpak> [--lib ...] [--no-run]`：一次性全量加载项目源码，依赖按需，运行 `main`；
    - `ZHost.startProject(ClasspathSpec)`：宿主 API，等价流程；
    - Web 演示台三模式：独立 JVM 进程实现一次性自然退出、常驻服务带 PID 交互、纯交互 REPL。
 
@@ -155,6 +174,7 @@ flowchart LR
 | 入口 | 内容 |
 |---|---|
 | `ZHost.runtimeSnapshot()` | `sourceEngine` / `sqlEngine`（含每类 `owner/module/origin/readonly/sourceHash`）/ `directories` / `executions` / `sqlLogs` / `logs` |
+| `ZHost.dependencyCache()` / `unloadUnusedDependencies()` | 依赖索引与按需装载缓存摘要 / 触发对象 GC 后卸载无引用依赖类 |
 | `ZHost.graphSnapshot()` | 类节点 + 全部对象节点 + 类型引用边 + 实例归属边 + 对象引用边 |
 | `DESCRIBE CLASS X` | `class / version / fields(slot,default) / methods / objects` |
 | `SHOW CLASSES` / `SHOW COMMANDS` / `SHOW STATUS` | 类清单 / `seq+schemaVersion+normalized` WAL / 运行目录状态 |
@@ -186,6 +206,7 @@ flowchart TD
     N -->|"失败"| O["抛异常 → 事务内 discardTransaction<br/>失败命令不进 WAL"]
     N -->|"通过"| P["cat.put(next) + 写 WAL（或暂存至 COMMIT）"]
     L --> P
+    P --> Q["ZHost.sql(): DDL 成功后 syncEngineView()<br/>重建 app 执行视图，runMain 立即看到新定义"]
 ```
 
 ### 3.2 权限检查插入点（关键）
