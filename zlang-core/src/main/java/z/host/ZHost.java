@@ -23,6 +23,7 @@ import z.db.data.store.ClassDef;
 import z.db.data.store.ObjectStore;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -33,6 +34,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -204,7 +206,23 @@ public final class ZHost {
             if (path == null) throw new IllegalArgumentException("类库路径为空");
             ZEngine engine = ZEngine.withStore(this::recordOutput, () -> ensureSqlEngine().store());
             engine.loadLibrary(path);
-            if (loadedSource != null && !loadedSource.trim().isEmpty()) {
+            // 目录加载时 loadedSource 只是描述文本（含 Windows 路径），不能当作 Z 源码重新解析；
+            // 统一以实际源码列表 projectSources 重建引擎会话。
+            if (projectSources != null) {
+                List<String> prefixed = new ArrayList<>(projectSources.size() + 1);
+                List<String> names = new ArrayList<>(projectSources.size() + 1);
+                // 数据平面建出的类只注入一次，避免每个目录文件重复声明导致「内置类不可重定义」。
+                String catalog = catalogSourcePrefix("");
+                if (!catalog.trim().isEmpty()) {
+                    prefixed.add(catalog);
+                    names.add("<host-catalog>");
+                }
+                for (int i = 0; i < projectSources.size(); i++) {
+                    prefixed.add(projectSources.get(i));
+                    names.add("<host-" + i + ">");
+                }
+                engine.loadSources(prefixed, names);
+            } else if (loadedSource != null && !loadedSource.trim().isEmpty()) {
                 engine.loadSource(catalogSourcePrefix(loadedSource), "<host>");
             }
             zEngine = engine;
@@ -350,6 +368,15 @@ public final class ZHost {
                 LoadResult result = engine.loadDirectory(dir);
                 zEngine = engine;
                 loadedSource = "目录加载: " + dir.toAbsolutePath().normalize();
+                List<String> sources = new ArrayList<>();
+                try (Stream<Path> walk = Files.walk(dir)) {
+                    for (Path p : (Iterable<Path>) walk.filter(Files::isRegularFile)
+                            .filter(p -> p.getFileName().toString().endsWith(".z"))
+                            .sorted()::iterator) {
+                        sources.add(new String(Files.readAllBytes(p), StandardCharsets.UTF_8));
+                    }
+                }
+                projectSources = sources;
                 loadedSourceNames = new ArrayList<>(engine.loadedSourceNames());
                 loadResult = result;
                 lastError = null;
