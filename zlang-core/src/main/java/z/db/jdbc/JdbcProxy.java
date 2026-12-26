@@ -50,6 +50,15 @@ public final class JdbcProxy {
         return proxy;
     }
 
+    /** 取回 zdb JDBC 连接代理底层的 SQL 会话（支持多语句 executeAll）。 */
+    public static SqlSession sessionOf(Connection connection) {
+        if (connection instanceof Proxy) {
+            InvocationHandler handler = Proxy.getInvocationHandler(connection);
+            if (handler instanceof ConnectionHandler) return ((ConnectionHandler) handler).state.session;
+        }
+        throw new IllegalArgumentException("不是 zdb JDBC 连接: " + connection);
+    }
+
     private static Statement statement(ConnectionState connection, boolean prepared, String sql) {
         StatementState state = new StatementState(connection, prepared, sql);
         Class<?> iface = prepared ? PreparedStatement.class : Statement.class;

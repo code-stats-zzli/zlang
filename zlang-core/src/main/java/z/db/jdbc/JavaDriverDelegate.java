@@ -31,6 +31,17 @@ public final class JavaDriverDelegate {
                 CONNECTIONS.put(url, conn);
             }
             List<Object> results = new ArrayList<>();
+            // zdb JDBC 连接直接走会话批量执行，保留多语句全部结果；外部 JDBC 驱动走标准 Statement 协议。
+            if (conn instanceof java.lang.reflect.Proxy) {
+                try {
+                    for (z.db.api.ResultSet rs : JdbcProxy.sessionOf(conn).executeAll(sql)) {
+                        results.add(resultMap(rs));
+                    }
+                    return Json.stringify(results);
+                } catch (IllegalArgumentException notZdb) {
+                    // 非 zdb 代理，继续走标准 Statement 协议
+                }
+            }
             try (Statement stmt = conn.createStatement()) {
                 boolean hasResultSet = stmt.execute(sql);
                 int updateCount = stmt.getUpdateCount();
@@ -55,6 +66,24 @@ public final class JavaDriverDelegate {
             return Json.stringify(java.util.Collections.singletonList(
                     errorMap("JDBC 执行失败: " + e.getMessage())));
         }
+    }
+
+    /** 把 zdb 会话结果编码为与 JDBC 结果一致的 JSON 映射。 */
+    private static Map<String, Object> resultMap(z.db.api.ResultSet rs) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("updateCount", rs.getUpdateCount());
+        item.put("columns", new ArrayList<>(rs.columnNames()));
+        List<Object> rows = new ArrayList<>();
+        while (rs.next()) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            for (int i = 0; i < rs.columnNames().size(); i++) {
+                Object value = rs.get(i);
+                row.put(rs.columnNames().get(i), value == null ? "" : String.valueOf(value));
+            }
+            rows.add(row);
+        }
+        item.put("rows", rows);
+        return item;
     }
 
     private static Map<String, Object> readResultSet(java.sql.ResultSet rs) throws SQLException {
