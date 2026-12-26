@@ -1,0 +1,11 @@
+import std.host.Host;
+import std.test.Assert;
+
+public static void testHostBridge() {
+    String sid = Host.newSession();
+    Assert.assertTrue(sid.length() > 0, "newSession 应返回会话 ID");
+    String health = Host.call("health");
+    Assert.assertTrue(health.contains("\"engine\":\"zlang-core\""), "health 应返回内核标识");
+    String examples = Host.call("examples");
+    Assert.assertTrue(examples.contains("\"ok\":true"), "examples 调用应成功");
+}

@@ -1,5 +1,6 @@
 package z.runtime;
 
+import z.host.DemoHost;
 import z.lang.TokenType;
 import z.lang.ZType;
 
@@ -367,7 +368,23 @@ public final class NativeRegistry {
         registerCodec(r);
         registerNetwork(r);
         registerProcess(r);
+        registerHost(r);
         return r;
+    }
+
+    /** 宿主会话引擎门面：供 std.host.Host 标准类管理会话级 ZHost 与 SQL/Shell/补全等能力。 */
+    private static final DemoHost DEMO_HOST = new DemoHost();
+
+    public static DemoHost demoHost() {
+        return DEMO_HOST;
+    }
+
+    private static void registerHost(NativeRegistry r) {
+        r.register("host", "session", ZType.VOID, ZType.STRING,
+                (a, c) -> newString(c, DEMO_HOST.newSession()));
+        r.register("host", "call",
+                Arrays.asList(ZType.STRING, ZType.STRING), ZType.STRING,
+                (a, c) -> newString(c, DEMO_HOST.call(stringArg(a, 0), stringArg(a, 1))));
     }
 
     /** 外部进程原生签名；默认未授权，需显式开启进程能力。 */
