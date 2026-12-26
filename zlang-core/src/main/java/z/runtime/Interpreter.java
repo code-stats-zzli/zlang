@@ -514,11 +514,71 @@ public final class Interpreter {
                 for (Ast.ClassDecl p = owner; p != null; p = parentOf(p)) {
                     if (p.qualifiedName().equals(obj.className)) return true;
                 }
-                return false;
+                return isAssignableClass(obj.className, t.className, new java.util.HashSet<String>());
             }
             return true; // 包装类与内置值可赋给 Object/引用参数
         }
         return true;
+    }
+
+    /** 运行期按继承链与 implements 关系判断对象类是否可赋给目标接口/父类。 */
+    private boolean isAssignableClass(String actual, String expected, java.util.Set<String> seen) {
+        if (actual.equals(expected)) return true;
+        if (program == null || !seen.add(actual)) return false;
+        Ast.ClassDecl decl = findClass(actual);
+        if (decl == null) return false;
+        java.util.List<String> parents = new java.util.ArrayList<String>();
+        if (decl.superClass != null) parents.add(decl.superClass);
+        parents.addAll(decl.interfaces);
+        for (String raw : parents) {
+            String full = resolveClassName(raw, decl);
+            if (full == null) continue;
+            if (sameType(full, expected) || isAssignableClass(full, expected, seen)) return true;
+        }
+        return false;
+    }
+
+    private static boolean sameType(String a, String b) {
+        return a.equals(b) || a.endsWith("." + b) || b.endsWith("." + a)
+                || simpleName(a).equals(simpleName(b));
+    }
+
+    private static String simpleName(String name) {
+        int dot = name.lastIndexOf('.');
+        return dot < 0 ? name : name.substring(dot + 1);
+    }
+
+    private Ast.ClassDecl findClass(String name) {
+        if (program == null) return null;
+        for (Ast.ClassDecl c : program.classes) {
+            if (c.qualifiedName.equals(name)) return c;
+        }
+        for (Ast.ClassDecl c : program.classes) {
+            if (c.qualifiedName.endsWith("." + name)) return c;
+        }
+        return null;
+    }
+
+    private String resolveClassName(String raw, Ast.ClassDecl context) {
+        for (Ast.ClassDecl c : program.classes) {
+            if (c.qualifiedName.equals(raw)) return raw;
+        }
+        String pkg = context == null ? "" : packageOf(context.qualifiedName);
+        if (!pkg.isEmpty()) {
+            String candidate = pkg + "." + raw;
+            for (Ast.ClassDecl c : program.classes) {
+                if (c.qualifiedName.equals(candidate)) return candidate;
+            }
+        }
+        for (Ast.ClassDecl c : program.classes) {
+            if (c.qualifiedName.endsWith("." + raw)) return c.qualifiedName;
+        }
+        return null;
+    }
+
+    private static String packageOf(String qualifiedName) {
+        int dot = qualifiedName.lastIndexOf('.');
+        return dot < 0 ? "" : qualifiedName.substring(0, dot);
     }
 
     /** 按 Java 顺序执行父构造器 → 本类字段初始化 → 本类构造器体。 */
