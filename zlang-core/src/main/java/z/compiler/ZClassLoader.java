@@ -223,6 +223,12 @@ public final class ZClassLoader {
     /** 从 app 源码中剥离被标准类/扩展类遮蔽的类声明，保留包、import 与主函数。 */
     private static String stripShadowedClasses(String text, ClasspathEntry app, ClassIndex index) {
         if (index == null) return text;
+        return stripClasses(text, full -> !wins(full, app, index));
+    }
+
+    /** 从源码文本中剥离指定类声明，保留包、import 与顶层函数。 */
+    public static String stripClasses(String text, java.util.function.Predicate<String> shouldStrip) {
+        if (text == null || shouldStrip == null) return text;
         Matcher pkg = Pattern.compile("(?m)^\\s*package\\s+([\\w.]+)\\s*;").matcher(text);
         String packageName = pkg.find() ? pkg.group(1) : "";
         Matcher decl = Pattern.compile(
@@ -237,7 +243,7 @@ public final class ZClassLoader {
             if (close < 0) break;
             String simple = decl.group(1);
             String full = packageName.isEmpty() ? simple : packageName + "." + simple;
-            if (!wins(full, app, index)) {
+            if (shouldStrip.test(full)) {
                 out.append(text, cursor, decl.start());
                 cursor = close + 1;
             }

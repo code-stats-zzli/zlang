@@ -84,6 +84,8 @@ public final class ZHost {
     private volatile SqlEngine sqlEngine;
     private volatile ZShell shell;
     private volatile List<String> loadedSourceNames = new ArrayList<>();
+    private volatile List<String> projectSources = new ArrayList<>();
+    private volatile ClassIndex dependencyIndex;
     private volatile String loadedSource;
     private volatile LoadResult loadResult;
     private volatile String lastRunResult;
@@ -173,8 +175,11 @@ public final class ZHost {
             if (source == null || source.trim().isEmpty()) throw new IllegalArgumentException("源码为空");
             try {
                 ZEngine engine = ZEngine.withStore(this::recordOutput, () -> ensureSqlEngine().store());
-                LoadResult result = engine.loadSource(catalogSourcePrefix(source), "<host>");
+                String prefixed = catalogSourcePrefix(source);
+                LoadResult result = engine.loadSource(prefixed, "<host>");
                 zEngine = engine;
+                projectSources = new ArrayList<>(Collections.singletonList(prefixed));
+                dependencyIndex = null;
                 loadedSource = source;
                 loadedSourceNames = new ArrayList<>(engine.loadedSourceNames());
                 loadResult = result;
@@ -429,6 +434,8 @@ public final class ZHost {
             ensureSqlEngine().installProjectClasses(defs, spec.owner, engine.externalSignatures());
 
             zEngine = engine;
+            projectSources = new ArrayList<>(sources);
+            dependencyIndex = index;
             loadedSource = "项目全量加载: " + spec.project.toAbsolutePath().normalize();
             loadedSourceNames = new ArrayList<>(unit.sourceNames());
             loadResult = result;
@@ -437,7 +444,7 @@ public final class ZHost {
             m.put("loaded", true);
             m.put("project", spec.project.toAbsolutePath().normalize().toString());
             m.put("owner", spec.owner);
-            m.put("classpath", cp.entries().stream().map(Object::toString).collect(Collectors.toList()));
+            m.put("classpath", cp.byPriority().stream().map(Object::toString).collect(Collectors.toList()));
             m.put("loadUnit", unit.summary());
             m.put("dependencyIndex", index.summary());
             m.put("registeredClasses", defs.size());
@@ -554,6 +561,7 @@ public final class ZHost {
             if (command == null || command.trim().isEmpty()) throw new IllegalArgumentException("SQL 为空");
             SqlEngine engine = ensureSqlEngine();
             List<Map<String, Object>> result = new ArrayList<>();
+            boolean ddlChanged = false;
             for (String statement : SqlStatements.split(command)) {
                 String stmt = statement.trim();
                 if (stmt.isEmpty()) continue;
@@ -573,9 +581,58 @@ public final class ZHost {
                 addHistory(stmt, r);
                 addExecution("sql", stmt, r.ok(), r.ok() ? r.message : r.error);
                 addSqlLog(stmt, r);
+                if (r.ok() && isDefinitionChange(stmt)) ddlChanged = true;
             }
+            if (ddlChanged) syncEngineView();
             return result;
         }
+    }
+
+    private static boolean isDefinitionChange(String stmt) {
+        return Pattern.compile("(?is)^\\s*(?:CREATE|ALTER|DROP)\\s+(?:OR\\s+REPLACE\\s+)?CLASS\\b")
+                .matcher(stmt).find();
+    }
+
+    /** SQL 改类后重建源码执行视图，使 runMain 立即看到最新项目类（共享同一 ObjectStore）。 */
+    private void syncEngineView() {
+        ZEngine previous = zEngine;
+        if (previous == null) return;
+        try {
+            List<String> merged = mergeProjectSources(projectSources, ensureSqlEngine().catalog());
+            ZEngine engine = ZEngine.withStore(this::recordOutput, () -> ensureSqlEngine().store());
+            if (dependencyIndex != null) engine.withDependencyIndex(dependencyIndex);
+            engine.loadLibrary(previous.library());
+            engine.loadSources(merged, merged.stream().map(s -> "<catalog>").collect(Collectors.toList()));
+            zEngine = engine;
+            loadResult = null;
+        } catch (Exception e) {
+            lastError = describe(e);
+            lastRunResult = "ERROR";
+        }
+    }
+
+    /** 用 Catalog 中当前 USER 类替换项目源码里的同名类声明，并追加新增类。 */
+    private static List<String> mergeProjectSources(List<String> base, Catalog catalog) {
+        Map<String, String> rendered = new LinkedHashMap<>();
+        for (ClassDef def : catalog.all()) {
+            if (def.origin == ClassDef.Origin.USER && !def.readonly) {
+                rendered.put(def.name, SchemaSource.renderClass(def));
+            }
+        }
+        List<String> merged = new ArrayList<>();
+        if (base != null) {
+            for (String src : base) {
+                String stripped = ZClassLoader.stripClasses(src, rendered::containsKey);
+                if (stripped != null && !stripped.trim().isEmpty()) merged.add(stripped);
+            }
+        }
+        for (String src : rendered.values()) merged.add(src);
+        boolean hasMain = false;
+        for (String src : merged) {
+            for (Ast.MethodDecl m : Parser.parse(src).functions) if ("main".equals(m.name)) hasMain = true;
+        }
+        if (!hasMain) merged.add("public static void main() {}\n");
+        return merged;
     }
 
     private static Map<String, Object> exitResult(String stmt) {

@@ -100,6 +100,24 @@ class ProjectLoadingTest {
         assertTrue(rows.get(0).get("methods").toString().contains("hi()"));
     }
 
+    @Test
+    void sqlAlterIsVisibleToRunMain(@TempDir Path temp) throws Exception {
+        Path app = Files.createDirectories(temp.resolve("app"));
+        Files.write(app.resolve("Main.z"), (
+                "public class Greeter { public int value() { return 1; } }\n"
+                        + "public static void main() { print(new Greeter().value()); }\n")
+                .getBytes(StandardCharsets.UTF_8));
+        ZHost host = new ZHost(temp.resolve(".zrun"));
+        host.startProject(ZHost.ClasspathSpec.of(app).owner("demo"));
+        assertTrue(host.run().get("output").toString().contains("1"));
+
+        Map<String, Object> altered = host.sql(
+                "ALTER CLASS Greeter REPLACE METHOD value AS $$public int value() { return 99; }$$;").get(0);
+        assertTrue((Boolean) altered.get("ok"), String.valueOf(altered));
+        Map<String, Object> ran = host.run();
+        assertTrue(ran.get("output").toString().contains("99"), "output=" + ran.get("output"));
+    }
+
     private static String listFiles(Path root) throws IOException {
         if (!Files.exists(root)) return "<missing>";
         try (java.util.stream.Stream<Path> s = Files.walk(root)) {
