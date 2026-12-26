@@ -37,7 +37,12 @@ public final class JdbcProxy {
     }
 
     public static Connection connection(Database database, Session session, String url) {
-        ConnectionState state = new ConnectionState(database, session, url);
+        return connection(new JavaSqlSession(database, session), url);
+    }
+
+    /** 基于可替换 SQL 会话（Java 内存库或 Z 语言数据库服务）创建 JDBC 连接代理。 */
+    public static Connection connection(SqlSession session, String url) {
+        ConnectionState state = new ConnectionState(session, url);
         Connection proxy = (Connection) Proxy.newProxyInstance(
                 JdbcProxy.class.getClassLoader(), new Class<?>[]{Connection.class},
                 new ConnectionHandler(state));
@@ -76,9 +81,32 @@ public final class JdbcProxy {
 
     // ------------------------------------------------------------------ 状态对象
 
-    private static final class ConnectionState {
+    private static final class JavaSqlSession implements SqlSession {
         final Database database;
         final Session session;
+
+        JavaSqlSession(Database database, Session session) {
+            this.database = database;
+            this.session = session;
+        }
+
+        @Override public List<ResultSet> executeAll(String sql) {
+            return session.executeAll(sql);
+        }
+        @Override public boolean hasTransaction() {
+            return session.currentTransaction() != null;
+        }
+        @Override public List<String> listTables() {
+            return database.engine().catalog().listTables();
+        }
+        @Override public void close() {
+            session.close();
+            database.close();
+        }
+    }
+
+    private static final class ConnectionState {
+        final SqlSession session;
         final String url;
         boolean closed;
         boolean autoCommit = true;
@@ -86,8 +114,7 @@ public final class JdbcProxy {
         int isolation = Connection.TRANSACTION_READ_COMMITTED;
         Connection proxy;
 
-        ConnectionState(Database database, Session session, String url) {
-            this.database = database;
+        ConnectionState(SqlSession session, String url) {
             this.session = session;
             this.url = url;
         }
@@ -180,7 +207,6 @@ public final class JdbcProxy {
                 case "close":
                     if (!state.closed) {
                         state.session.close();
-                        state.database.close();
                         state.closed = true;
                     }
                     return null;
@@ -190,23 +216,23 @@ public final class JdbcProxy {
                     return !state.closed;
                 case "commit":
                     requireOpen();
-                    if (state.session.currentTransaction() != null) {
-                        state.session.execute("COMMIT");
+                    if (state.session.hasTransaction()) {
+                        state.session.executeAll("COMMIT");
                     }
                     return null;
                 case "rollback":
                     requireOpen();
-                    if (state.session.currentTransaction() != null) {
-                        state.session.execute("ROLLBACK");
+                    if (state.session.hasTransaction()) {
+                        state.session.executeAll("ROLLBACK");
                     }
                     return null;
                 case "setAutoCommit": {
                     boolean value = (Boolean) args[0];
-                    if (state.autoCommit && !value && state.session.currentTransaction() == null) {
-                        state.session.execute("BEGIN");
+                    if (state.autoCommit && !value && !state.session.hasTransaction()) {
+                        state.session.executeAll("BEGIN");
                     }
-                    if (!state.autoCommit && value && state.session.currentTransaction() != null) {
-                        state.session.execute("COMMIT");
+                    if (!state.autoCommit && value && state.session.hasTransaction()) {
+                        state.session.executeAll("COMMIT");
                     }
                     state.autoCommit = value;
                     return null;
@@ -705,7 +731,7 @@ public final class JdbcProxy {
             }
             Schema schema = new Schema("__metadata__", columns);
             List<Row> rows = new ArrayList<>();
-            for (String table : connection.session.engine().catalog().listTables()) {
+            for (String table : connection.session.listTables()) {
                 Row row = new Row(5);
                 row.schema(schema);
                 row.set(0, "ZDB");
