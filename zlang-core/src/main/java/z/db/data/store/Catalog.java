@@ -17,8 +17,30 @@ public final class Catalog {
         return classes.containsKey(name);
     }
 
+    /** 写入类定义；已存在的只读类不可覆盖，非 USER 来源强制 readonly。 */
     public void put(ClassDef def) {
+        ClassDef existing = classes.get(def.name);
+        if (existing != null && existing.readonly) {
+            throw new IllegalArgumentException("类 " + def.name + " 为只读（origin=" + existing.origin + "）");
+        }
+        if (def.origin != ClassDef.Origin.USER) def.readonly = true;
         classes.put(def.name, def);
+    }
+
+    /** 注册项目自有类（可写）。 */
+    public void putUser(ClassDef def) {
+        def.origin = ClassDef.Origin.USER;
+        def.readonly = false;
+        put(def);
+    }
+
+    /** 注册依赖 / 标准库类（只读；仅由加载器与受控升级入口调用）。 */
+    public void putDependency(ClassDef def) {
+        if (def.origin == ClassDef.Origin.USER) {
+            throw new IllegalArgumentException("依赖类不能使用 USER 来源: " + def.name);
+        }
+        def.readonly = true;
+        put(def);
     }
 
     public ClassDef remove(String name) {
@@ -40,15 +62,7 @@ public final class Catalog {
     public Catalog copy() {
         Catalog copy = new Catalog();
         for (Map.Entry<String, ClassDef> e : classes.entrySet()) {
-            ClassDef src = e.getValue();
-            ClassDef dst = new ClassDef(src.name, src.version, src.source);
-            for (ClassDef.FieldDef f : src.fields) {
-                dst.fields.add(new ClassDef.FieldDef(f.name, f.type, f.defaultValue, f.slot));
-            }
-            for (ClassDef.MethodDef m : src.methods) {
-                dst.methods.add(new ClassDef.MethodDef(m.name, m.descriptor, m.source));
-            }
-            copy.classes.put(e.getKey(), dst);
+            copy.classes.put(e.getKey(), e.getValue().copy());
         }
         return copy;
     }

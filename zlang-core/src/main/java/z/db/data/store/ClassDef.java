@@ -10,16 +10,39 @@ import java.util.Map;
 public final class ClassDef {
     public static final String FORMAT = "zclass/2";
 
+    /** 类来源分类：由类加载器的 ClasspathEntry 投影，决定默认只读策略。 */
+    public enum Origin { USER, DEPENDENCY, STDLIB }
+
     public final String name;
     public int version;
     public String source;
     public final List<FieldDef> fields = new ArrayList<>();
     public final List<MethodDef> methods = new ArrayList<>();
 
+    /** 以下 5 项为来源/所有权元数据；旧 .zclass 缺字段时按默认值兼容加载。 */
+    public String owner = "";
+    public String module = "";
+    public Origin origin = Origin.USER;
+    public boolean readonly = false;
+    public String sourceHash;
+
     public ClassDef(String name, int version, String source) {
         this.name = name;
         this.version = version;
         this.source = source;
+    }
+
+    /** 深拷贝，含来源元数据；供事务副本与 ALTER 演算使用。 */
+    public ClassDef copy() {
+        ClassDef dst = new ClassDef(name, version, source);
+        dst.owner = owner;
+        dst.module = module;
+        dst.origin = origin;
+        dst.readonly = readonly;
+        dst.sourceHash = sourceHash;
+        for (FieldDef f : fields) dst.fields.add(new FieldDef(f.name, f.type, f.defaultValue, f.slot));
+        for (MethodDef m : methods) dst.methods.add(new MethodDef(m.name, m.descriptor, m.source));
+        return dst;
     }
 
     public FieldDef field(String fieldName) {
@@ -61,6 +84,11 @@ public final class ClassDef {
         root.put("name", name);
         root.put("version", version);
         root.put("source", source == null ? "" : source);
+        root.put("owner", owner == null ? "" : owner);
+        root.put("module", module == null ? "" : module);
+        root.put("origin", origin.name());
+        root.put("readonly", readonly || origin != Origin.USER);
+        if (sourceHash != null) root.put("sourceHash", sourceHash);
         List<Object> fs = new ArrayList<>();
         for (FieldDef f : fields) {
             Map<String, Object> m = new java.util.LinkedHashMap<>();
@@ -90,6 +118,18 @@ public final class ClassDef {
         int version = (int) Json.num(root, "version");
         String source = Json.str(root, "source");
         ClassDef def = new ClassDef(name, version, source);
+        def.owner = Json.str(root, "owner");
+        if (def.owner == null) def.owner = "";
+        def.module = Json.str(root, "module");
+        if (def.module == null) def.module = "";
+        String originName = Json.str(root, "origin");
+        try {
+            def.origin = originName == null ? Origin.USER : Origin.valueOf(originName);
+        } catch (IllegalArgumentException e) {
+            def.origin = Origin.USER;
+        }
+        def.readonly = Json.bool(root, "readonly") || def.origin != Origin.USER;
+        def.sourceHash = Json.str(root, "sourceHash");
         for (Object item : Json.asArray(root.get("fields"))) {
             Map<String, Object> fm = Json.asObject(item);
             ZType type = ZType.parse(Json.str(fm, "type"));

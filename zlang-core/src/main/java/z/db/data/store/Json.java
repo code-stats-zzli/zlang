@@ -102,6 +102,11 @@ public final class Json {
         throw new IllegalArgumentException("字段 " + key + " 不是数字");
     }
 
+    public static boolean bool(Map<String, Object> obj, String key) {
+        Object v = obj.get(key);
+        return Boolean.TRUE.equals(v);
+    }
+
     private static final class Parser {
         private final String src;
         private int pos;

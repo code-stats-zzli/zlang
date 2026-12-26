@@ -31,6 +31,7 @@ import java.util.function.Consumer;
  * </ul>
  */
 public final class SqlEngine {
+    public static final String RESERVED_PREFIX = "z.std.";
     private final RuntimeDirectory dir;
     private Catalog catalog;
     private ObjectStore store;
@@ -78,6 +79,33 @@ public final class SqlEngine {
     public long logSeq() { return logSeq; }
     public RuntimeDirectory directory() { return dir; }
 
+    /**
+     * 全量加载项目自有类：先在副本上装配并做全量 Parser + Sema 校验，
+     * 全部通过才原子安装并落盘；任一失败不改变现有 Catalog 与 .zrun。
+     */
+    public synchronized void installProjectClasses(List<ClassDef> defs, String owner) throws IOException {
+        if (inTransaction) throw new IllegalStateException("事务中不能全量加载项目");
+        if (defs == null || defs.isEmpty()) return;
+        Catalog next = catalog.copy();
+        for (ClassDef src : defs) {
+            ClassDef copy = src.copy();
+            copy.owner = owner == null ? "" : owner;
+            copy.module = "";
+            copy.origin = ClassDef.Origin.USER;
+            copy.readonly = false;
+            copy.version = next.has(copy.name) ? next.get(copy.name).version + 1 : Math.max(1, copy.version);
+            next.putUser(copy);
+        }
+        validateAll(next, null);
+        catalog = next;
+        dir.persist(catalog, store, logSeq);
+    }
+
+    /** 从 Z 类源码解析结构化 ClassDef（供项目全量加载复用）。 */
+    public static ClassDef fromSource(String expectedName, String source) {
+        return buildFromSource(expectedName, source);
+    }
+
     private Catalog activeCatalog() { return inTransaction ? txCatalog : catalog; }
     private ObjectStore activeStore() { return inTransaction ? txStore : store; }
 
@@ -93,6 +121,9 @@ public final class SqlEngine {
     private SqlResult exec(String command, boolean writeLog) {
         SqlAst.Command cmd = SqlParser.parseOne(command);
         String normalized = cmd.normalized;
+
+        // 权限检查在任何变更（含事务副本）之前；失败不写 WAL、不污染活动事务。
+        checkWritable(cmd, activeCatalog());
 
         // 事务控制命令特殊处理
         if (cmd instanceof SqlAst.Begin) return begin(normalized);
@@ -119,6 +150,22 @@ public final class SqlEngine {
             }
         }
         return result;
+    }
+
+    /** 类定义写入权限：保留命名空间与非 USER 只读类一律拒绝，CREATE OR REPLACE 不可绕过。 */
+    private static void checkWritable(SqlAst.Command cmd, Catalog cat) {
+        String target = null;
+        if (cmd instanceof SqlAst.CreateClass) target = ((SqlAst.CreateClass) cmd).name;
+        else if (cmd instanceof SqlAst.DropClass) target = ((SqlAst.DropClass) cmd).name;
+        else if (cmd instanceof SqlAst.AlterClass) target = ((SqlAst.AlterClass) cmd).className;
+        if (target == null) return;
+        if (target.startsWith(RESERVED_PREFIX)) {
+            throw new IllegalArgumentException("保留命名空间 " + RESERVED_PREFIX + " 不可用于用户类: " + target);
+        }
+        ClassDef def = cat.get(target);
+        if (def != null && def.readonly) {
+            throw new IllegalArgumentException("类 " + target + " 为只读（origin=" + def.origin + "）");
+        }
     }
 
     /** 只读命令不入日志；CALL 会改对象字段，属于变更命令。 */
@@ -180,7 +227,7 @@ public final class SqlEngine {
     }
 
     /** 解析 FROM SOURCE 的类，抽取字段/方法/构造器参数。 */
-    private ClassDef buildFromSource(String expectedName, String source) {
+    private static ClassDef buildFromSource(String expectedName, String source) {
         String wrapped = source.trim();
         if (!wrapped.endsWith("}")) wrapped += "\n}";
         Ast.Program program = Parser.parse(wrapped + "\npublic static void main() {}");
@@ -208,7 +255,7 @@ public final class SqlEngine {
     }
 
     /** 从源码文本中切出方法体（按方法名定位），失败时退化为 return 默认值的占位实现。 */
-    private String sourceOfMethod(String classSource, Ast.MethodDecl method) {
+    private static String sourceOfMethod(String classSource, Ast.MethodDecl method) {
         int idx = classSource.indexOf(method.name + "(");
         if (idx < 0) return "{ return " + SchemaSource.literal(method.returnType, method.returnType.zeroValue()) + "; }";
         int brace = classSource.indexOf('{', idx);
@@ -225,7 +272,7 @@ public final class SqlEngine {
         return "{ return " + SchemaSource.literal(method.returnType, method.returnType.zeroValue()) + "; }";
     }
 
-    private String descriptorOf(Ast.MethodDecl m) {
+    private static String descriptorOf(Ast.MethodDecl m) {
         StringBuilder sb = new StringBuilder("(");
         for (int i = 0; i < m.params.size(); i++) {
             if (i > 0) sb.append(',');
@@ -234,7 +281,7 @@ public final class SqlEngine {
         return sb.append(')').append(m.returnType).toString();
     }
 
-    private Object evalConst(Ast.Expr expr) {
+    private static Object evalConst(Ast.Expr expr) {
         if (expr instanceof Ast.Literal) return ((Ast.Literal) expr).value;
         if (expr instanceof Ast.Cast) {
             Ast.Cast c = (Ast.Cast) expr;
@@ -752,14 +799,7 @@ public final class SqlEngine {
     }
 
     private ClassDef cloneDef(ClassDef def) {
-        ClassDef copy = new ClassDef(def.name, def.version, def.source);
-        for (ClassDef.FieldDef f : def.fields) {
-            copy.fields.add(new ClassDef.FieldDef(f.name, f.type, f.defaultValue, f.slot));
-        }
-        for (ClassDef.MethodDef m : def.methods) {
-            copy.methods.add(new ClassDef.MethodDef(m.name, m.descriptor, m.source));
-        }
-        return copy;
+        return def.copy();
     }
 
     /** 校验 Sema 的轻量包装（避免在 console 包直接暴露静态调用细节）。 */
