@@ -16,17 +16,19 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * 网络服务：HTTP 客户端（含文件下载）与 TCP Socket，默认关闭，需宿主显式授权。
+ * 网络服务：HTTP 客户端（含文件下载）、TCP 客户端与服务端 Socket，默认关闭，需宿主显式授权。
  *
  * <p>下载目标路径必须落在 {@link FsService} 授权根目录内；所有连接/读取均有超时上限。</p>
  */
 public final class NetService {
     private static final int CONNECT_TIMEOUT = 5000;
     private static final int READ_TIMEOUT = 10000;
+    private static final int ACCEPT_TIMEOUT = 2000;
 
     private final boolean allowed;
     private final FsService fs;
     private final Map<Long, Socket> sockets = new ConcurrentHashMap<>();
+    private final Map<Long, java.net.ServerSocket> servers = new ConcurrentHashMap<>();
     private final AtomicLong nextId = new AtomicLong(1);
 
     public NetService(boolean allowed, FsService fs) {
@@ -151,6 +153,62 @@ public final class NetService {
                 throw new IllegalStateException("Socket 关闭失败", e);
             }
         }
+    }
+
+    /** 绑定 TCP 监听端口，host 为 127.0.0.1 等本地地址，port=0 时由系统分配。 */
+    public long serverSocketBind(String host, int port) {
+        requireAllowed();
+        try {
+            java.net.ServerSocket server = new java.net.ServerSocket();
+            server.bind(new java.net.InetSocketAddress(host, port), 50);
+            server.setSoTimeout(ACCEPT_TIMEOUT);
+            long id = nextId.getAndIncrement();
+            servers.put(id, server);
+            return id;
+        } catch (IOException e) {
+            throw new IllegalStateException("Socket 监听失败: " + host + ":" + port, e);
+        }
+    }
+
+    /** 返回监听句柄实际绑定的本地端口。 */
+    public int serverSocketPort(long handle) {
+        requireAllowed();
+        return serverSocket(handle).getLocalPort();
+    }
+
+    /** 等待客户端连接，返回可交给 socketRead/socketWrite 的句柄；超时返回 -1。 */
+    public long serverSocketAccept(long handle) {
+        requireAllowed();
+        java.net.ServerSocket server = serverSocket(handle);
+        try {
+            Socket client = server.accept();
+            client.setSoTimeout(READ_TIMEOUT);
+            long id = nextId.getAndIncrement();
+            sockets.put(id, client);
+            return id;
+        } catch (java.net.SocketTimeoutException e) {
+            return -1L;
+        } catch (IOException e) {
+            throw new IllegalStateException("Socket 接受连接失败", e);
+        }
+    }
+
+    public void serverSocketClose(long handle) {
+        requireAllowed();
+        java.net.ServerSocket server = servers.remove(handle);
+        if (server != null) {
+            try {
+                server.close();
+            } catch (IOException e) {
+                throw new IllegalStateException("Socket 关闭监听失败", e);
+            }
+        }
+    }
+
+    private java.net.ServerSocket serverSocket(long handle) {
+        java.net.ServerSocket server = servers.get(handle);
+        if (server == null) throw new IllegalStateException("无效的监听句柄: " + handle);
+        return server;
     }
 
     private HttpURLConnection open(String url, String method, String body, String contentType) {

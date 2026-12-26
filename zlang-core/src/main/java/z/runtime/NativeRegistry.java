@@ -581,6 +581,16 @@ public final class NativeRegistry {
             requireNet(r).socketClose(longArg(a, 0));
             return null;
         });
+        r.register("net", "serverBind", Arrays.asList(ZType.STRING, ZType.INT), ZType.LONG,
+                (a, c) -> requireNet(r).serverSocketBind(stringArg(a, 0), intArg(a, 1)));
+        r.register("net", "serverPort", ZType.LONG, ZType.INT,
+                (a, c) -> requireNet(r).serverSocketPort(longArg(a, 0)));
+        r.register("net", "serverAccept", ZType.LONG, ZType.LONG,
+                (a, c) -> requireNet(r).serverSocketAccept(longArg(a, 0)));
+        r.register("net", "serverClose", ZType.LONG, ZType.VOID, (a, c) -> {
+            requireNet(r).serverSocketClose(longArg(a, 0));
+            return null;
+        });
     }
 
     private static NetService requireNet(NativeRegistry r) {

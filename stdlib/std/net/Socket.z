@@ -11,8 +11,19 @@ extern void net.socketClose(long handle);
 public class Socket {
     private long handle;
 
+    private Socket() {
+        this.handle = 0L;
+    }
+
     public Socket(String host, int port) {
         this.handle = net.socketConnect(host, port);
+    }
+
+    /** 包装服务端 accept 返回的客户端句柄（供 ServerSocket 使用）。 */
+    public static Socket of(long handle) {
+        Socket socket = new Socket();
+        socket.handle = handle;
+        return socket;
     }
 
     public static Socket connect(String host, int port) {

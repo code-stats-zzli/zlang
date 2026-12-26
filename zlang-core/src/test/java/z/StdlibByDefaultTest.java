@@ -18,12 +18,12 @@ class StdlibByDefaultTest {
 
     @Test
     void sourceMainAndLauncherLoadEmbeddedStdlibByDefault() throws Exception {
-        assertEquals(212, SourceMain.createEngine(false).library().size());
+        assertEquals(213, SourceMain.createEngine(false).library().size());
         assertEquals(0, SourceMain.createEngine(true).library().size());
         boolean old = Launcher.stdlibEnabled;
         try {
             Launcher.stdlibEnabled = true;
-            assertEquals(212, Launcher.newEngine(s -> {}).library().size());
+            assertEquals(213, Launcher.newEngine(s -> {}).library().size());
             Launcher.stdlibEnabled = false;
             assertEquals(0, Launcher.newEngine(s -> {}).library().size());
         } finally {
@@ -64,7 +64,7 @@ class StdlibByDefaultTest {
                 + "  Counter c = new Counter(7);\n"
                 + "  print(c.step);\n"
                 + "}\n");
-        assertEquals(212, engine.library().size());
+        assertEquals(213, engine.library().size());
         engine.runMain();
     }
 }
