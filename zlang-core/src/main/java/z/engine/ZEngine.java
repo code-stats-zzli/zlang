@@ -163,6 +163,13 @@ public final class ZEngine {
         return install(single(source), Collections.singletonList(name));
     }
 
+    /** 全量加载一组源码单元（供 ZClassLoader 的统一 LoadUnit 入口使用）。 */
+    public LoadResult loadSources(List<String> sources, List<String> names) {
+        if (sources == null || sources.isEmpty()) throw new IllegalArgumentException("源码单元为空");
+        return install(sources, names == null || names.size() != sources.size()
+                ? Collections.nCopies(sources.size(), "<unit>.z") : names);
+    }
+
     public LoadResult loadFile(Path file) throws IOException {
         String text = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
         return install(single(text), Collections.singletonList(file.getFileName().toString()));

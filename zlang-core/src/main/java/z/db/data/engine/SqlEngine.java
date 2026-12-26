@@ -15,6 +15,7 @@ import z.db.data.store.RuntimeDirectory;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.*;
 import java.util.function.Consumer;
 
@@ -104,6 +105,11 @@ public final class SqlEngine {
     /** 从 Z 类源码解析结构化 ClassDef（供项目全量加载复用）。 */
     public static ClassDef fromSource(String expectedName, String source) {
         return buildFromSource(expectedName, source);
+    }
+
+    /** 单向导出项目自有类源码树（不写 WAL、不改 Catalog）。 */
+    public synchronized Path exportProject(Path dest, boolean includeData, boolean overwrite) throws IOException {
+        return ProjectExporter.export(activeCatalog(), activeStore(), dest, includeData, overwrite);
     }
 
     private Catalog activeCatalog() { return inTransaction ? txCatalog : catalog; }
@@ -198,6 +204,7 @@ public final class SqlEngine {
         if (cmd instanceof SqlAst.Delete) return delete((SqlAst.Delete) cmd, cat, st);
         if (cmd instanceof SqlAst.Call) return call((SqlAst.Call) cmd, cat, st);
         if (cmd instanceof SqlAst.Run) return run((SqlAst.Run) cmd, cat, st);
+        if (cmd instanceof SqlAst.ExportProject) return exportProject((SqlAst.ExportProject) cmd, cat, st);
         throw new IllegalArgumentException("不支持的命令: " + cmd.getClass().getSimpleName());
     }
 
@@ -394,6 +401,16 @@ public final class SqlEngine {
         validateAll(cat, next, def);
         cat.put(next);
         return SqlResult.ok(cmd.normalized, "ALTERED " + def.name + " version=" + next.version);
+    }
+
+    private SqlResult exportProject(SqlAst.ExportProject cmd, Catalog cat, ObjectStore st) {
+        try {
+            Path dest = ProjectExporter.export(cat, st, Paths.get(cmd.target),
+                    cmd.includeData, cmd.overwrite);
+            return SqlResult.ok(cmd.normalized, "EXPORTED " + dest);
+        } catch (IOException e) {
+            throw new IllegalStateException("导出失败: " + e.getMessage(), e);
+        }
     }
 
     private SqlResult dropClass(SqlAst.DropClass cmd, Catalog cat, ObjectStore st) {

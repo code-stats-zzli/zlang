@@ -14,7 +14,8 @@ public final class SqlLexer {
                 "FIELD", "METHOD", "TO", "DEFAULT", "USING", "SHOW", "CLASSES", "DESCRIBE", "INSERT",
                 "INTO", "VALUES", "RETURN", "SELECT", "UPDATE", "SET", "DELETE", "WHERE", "AND", "OR",
                 "NOT", "NULL", "IS", "CALL", "RUN", "BEGIN", "COMMIT", "ROLLBACK", "CHECKPOINT", "COMMANDS",
-                "STATUS", "EXIT", "ASC", "DESC", "LIMIT", "ORDER", "BY", "TRUE", "FALSE"
+                "STATUS", "EXIT", "ASC", "DESC", "LIMIT", "ORDER", "BY", "TRUE", "FALSE",
+                "EXPORT", "PROJECT", "INCLUDE", "DATA", "OVERWRITE"
         };
         for (String w : words) KEYWORDS.put(w, SqlToken.Type.valueOf(w.equals("OR") ? "OSSQL_OR" : w));
     }
@@ -159,7 +160,7 @@ public final class SqlLexer {
                 else if (e == 't') sb.append('\t');
                 else if (e == '"') sb.append('"');
                 else if (e == '\\') sb.append('\\');
-                else sb.append(e);
+                else sb.append('\\').append(e); // 保留 Windows 路径中的单个反斜杠
             } else {
                 sb.append(c);
                 advance();

@@ -2,6 +2,7 @@ package z;
 
 import z.engine.ZEngine;
 import z.engine.api.LoadResult;
+import z.host.ZHost;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -10,6 +11,7 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -66,6 +68,10 @@ public final class Launcher {
             case "--stdlib":
                 requireArg(args, 1, "--stdlib <源码文件或目录>");
                 runWithEmbeddedStdlib(root, args[1]);
+                break;
+            case "--project":
+                requireArg(args, 1, "--project <目录|.zpak> [--lib <目录|.zpak>...] [--no-run]");
+                runProject(args);
                 break;
             case "--sql":
                 runSql(args);
@@ -185,6 +191,36 @@ public final class Launcher {
         }
     }
 
+    /** 按有序类路径全量加载项目（目录或 .zpak/.zip）与只读依赖，并运行 main。 */
+    private static void runProject(String[] args) {
+        Path project = Paths.get(args[1]);
+        if (!Files.exists(project)) project = Paths.get(System.getProperty("user.dir")).resolve(args[1]);
+        ZHost.ClasspathSpec spec = ZHost.ClasspathSpec.of(project);
+        boolean noRun = false;
+        for (int i = 2; i < args.length; i++) {
+            if ("--lib".equals(args[i]) && i + 1 < args.length) {
+                Path lib = Paths.get(args[++i]);
+                if (!Files.exists(lib)) lib = Paths.get(System.getProperty("user.dir")).resolve(lib);
+                spec.lib(lib);
+            } else if ("--no-run".equals(args[i])) {
+                noRun = true;
+            }
+        }
+        try {
+            ZHost host = new ZHost();
+            Map<String, Object> loaded = host.startProject(spec);
+            System.out.println("[项目] " + loaded.get("project") + "，自有类=" + loaded.get("registeredClasses")
+                    + "，类路径=" + loaded.get("classpath"));
+            if (!noRun) {
+                Map<String, Object> result = host.run();
+                System.out.println("[运行] " + result.get("output"));
+            }
+        } catch (Exception e) {
+            System.err.println("项目加载失败: " + e.getMessage());
+            System.exit(1);
+        }
+    }
+
     /** 依次运行 examples 下全部示例。 */
     private static void runAll(Path root) {
         Path examples = root.resolve("examples");
@@ -280,6 +316,7 @@ public final class Launcher {
         System.out.println("  --dir <相对目录>             按目录加载并运行 main");
         System.out.println("  --demo                       动态渲染热重载演示");
         System.out.println("  --stdlib <.z文件或目录>       使用 jar 内嵌标准库直接运行（无需 --lib）");
+        System.out.println("  --project <目录|.zpak> [--lib <目录|.zpak>...] [--no-run]  全量加载项目与只读依赖");
         System.out.println("  --no-stdlib                  关闭默认内嵌标准库（默认自动加载 212 个标准类）");
         System.out.println("  --sql [--dir D] [--fresh] [--file F]  Z2 SQL 数据平面控制台");
         System.out.println("  --shell [--dir D] [--sql S]  Z 脚本 + SQL 统一交互 shell");

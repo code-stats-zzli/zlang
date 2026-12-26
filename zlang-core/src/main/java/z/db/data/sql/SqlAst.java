@@ -38,6 +38,15 @@ public final class SqlAst {
 
     public static final class ShowStatus extends Command {}
 
+    public static final class ExportProject extends Command {
+        public final String target;
+        public final boolean includeData;
+        public final boolean overwrite;
+        public ExportProject(String target, boolean includeData, boolean overwrite) {
+            this.target = target; this.includeData = includeData; this.overwrite = overwrite;
+        }
+    }
+
     public static final class AlterClass extends Command {
         public enum Action { ADD_FIELD, DROP_FIELD, MODIFY_FIELD, ADD_METHOD, DROP_METHOD, REPLACE_METHOD }
         public final String className;

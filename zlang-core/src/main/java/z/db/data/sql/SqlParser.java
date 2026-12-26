@@ -42,6 +42,7 @@ public final class SqlParser {
         else if (match(DELETE)) cmd = parseDelete();
         else if (match(CALL)) cmd = parseCall();
         else if (match(RUN)) cmd = parseRun();
+        else if (match(EXPORT)) cmd = parseExport();
         else if (match(BEGIN)) cmd = new SqlAst.Begin();
         else if (match(COMMIT)) cmd = new SqlAst.Commit();
         else if (match(ROLLBACK)) cmd = new SqlAst.Rollback();
@@ -51,6 +52,25 @@ public final class SqlParser {
         match(SEMI);
         if (!is(EOF)) throw error(peek(), "命令结束后有多余内容");
         return cmd;
+    }
+
+    private Command parseExport() {
+        expect(PROJECT);
+        expect(TO);
+        String target = expect(STRING).text;
+        boolean includeData = false;
+        boolean overwrite = false;
+        while (!is(SEMI) && !is(EOF)) {
+            if (match(INCLUDE)) {
+                expect(DATA);
+                includeData = true;
+            } else if (match(OVERWRITE)) {
+                overwrite = true;
+            } else {
+                throw error(peek(), "未知的 EXPORT 选项");
+            }
+        }
+        return new SqlAst.ExportProject(target, includeData, overwrite);
     }
 
     private Command parseCreate() {

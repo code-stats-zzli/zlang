@@ -1,10 +1,17 @@
 package z.host;
 
+import z.compiler.ClassSource;
+import z.compiler.Classpath;
+import z.compiler.ClasspathEntry;
+import z.compiler.LoadUnit;
 import z.compiler.ZbcLibrary;
+import z.compiler.ZClassLoader;
 import z.db.data.engine.SchemaSource;
 import z.db.data.engine.SqlEngine;
 import z.db.data.engine.SqlResult;
 import z.engine.ZEngine;
+import z.lang.Parser;
+import z.lang.ast.Ast;
 import z.engine.api.LoadResult;
 import z.runtime.Values;
 import z.runtime.ZObject;
@@ -362,6 +369,102 @@ public final class ZHost {
         result.put("loaded", loaded);
         result.put("result", executed);
         return result;
+    }
+
+    /** 项目类路径规格：PROJECT（目录或 .zpak/.zip）+ DEPENDENCY（只读）+ 内嵌 STDLIB。 */
+    public static final class ClasspathSpec {
+        public final Path project;
+        public final List<Path> libraries = new ArrayList<>();
+        public String owner = "";
+        public boolean failOnDuplicate = true;
+
+        public ClasspathSpec(Path project) {
+            if (project == null) throw new IllegalArgumentException("项目路径不能为空");
+            this.project = project;
+        }
+
+        public static ClasspathSpec of(Path project) { return new ClasspathSpec(project); }
+        public ClasspathSpec lib(Path path) { libraries.add(path); return this; }
+        public ClasspathSpec owner(String owner) { this.owner = owner == null ? "" : owner; return this; }
+        public ClasspathSpec failOnDuplicate(boolean value) { this.failOnDuplicate = value; return this; }
+    }
+
+    /**
+     * 按有序类路径全量加载项目（目录或 .zpak/.zip）与只读依赖，再全量校验并注册项目自有类。
+     * 任一环节失败（冲突、哈希不符、路径穿越、Parser + Sema 校验失败）拒绝启动，不改现有状态。
+     */
+    public Map<String, Object> startProject(ClasspathSpec spec) throws IOException {
+        synchronized (lock) {
+            if (spec == null) throw new IllegalArgumentException("项目规格不能为空");
+            Classpath cp = new Classpath().failOnDuplicate(spec.failOnDuplicate);
+            cp.add(ClasspathEntry.project(spec.project));
+            for (Path lib : spec.libraries) cp.add(ClasspathEntry.dependency(lib));
+            cp.add(ClasspathEntry.embeddedStandard());
+            LoadUnit unit = new ZClassLoader().loadAll(cp);
+
+            ZEngine engine = ZEngine.withStore(this::recordOutput, () -> ensureSqlEngine().store());
+            engine.loadLibrary(unit.library());
+            List<String> sources = new ArrayList<>(unit.sourceTexts());
+            List<String> names = new ArrayList<>(unit.sourceNames());
+            if (!hasMain(sources)) {
+                sources.add("public static void main() {}\n");
+                names.add("<no-main>");
+            }
+            LoadResult result = engine.loadSources(sources, names);
+
+            List<ClassDef> defs = new ArrayList<>();
+            for (ClassSource src : unit.ofOrigin(ClasspathEntry.Origin.USER)) {
+                if (!src.hasSource()) continue;
+                for (Map.Entry<String, String> e : SourceClasses.extract(src.source).entrySet()) {
+                    ClassDef def = SqlEngine.fromSource(e.getKey(), e.getValue());
+                    def.sourceHash = src.sourceHash;
+                    defs.add(def);
+                }
+            }
+            ensureSqlEngine().installProjectClasses(defs, spec.owner);
+
+            zEngine = engine;
+            loadedSource = "项目全量加载: " + spec.project.toAbsolutePath().normalize();
+            loadedSourceNames = new ArrayList<>(unit.sourceNames());
+            loadResult = result;
+            lastError = null;
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("loaded", true);
+            m.put("project", spec.project.toAbsolutePath().normalize().toString());
+            m.put("owner", spec.owner);
+            m.put("classpath", cp.entries().stream().map(Object::toString).collect(Collectors.toList()));
+            m.put("loadUnit", unit.summary());
+            m.put("registeredClasses", defs.size());
+            m.put("functions", result.functions);
+            m.put("classes", result.classes);
+            return m;
+        }
+    }
+
+    private static boolean hasMain(List<String> sources) {
+        for (String text : sources) {
+            for (Ast.MethodDecl m : Parser.parse(text).functions) {
+                if ("main".equals(m.name)) return true;
+            }
+        }
+        return false;
+    }
+
+    /** 从 Catalog 单向导出项目自有类源码树（默认不含依赖与标准库）。 */
+    public Map<String, Object> exportProject(Path dest, boolean includeData, boolean overwrite) throws IOException {
+        synchronized (lock) {
+            SqlEngine engine = ensureSqlEngine();
+            Path out = engine.exportProject(dest, includeData, overwrite);
+            List<String> own = new ArrayList<>();
+            for (ClassDef def : engine.catalog().all()) {
+                if (def.origin == ClassDef.Origin.USER && !def.readonly) own.add(def.name);
+            }
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("exported", true);
+            m.put("destination", out.toString());
+            m.put("classes", own);
+            return m;
+        }
     }
 
     private void ensureEngine() {
@@ -868,6 +971,11 @@ public final class ZHost {
         Map<String, Object> c = new LinkedHashMap<>();
         c.put("name", def.name);
         c.put("version", def.version);
+        c.put("owner", def.owner);
+        c.put("module", def.module);
+        c.put("origin", def.origin.name());
+        c.put("readonly", def.readonly);
+        c.put("sourceHash", def.sourceHash);
         c.put("fieldCount", def.fields.size());
         c.put("methodCount", def.methods.size());
         c.put("ddl", SchemaSource.renderClassDdl(def));

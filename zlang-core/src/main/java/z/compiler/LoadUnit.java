@@ -47,6 +47,7 @@ public final class LoadUnit {
     public Map<String, Object> summary() {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("classes", sources.size());
+        m.put("classNames", new ArrayList<>(sources.keySet()));
         m.put("sources", sourceTexts.size());
         m.put("bytecodeClasses", library.size());
         m.put("overrides", new ArrayList<>(overrides));
