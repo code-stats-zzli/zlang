@@ -42,6 +42,7 @@ final class EngineKernel {
     private final Path fsRoot;
     private final String[] cliArgs;
     private final boolean allowNetwork;
+    private final boolean allowProcess;
     private final ExecutionGate gate = new ExecutionGate();
     private Ast.Program program;
     private Interpreter interpreter;
@@ -65,17 +66,24 @@ final class EngineKernel {
 
     EngineKernel(Consumer<String> output, ToIntFunction<String> instanceCount,
                  Supplier<ObjectTable> storeSupplier, Path fsRoot, String[] cliArgs) {
-        this(output, instanceCount, storeSupplier, fsRoot, cliArgs, false);
+        this(output, instanceCount, storeSupplier, fsRoot, cliArgs, false, false);
     }
 
     EngineKernel(Consumer<String> output, ToIntFunction<String> instanceCount,
                  Supplier<ObjectTable> storeSupplier, Path fsRoot, String[] cliArgs, boolean allowNetwork) {
+        this(output, instanceCount, storeSupplier, fsRoot, cliArgs, allowNetwork, false);
+    }
+
+    EngineKernel(Consumer<String> output, ToIntFunction<String> instanceCount,
+                 Supplier<ObjectTable> storeSupplier, Path fsRoot, String[] cliArgs,
+                 boolean allowNetwork, boolean allowProcess) {
         this.output = output;
         this.instanceCount = instanceCount;
         this.storeSupplier = storeSupplier;
         this.fsRoot = fsRoot;
         this.cliArgs = cliArgs;
         this.allowNetwork = allowNetwork;
+        this.allowProcess = allowProcess;
     }
 
     /** 原子安装：先解析+校验+构建新解释器，全部成功才替换旧版本。 */
@@ -157,7 +165,7 @@ final class EngineKernel {
         final Ast.Program loaded = merged;
         java.util.concurrent.atomic.AtomicReference<LibraryBridge> bridgeRef =
                 new java.util.concurrent.atomic.AtomicReference<>();
-        NativeRegistry base = NativeRegistry.withCapabilities(null, fsRoot, cliArgs, allowNetwork);
+        NativeRegistry base = NativeRegistry.withCapabilities(null, fsRoot, cliArgs, allowNetwork, allowProcess);
         ZThreads threads = new ZThreads(merged, output, nextHeap, effectiveCount,
                 storeSupplier, bridgeRef::get, staticStore, gate, base);
         NativeRegistry threadAware = threads.natives();

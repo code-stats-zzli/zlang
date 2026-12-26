@@ -1,10 +1,10 @@
 # Z 语言：静态类型语言内核 + Z + SQL 实时数据引擎
 
-> **首个把「程序」当作 SQL 数据来管理的语言内核**：类定义、方法体源码与对象实例统一进 SQL 数据平面，可查询、可改写、可版本化；`BEGIN/COMMIT/ROLLBACK` 对代码与数据提供严格语义事务回滚，使程序与 Agent 的低容错成本自迭代成为语言原生能力。Java 8 实现，213 个 Z 源码标准类内嵌于单个 `z.jar`。
+> **首个把「程序」当作 SQL 数据来管理的语言内核**：类定义、方法体源码与对象实例统一进 SQL 数据平面，可查询、可改写、可版本化；`BEGIN/COMMIT/ROLLBACK` 对代码与数据提供严格语义事务回滚，使程序与 Agent 的低容错成本自迭代成为语言原生能力。Java 8 实现，214 个 Z 源码标准类内嵌于单个 `z.jar`。
 
 ![Java 8](https://img.shields.io/badge/Java-8%2B-blue)
 ![ZBC3 v9](https://img.shields.io/badge/ZBC3-v9-orange)
-![标准库](https://img.shields.io/badge/z.stdlib-3.5.0%20%7C%20213%20classes-green)
+![标准库](https://img.shields.io/badge/z.stdlib-3.5.0%20%7C%20214%20classes-green)
 ![JUnit](https://img.shields.io/badge/JUnit-245%20passed-brightgreen)
 ![Z 测试](https://img.shields.io/badge/Z%20tests-61%20passed-brightgreen)
 ![License](https://img.shields.io/badge/License-Apache--2.0-blue)
@@ -61,7 +61,7 @@
 | **5** | **脚本与源码直跑** | 不编译直接跑 `.z`，运行目录可热重载 | [详细](docs/Z-SUPERPOWERS.md) |
 | **6** | **统一交互** | Z + SQL 一体 cmd 终端、智能补全、运行态源码树与全局环境 | [详细](docs/Z-SUPERPOWERS.md) |
 | **7** | **单一内核三路径一致** | 编译执行 / 源码直跑 / SQL 热更新共用 AST、类型系统与对象堆 | [详细](docs/Z-SUPERPOWERS.md) |
-| **8** | **现代语法 + 内嵌标准库** | 类 Java 语法与 213 个 Z 源码标准类，单 jar 开箱即用 | [详细](docs/Z-SUPERPOWERS.md) |
+| **8** | **现代语法 + 内嵌标准库** | 类 Java 语法与 214 个 Z 源码标准类，单 jar 开箱即用 | [详细](docs/Z-SUPERPOWERS.md) |
 | **9** | **安全边界** | 文件与网络默认拒绝，宿主按目录/开关显式授权 | [详细](docs/Z-SUPERPOWERS.md) |
 
 **本页直接演示 3 个核心能力**（其余 6 项逐章配程序示例与真实效果见 [《Z 语言：静态类型语言内核与九项特殊能力》](docs/Z-SUPERPOWERS.md)）：
@@ -158,12 +158,12 @@ Z 是一门用 Java 实现的**静态类型语言**：类 Java 语法、八种�
         └──────────────────────────┘   └───────────┬──────────────────┘
                                                    │ 加载
                                        ┌───────────▼──────────────────┐
-                                       │ stdlib：213 个 Z 源码类      │
+                                       │ stdlib：214 个 Z 源码类      │
                                        │ 编译为 ZBC3 v9，内嵌 z.jar   │
                                        └──────────────────────────────┘
 ```
 
-三条执行路径——**编译执行**（`.z` → `.zbc` → VM）、**源码直跑**（解析 + 类型检查 + AST 解释）、**SQL 实时修改**（DDL 渲染成 Z 源码 → 同一 `Parser + Sema`）共享同一个内核、对象堆与 GC，不会出现两套规则漂移。一个 `zlang-core/target/z.jar` 即为全部运行时（已内嵌 213 个标准类）。
+三条执行路径——**编译执行**（`.z` → `.zbc` → VM）、**源码直跑**（解析 + 类型检查 + AST 解释）、**SQL 实时修改**（DDL 渲染成 Z 源码 → 同一 `Parser + Sema`）共享同一个内核、对象堆与 GC，不会出现两套规则漂移。一个 `zlang-core/target/z.jar` 即为全部运行时（已内嵌 214 个标准类）。
 
 ## 类加载、运行逻辑与修改类的完整原理
 
@@ -176,7 +176,7 @@ Z 是一门用 Java 实现的**静态类型语言**：类 Java 语法、八种�
 ```mermaid
 flowchart TD
     A["ZHost.startProject(ClasspathSpec)<br/>CLI: --project &lt;dir|.zpak&gt; [--lib ...]"] --> B["Classpath.byPriority()"]
-    B --> C1["1. STDLIB 标准类<br/>EMBEDDED 213 类，只读"]
+    B --> C1["1. STDLIB 标准类<br/>EMBEDDED 214 类，只读"]
     B --> C2["2. EXTENSION 扩展类<br/>目录/.zpak，只读，SHA-256 校验"]
     B --> C3["3. APP 项目源码<br/>--project 目录/.zpak，可写"]
     C1 --> D["ZClassLoader.index(cp)<br/>包路径唯一 + 优先级占位<br/>只留 ClassIndex.Ref 定位元数据"]
@@ -208,7 +208,7 @@ flowchart LR
     end
     subgraph 内核
         ENG["ZEngine → EngineKernel<br/>Parser + Sema<br/>Interpreter / ZBC3 Vm"]
-        BASE["常驻 base<br/>STDLIB 213 类 + APP 项目类"]
+        BASE["常驻 base<br/>STDLIB 214 类 + APP 项目类"]
         DEP["DependencyCache<br/>按需 resolve · Vm 可变类表 · 卸载"]
     end
     subgraph 数据平面 z.db.data
@@ -304,7 +304,7 @@ Windows PowerShell / CMD 使用 `.\mvnw.cmd clean verify`。Web 演示台：`jav
 | **程序即 SQL 数据 + 严格语义事务（首创定位）** | 类定义、方法体源码与对象堆统一在 SQL 数据平面；`BEGIN/COMMIT/ROLLBACK` 同时覆盖代码与数据，类 `version` + WAL 命令日志可追溯重放；程序或 Agent 可观测自身、改写自身、验证后提交或回滚，失败一键回退（[示例](examples/self-evolution/README.md)） |
 | 单一内核 | 类 Java 语法与历史 v1 语法解析到同一 AST，解释器与 ZBC3 字节码 VM 双模式逐字节一致 |
 | 现代语言特性 | 继承/接口/`default` 与 `static` 方法、泛型（通配符/diamond/有界）、嵌套类与匿名类、`enum`/`switch`、注解与元注解、Lambda 与函数式接口、`Stream`、varargs、multi-catch、受检异常强制检查、`assert`、`try-with-resources`、`synchronized` |
-| 标准库 | 213 个 Z 源码类：`std.lang`/`std.util`/`std.util.function`（Java 8 全部 43 个接口）/`std.time`（Java 8 日期时间）/`std.io`/`std.net`/`std.codec`/`std.regex`/`std.json`/`std.concurrent`/`std.reflect`/`std.test` 等，编译产物内嵌进 `z.jar` |
+| 标准库 | 214 个 Z 源码类：`std.lang`/`std.util`/`std.util.function`（Java 8 全部 43 个接口）/`std.time`（Java 8 日期时间）/`std.io`/`std.net`/`std.codec`/`std.regex`/`std.json`/`std.concurrent`/`std.reflect`/`std.test` 等，编译产物内嵌进 `z.jar` |
 | SQL 数据平面 | `CREATE/ALTER/DROP CLASS`、字段类型迁移、对象 CRUD、`CALL`、`RUN`、事务/WAL/快照恢复；SQL 建的类对源码直接可见 |
 | 统一交互 shell | `--shell` 与 Web 控制台提供持久化 Z + SQL 一体 REPL：变量/函数跨输入保留、历史不重放、裸表达式回显、`@OID` 直接引用 SQL 对象，共享同一 `ObjectStore` |
 | zdb 与 Web | 统一门面 `ZdbDataEngine` 同时承载对象数据面板与关系表；Spring Boot Web 演示台提供源码树、SQL 控制台与堆关系图 |

@@ -12,7 +12,7 @@ import java.util.List;
 public final class Main {
     public static void main(String[] args) {
         if (args.length < 1) {
-            System.err.println("用法: java -cp z.jar z.engine.Main <source.z|directory> [--stdlib] [--lib zbc-dir] [--fs-root dir|--no-fs] [--net] [--args ...] [--call fn [intArgs...]]");
+            System.err.println("用法: java -cp z.jar z.engine.Main <source.z|directory> [--stdlib] [--lib zbc-dir] [--fs-root dir|--no-fs] [--net] [--process] [--args ...] [--call fn [intArgs...]]");
             System.exit(1);
             return;
         }
@@ -24,6 +24,7 @@ public final class Main {
             }
             Path fsRoot = Paths.get(System.getProperty("user.dir"));
             boolean allowNetwork = false;
+            boolean allowProcess = false;
             boolean useStandard = false;
             Path libPath = null;
             String[] cliArgs = new String[0];
@@ -41,6 +42,8 @@ public final class Main {
                     allowNetwork = true;
                 } else if ("--no-net".equals(args[i])) {
                     allowNetwork = false;
+                } else if ("--process".equals(args[i])) {
+                    allowProcess = true;
                 } else if ("--args".equals(args[i])) {
                     List<String> rest = new ArrayList<>();
                     for (int j = i + 1; j < args.length; j++) {
@@ -56,8 +59,8 @@ public final class Main {
                 }
             }
             ZEngine engine = useStandard
-                    ? ZEngine.withStandardLibrary(System.out::println, fsRoot, cliArgs, allowNetwork)
-                    : ZEngine.withCapabilities(System.out::println, fsRoot, cliArgs, allowNetwork);
+                    ? ZEngine.withStandardLibrary(System.out::println, fsRoot, cliArgs, allowNetwork, allowProcess)
+                    : ZEngine.withCapabilities(System.out::println, fsRoot, cliArgs, allowNetwork, allowProcess);
             if (libPath != null) engine.loadLibrary(libPath);
             LoadResult loaded = Files.isDirectory(target)
                     ? engine.loadDirectory(target)

@@ -117,7 +117,7 @@ class StdlibLibraryTest {
     @Test
     void stdlibContainsAllClassesWithSignatures() throws IOException {
         ZbcLibrary library = buildStdlib();
-        assertEquals(213, library.size());
+        assertEquals(214, library.size());
         List<String> expected = Arrays.asList(
                 "std.codec.Base64", "std.codec.Charsets", "std.codec.Hex", "std.codec.UrlCodec", "std.codec.Zip",
                 "std.concurrent.AtomicInt", "std.concurrent.AtomicLong", "std.concurrent.Callable",
@@ -129,7 +129,7 @@ class StdlibLibraryTest {
                 "std.io.ByteArrayInputStream", "std.io.ByteArrayOutputStream", "std.io.Console", "std.io.File",
                 "std.io.FileInputStream", "std.io.FileOutputStream", "std.io.FileReader", "std.io.Files",
                 "std.io.FileWriter", "std.io.InputStream", "std.io.ObjectSerializer", "std.io.OutputStream",
-                "std.io.Path", "std.io.PrintStream", "std.io.RandomAccessFile", "std.io.Resources", "std.io.Reader", "std.io.StderrStream", "std.io.Stdio",
+                "std.io.Path", "std.io.PrintStream", "std.io.Process", "std.io.RandomAccessFile", "std.io.Resources", "std.io.Reader", "std.io.StderrStream", "std.io.Stdio",
                 "std.io.StdoutStream", "std.io.Writer", "std.json.Json", "std.json.JsonParser",
                 "std.json.JsonValue", "std.json.ObjectJson", "std.lang.ArithmeticException",
                 "std.lang.ArrayIndexOutOfBoundsException", "std.lang.ArrayStoreException", "std.lang.AssertionError",

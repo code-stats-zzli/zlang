@@ -317,7 +317,7 @@ public final class Launcher {
         System.out.println("  --demo                       动态渲染热重载演示");
         System.out.println("  --stdlib <.z文件或目录>       使用 jar 内嵌标准库直接运行（无需 --lib）");
         System.out.println("  --project <目录|.zpak> [--lib <目录|.zpak>...] [--no-run]  全量加载项目与只读依赖");
-        System.out.println("  --no-stdlib                  关闭默认内嵌标准库（默认自动加载 213 个标准类）");
+        System.out.println("  --no-stdlib                  关闭默认内嵌标准库（默认自动加载 214 个标准类）");
         System.out.println("  --sql [--dir D] [--fresh] [--file F]  Z2 SQL 数据平面控制台");
         System.out.println("  --shell [--dir D] [--sql S]  Z 脚本 + SQL 统一交互 shell");
         System.out.println("  --debug [选项]               加载源码示例后进入 SQL 调试控制台");

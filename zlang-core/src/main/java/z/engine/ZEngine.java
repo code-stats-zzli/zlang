@@ -63,7 +63,14 @@ public final class ZEngine {
 
     private ZEngine(Consumer<String> output, ToIntFunction<String> instanceCount,
                     Supplier<ObjectTable> storeSupplier, Path fsRoot, String[] cliArgs, boolean allowNetwork) {
-        this.kernel = new EngineKernel(output, instanceCount, storeSupplier, fsRoot, cliArgs, allowNetwork);
+        this(output, instanceCount, storeSupplier, fsRoot, cliArgs, allowNetwork, false);
+    }
+
+    private ZEngine(Consumer<String> output, ToIntFunction<String> instanceCount,
+                    Supplier<ObjectTable> storeSupplier, Path fsRoot, String[] cliArgs,
+                    boolean allowNetwork, boolean allowProcess) {
+        this.kernel = new EngineKernel(output, instanceCount, storeSupplier, fsRoot, cliArgs,
+                allowNetwork, allowProcess);
     }
 
     public static ZEngine create() {
@@ -111,6 +118,17 @@ public final class ZEngine {
         return new ZEngine(sink, null, null, fsRoot, cliArgs, allowNetwork);
     }
 
+    /** 完整能力装配：输出、文件系统、CLI 参数、网络与外部进程授权。 */
+    public static ZEngine withCapabilities(Consumer<String> sink, Path fsRoot,
+                                           String[] cliArgs, boolean allowNetwork, boolean allowProcess) {
+        return new ZEngine(sink, null, null, fsRoot, cliArgs, allowNetwork, allowProcess);
+    }
+
+    /** 授权外部进程执行（工作目录仍受 fsRoot 约束）。 */
+    public static ZEngine withProcess(Consumer<String> sink, Path fsRoot, boolean allowNetwork) {
+        return withCapabilities(sink, fsRoot, null, allowNetwork, true);
+    }
+
     /** 授权网络（含 HTTP 下载与 Socket），下载路径仍受 fsRoot 约束。 */
     public static ZEngine withNetwork(Consumer<String> sink, Path fsRoot, boolean allowNetwork) {
         return withCapabilities(sink, fsRoot, null, allowNetwork);
@@ -133,7 +151,14 @@ public final class ZEngine {
     /** 同时挂载内嵌标准库并授权文件系统、命令行参数与网络。 */
     public static ZEngine withStandardLibrary(Consumer<String> sink, Path fsRoot,
                                               String[] cliArgs, boolean allowNetwork) throws IOException {
-        ZEngine engine = new ZEngine(sink, null, null, fsRoot, cliArgs, allowNetwork);
+        return withStandardLibrary(sink, fsRoot, cliArgs, allowNetwork, false);
+    }
+
+    /** 同时挂载内嵌标准库并授权文件系统、命令行参数、网络与外部进程。 */
+    public static ZEngine withStandardLibrary(Consumer<String> sink, Path fsRoot,
+                                              String[] cliArgs, boolean allowNetwork,
+                                              boolean allowProcess) throws IOException {
+        ZEngine engine = new ZEngine(sink, null, null, fsRoot, cliArgs, allowNetwork, allowProcess);
         engine.loadStandardLibrary();
         return engine;
     }

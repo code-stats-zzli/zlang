@@ -1,0 +1,14 @@
+package std.io;
+
+extern String process.exec(String command, String cwd, int timeoutSec);
+
+/** 外部进程执行（需宿主 --process 授权）；返回 "exitCode\n合并输出"。 */
+public class Process {
+    public static String exec(String command, String cwd, int timeoutSec) {
+        return process.exec(command, cwd, timeoutSec);
+    }
+
+    public static String exec(String command) {
+        return process.exec(command, ".", 20);
+    }
+}

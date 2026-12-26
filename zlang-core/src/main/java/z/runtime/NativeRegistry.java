@@ -70,6 +70,7 @@ public final class NativeRegistry {
     private FsService fs;
     private CodecService codec = new CodecService();
     private NetService net = new NetService(false, null);
+    private ProcessService process = new ProcessService(null, false);
     /** 已加载类的实例字段声明（供序列化/反序列化安全构造对象，禁止任意宿主类反射）。 */
     private Map<String, Map<String, ZType>> typeFields = Collections.emptyMap();
     /** 已加载类的方法名与字段名清单（供 Z 层反射查询）。 */
@@ -125,7 +126,13 @@ public final class NativeRegistry {
     /** 完整能力装配：线程、文件系统、CLI 参数与网络授权。 */
     public static NativeRegistry withCapabilities(ThreadLauncher launcher, Path fsRoot,
                                                   String[] args, boolean allowNetwork) {
-        return create(launcher == null ? NO_THREADS : launcher, fsRoot, args, allowNetwork);
+        return create(launcher == null ? NO_THREADS : launcher, fsRoot, args, allowNetwork, false);
+    }
+
+    /** 完整能力装配：线程、文件系统、CLI 参数、网络与外部进程授权。 */
+    public static NativeRegistry withCapabilities(ThreadLauncher launcher, Path fsRoot,
+                                                  String[] args, boolean allowNetwork, boolean allowProcess) {
+        return create(launcher == null ? NO_THREADS : launcher, fsRoot, args, allowNetwork, allowProcess);
     }
 
     /** 便捷入口：授权网络（可同时授权下载目标根目录）。 */
@@ -150,9 +157,15 @@ public final class NativeRegistry {
     }
 
     private static NativeRegistry create(ThreadLauncher launcher, Path fsRoot, String[] args, boolean allowNetwork) {
+        return create(launcher, fsRoot, args, allowNetwork, false);
+    }
+
+    private static NativeRegistry create(ThreadLauncher launcher, Path fsRoot, String[] args,
+                                         boolean allowNetwork, boolean allowProcess) {
         NativeRegistry r = new NativeRegistry();
         r.fs = fsRoot == null ? null : new FsService(fsRoot, args);
         r.net = new NetService(allowNetwork, r.fs);
+        r.process = new ProcessService(fsRoot, allowProcess);
         r.register("math", "abs", ZType.INT, ZType.INT, (a, c) -> Math.abs(intArg(a, 0)));
         r.register("math", "min", Arrays.asList(ZType.INT, ZType.INT), ZType.INT, (a, c) -> Math.min(intArg(a, 0), intArg(a, 1)));
         r.register("math", "max", Arrays.asList(ZType.INT, ZType.INT), ZType.INT, (a, c) -> Math.max(intArg(a, 0), intArg(a, 1)));
@@ -353,7 +366,15 @@ public final class NativeRegistry {
         registerFileSystem(r);
         registerCodec(r);
         registerNetwork(r);
+        registerProcess(r);
         return r;
+    }
+
+    /** 外部进程原生签名；默认未授权，需显式开启进程能力。 */
+    private static void registerProcess(NativeRegistry r) {
+        r.register("process", "exec",
+                Arrays.asList(ZType.STRING, ZType.STRING, ZType.INT), ZType.STRING,
+                (a, c) -> newString(c, r.process.exec(stringArg(a, 0), stringArg(a, 1), intArg(a, 2))));
     }
 
     /** 并发原语注册：在标准白名单上注入宿主线程启动器。 */

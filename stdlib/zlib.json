@@ -13,7 +13,7 @@
     "io.fileSize", "io.fileLastModified", "io.fileList", "io.fileWalk", "io.fileMkdirs",
     "io.fileCopy", "io.fileMove", "io.openRead", "io.openWrite", "io.readByte", "io.readBytes",
     "io.readChar", "io.readText", "io.writeByte", "io.writeBytes", "io.writeChar", "io.writeText",
-    "io.flush", "io.close",
+    "io.flush", "io.close", "process.exec",
     "str.valueOf", "str.valueOfLong", "str.valueOfBoolean", "str.valueOfChar",
     "str.fromDouble", "str.parseLong", "str.parseDouble", "str.parseBoolean",
     "str.length", "str.charAt", "str.substring",
