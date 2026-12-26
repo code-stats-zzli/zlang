@@ -49,8 +49,14 @@ public final class ZTestRunner {
     }
 
     public static Result runSource(String source, ZbcLibrary library, Consumer<String> sink, Path fsRoot) {
+        return runSource(source, library, sink, fsRoot, false);
+    }
+
+    public static Result runSource(String source, ZbcLibrary library, Consumer<String> sink,
+                                   Path fsRoot, boolean allowNetwork) {
         String full = source + "\npublic static void main() {}\n";
-        ZEngine engine = fsRoot == null ? ZEngine.withOutput(sink) : ZEngine.withCapabilities(sink, fsRoot, null);
+        ZEngine engine = fsRoot == null ? ZEngine.withOutput(sink)
+                : ZEngine.withCapabilities(sink, fsRoot, null, allowNetwork);
         try {
             engine.loadLibrary(library);
         } catch (IOException e) {
@@ -82,6 +88,11 @@ public final class ZTestRunner {
     }
 
     public static Result runDirectory(Path dir, ZbcLibrary library, Consumer<String> sink, Path fsRoot) throws IOException {
+        return runDirectory(dir, library, sink, fsRoot, false);
+    }
+
+    public static Result runDirectory(Path dir, ZbcLibrary library, Consumer<String> sink,
+                                      Path fsRoot, boolean allowNetwork) throws IOException {
         List<Path> sources;
         try (Stream<Path> stream = Files.walk(dir)) {
             sources = stream.filter(Files::isRegularFile)
@@ -92,7 +103,8 @@ public final class ZTestRunner {
         List<String> failures = new ArrayList<>();
         for (Path source : sources) {
             sink.accept("=== " + source.getFileName());
-            Result one = runSource(new String(Files.readAllBytes(source), StandardCharsets.UTF_8), library, sink, fsRoot);
+            Result one = runSource(new String(Files.readAllBytes(source), StandardCharsets.UTF_8),
+                    library, sink, fsRoot, allowNetwork);
             passed += one.passed;
             failures.addAll(one.failures);
         }
@@ -101,6 +113,24 @@ public final class ZTestRunner {
 
     private static String failureMessage(Throwable t) {
         Throwable cause = t;
+        if (Boolean.getBoolean("ztest.stack")) {
+            java.io.StringWriter trace = new java.io.StringWriter();
+            Throwable cur = t;
+            while (cur != null) {
+                trace.append(cur.getClass().getName()).append(": ").append(cur.getMessage()).append('\n');
+                if (cur instanceof ZThrowSignal) {
+                    Object payload = ((ZThrowSignal) cur).payload;
+                    trace.append("  payload=").append(String.valueOf(payload));
+                    if (payload instanceof ZObject) {
+                        trace.append(" fields=").append(String.valueOf(((ZObject) payload).fields));
+                    }
+                    trace.append('\n');
+                }
+                for (StackTraceElement el : cur.getStackTrace()) trace.append("\tat ").append(String.valueOf(el)).append('\n');
+                cur = cur.getCause();
+            }
+            return trace.toString();
+        }
         while (cause.getCause() != null && cause.getMessage() == null) cause = cause.getCause();
         if (cause instanceof ZThrowSignal && ((ZThrowSignal) cause).payload instanceof ZObject) {
             Object message = ((ZObject) ((ZThrowSignal) cause).payload).fields.get("message");

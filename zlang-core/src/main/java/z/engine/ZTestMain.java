@@ -20,11 +20,14 @@ public final class ZTestMain {
             ZbcLibrary library = ZbcLibrary.empty();
             Path fsRoot = Paths.get(System.getProperty("java.io.tmpdir"));
             boolean useStandard = false;
+            boolean allowNetwork = false;
             for (int i = 0; i < args.length; i++) {
                 if ("--lib".equals(args[i]) && i + 1 < args.length) {
                     library = ZbcLibrary.merge(library, ZbcLibrary.loadPath(Paths.get(args[++i])));
                 } else if ("--stdlib".equals(args[i])) {
                     useStandard = true;
+                } else if ("--net".equals(args[i])) {
+                    allowNetwork = true;
                 } else if ("--fs-root".equals(args[i]) && i + 1 < args.length) {
                     fsRoot = Paths.get(args[++i]);
                 } else if (target == null) {
@@ -37,9 +40,9 @@ public final class ZTestMain {
             }
             if (useStandard) library = ZbcLibrary.merge(ZbcLibrary.standard(), library);
             ZTestRunner.Result result = java.nio.file.Files.isDirectory(target)
-                    ? ZTestRunner.runDirectory(target, library, System.out::println, fsRoot)
+                    ? ZTestRunner.runDirectory(target, library, System.out::println, fsRoot, allowNetwork)
                     : ZTestRunner.runSource(new String(java.nio.file.Files.readAllBytes(target),
-                            java.nio.charset.StandardCharsets.UTF_8), library, System.out::println, fsRoot);
+                            java.nio.charset.StandardCharsets.UTF_8), library, System.out::println, fsRoot, allowNetwork);
             System.out.println("结果: " + result);
             if (!result.ok()) System.exit(1);
         } catch (IOException | RuntimeException e) {

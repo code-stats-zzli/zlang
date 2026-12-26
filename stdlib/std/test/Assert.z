@@ -19,6 +19,10 @@ public class Assert {
         if (condition) throw new AssertionError("期望 false");
     }
 
+    public static void assertFalse(boolean condition, String message) {
+        if (condition) throw new AssertionError(message);
+    }
+
     public static void assertEquals(Object expected, Object actual) {
         if (!object.equals(expected, actual)) {
             throw new AssertionError("期望 " + expected + "，实际 " + actual);
@@ -45,6 +49,10 @@ public class Assert {
 
     public static void assertNotNull(Object value) {
         if (value == null) throw new AssertionError("期望非 null");
+    }
+
+    public static void assertNotNull(Object value, String message) {
+        if (value == null) throw new AssertionError(message);
     }
 
     public static void assertThrows(Callable action) {

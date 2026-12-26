@@ -120,7 +120,7 @@ class ReflectionAndToolingTest {
         Path libDir = writeLibrary(library, temp.resolve("lib"));
         ZbcManifest manifest = ZbcManifest.load(libDir.resolve(ZbcManifest.FILE_NAME));
         assertEquals("z.stdlib", manifest.name);
-        assertEquals("3.5.0", manifest.version);
+        assertEquals("3.6.0", manifest.version);
         assertEquals(9, manifest.minZbcVersion);
 
         Path archive = temp.resolve("stdlib.zpak");
@@ -133,8 +133,8 @@ class ReflectionAndToolingTest {
 
         Path repo = temp.resolve("repo");
         Path installed = ZbcRepo.install(libDir, repo);
-        assertEquals(repo.resolve("z.stdlib").resolve("3.5.0"), installed);
-        List<Path> resolved = ZbcRepo.resolve(repo, "z.stdlib", "3.5");
+        assertEquals(repo.resolve("z.stdlib").resolve("3.6.0"), installed);
+        List<Path> resolved = ZbcRepo.resolve(repo, "z.stdlib", "3.6");
         assertEquals(1, resolved.size());
         assertEquals(installed, resolved.get(0));
         assertThrows(IOException.class, () -> ZbcRepo.resolve(repo, "z.stdlib", "9.9"));
