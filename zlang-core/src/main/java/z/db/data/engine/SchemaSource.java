@@ -27,9 +27,15 @@ public final class SchemaSource {
 
     /** 校验一组类定义；失败抛 IllegalArgumentException（带 TYPE 诊断）。 */
     public static Ast.Program validate(Iterable<ClassDef> defs) {
+        return validate(defs, java.util.Collections.emptyList());
+    }
+
+    /** 校验一组类定义，并允许引用外部只读依赖签名。 */
+    public static Ast.Program validate(Iterable<ClassDef> defs, List<Ast.ClassDecl> external) {
         String source = renderProgram(defs);
         Ast.Program program = Parser.parse(source);
-        Sema.check(program);
+        Sema.check(program, external == null ? java.util.Collections.emptyList() : external,
+                z.runtime.NativeRegistry.standard());
         return program;
     }
 

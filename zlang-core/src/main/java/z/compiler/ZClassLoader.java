@@ -16,6 +16,8 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -88,6 +90,13 @@ public final class ZClassLoader {
 
     /** 一次性全量加载项目源码（目录或 .zpak/.zip），常驻且不卸载。 */
     public LoadUnit loadProject(ClasspathEntry app) throws IOException {
+        return loadProject(app, null);
+    }
+
+    /**
+     * 按包路径优先级全量加载 app 胜出的类；被标准类或扩展类遮蔽的类不进入 app 常驻集合。
+     */
+    public LoadUnit loadProject(ClasspathEntry app, ClassIndex index) throws IOException {
         if (app == null) throw new IOException("项目类路径为空");
         Map<String, ClassSource> all = new LinkedHashMap<>();
         Map<String, Bytecode.ClassCode> libraries = new LinkedHashMap<>();
@@ -103,7 +112,7 @@ public final class ZClassLoader {
             String name = f.getKey();
             String location = prefix + name;
             if (name.endsWith(".z")) {
-                String text = new String(f.getValue(), StandardCharsets.UTF_8);
+                String text = stripShadowedClasses(new String(f.getValue(), StandardCharsets.UTF_8), app, index);
                 Ast.Program parsed = Parser.parse(text);
                 if (parsed.classes.isEmpty()) continue;
                 String hash = sha256(f.getValue());
@@ -121,6 +130,7 @@ public final class ZClassLoader {
                 ZbcLibrary lib = ZbcLibrary.loadBytes(f.getValue());
                 String hash = sha256(f.getValue());
                 for (Map.Entry<String, Bytecode.ClassCode> c : lib.classes().entrySet()) {
+                    if (!wins(c.getKey(), app, index)) continue;
                     ClassSource src = new ClassSource(c.getKey(), app.origin, app.readonly,
                             hash, null, c.getValue(), app);
                     addSource(all, src, true, overrides, shadowed, location);
@@ -201,6 +211,76 @@ public final class ZClassLoader {
     /** 按类路径解析单个类（兼容入口，先建索引再解析）。 */
     public ClassSource resolve(Classpath cp, String fullName) throws IOException {
         return resolve(index(cp), fullName);
+    }
+
+    private static boolean wins(String full, ClasspathEntry app, ClassIndex index) {
+        if (index == null) return true;
+        ClassIndex.Ref ref = index.get(full);
+        return ref != null && ref.from.origin == app.origin
+                && ref.from.location.equals(app.location);
+    }
+
+    /** 从 app 源码中剥离被标准类/扩展类遮蔽的类声明，保留包、import 与主函数。 */
+    private static String stripShadowedClasses(String text, ClasspathEntry app, ClassIndex index) {
+        if (index == null) return text;
+        Matcher pkg = Pattern.compile("(?m)^\\s*package\\s+([\\w.]+)\\s*;").matcher(text);
+        String packageName = pkg.find() ? pkg.group(1) : "";
+        Matcher decl = Pattern.compile(
+                "(?m)^[ \\t]*(?:(?:public|private|protected|abstract|final|static)\\s+)*class\\s+([A-Za-z_][\\w$]*)")
+                .matcher(text);
+        StringBuilder out = new StringBuilder();
+        int cursor = 0;
+        while (decl.find()) {
+            int open = text.indexOf('{', decl.end());
+            if (open < 0) break;
+            int close = matchingBrace(text, open);
+            if (close < 0) break;
+            String simple = decl.group(1);
+            String full = packageName.isEmpty() ? simple : packageName + "." + simple;
+            if (!wins(full, app, index)) {
+                out.append(text, cursor, decl.start());
+                cursor = close + 1;
+            }
+        }
+        out.append(text, cursor, text.length());
+        return out.toString();
+    }
+
+    private static int matchingBrace(String text, int open) {
+        int depth = 0;
+        boolean inString = false, inChar = false, inLine = false, inBlock = false;
+        for (int i = open; i < text.length(); i++) {
+            char c = text.charAt(i);
+            char next = i + 1 < text.length() ? text.charAt(i + 1) : 0;
+            if (inLine) {
+                if (c == '\n') inLine = false;
+                continue;
+            }
+            if (inBlock) {
+                if (c == '*' && next == '/') { inBlock = false; i++; }
+                continue;
+            }
+            if (inString) {
+                if (c == '\\') { i++; continue; }
+                if (c == '"') inString = false;
+                continue;
+            }
+            if (inChar) {
+                if (c == '\\') { i++; continue; }
+                if (c == '\'') inChar = false;
+                continue;
+            }
+            if (c == '/' && next == '/') { inLine = true; i++; continue; }
+            if (c == '/' && next == '*') { inBlock = true; i++; continue; }
+            if (c == '"') { inString = true; continue; }
+            if (c == '\'') { inChar = true; continue; }
+            if (c == '{') depth++;
+            else if (c == '}') {
+                depth--;
+                if (depth == 0) return i;
+            }
+        }
+        return -1;
     }
 
     private static Map<String, ?> namesOf(String name, byte[] data) throws IOException {

@@ -47,7 +47,9 @@ class ProjectLoadingTest {
         assertEquals("USER", greeter.get("origin"));
         assertEquals(Boolean.FALSE, greeter.get("readonly"));
         assertTrue(greeter.get("sourceHash") != null);
-        assertTrue(loaded.get("loadUnit").toString().contains("dep.lib.LibUtil"));
+        assertTrue(loaded.get("dependencyIndex").toString().contains("dep.lib.LibUtil"));
+        assertFalse(loaded.get("loadUnit").toString().contains("dep.lib.LibUtil"),
+                "依赖类不应随项目一次性加载");
         Map<String, Object> ran = host.run();
         assertTrue(ran.get("output").toString().contains("hello"), "output=" + ran.get("output"));
         Map<String, Object> altered = host.sql("ALTER CLASS Greeter ADD FIELD x int DEFAULT 1;").get(0);

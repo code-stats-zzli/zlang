@@ -1,6 +1,8 @@
 package z.engine;
 
+import z.compiler.ClassIndex;
 import z.compiler.ZbcLibrary;
+import z.compiler.ZClassLoader;
 import z.engine.api.LoadResult;
 import z.lang.ast.Ast;
 import z.runtime.ObjectTable;
@@ -14,6 +16,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
@@ -38,6 +41,7 @@ public final class ZEngine {
     private List<String> loadedSourceNames = new ArrayList<>();
     private List<String> installedSources = new ArrayList<>();
     private ZbcLibrary library = ZbcLibrary.empty();
+    private DependencyCache dependencies;
 
     private ZEngine(Consumer<String> output) {
         this(output, null, null, null, null);
@@ -155,6 +159,32 @@ public final class ZEngine {
 
     public ZbcLibrary library() { return library; }
 
+    /** 挂载包路径索引：标准类与 app 常驻，其余依赖在运行时按需解析并允许卸载。 */
+    public void withDependencyIndex(ClassIndex index) {
+        dependencies = new DependencyCache(index, new ZClassLoader());
+        kernel.setDependencies(dependencies);
+    }
+
+    /** 卸载无存活对象引用的动态依赖类，返回卸载数量。 */
+    public int unloadUnusedDependencies(Set<String> liveClassNames) {
+        return dependencies == null ? 0 : dependencies.unloadUnused(liveClassNames);
+    }
+
+    /** 当前已按需装载的依赖类。 */
+    public Set<String> loadedDependencyClasses() {
+        return dependencies == null ? Collections.emptySet() : dependencies.loadedDynamic();
+    }
+
+    /** 启动时按 app 源码引用按需解析出的只读依赖签名，供 SQL 层全量校验。 */
+    public List<Ast.ClassDecl> externalSignatures() {
+        return dependencies == null ? Collections.emptyList() : dependencies.signatures();
+    }
+
+    /** 依赖索引与缓存摘要。 */
+    public Map<String, Object> dependencySummary() {
+        return dependencies == null ? Collections.emptyMap() : dependencies.summary();
+    }
+
     public LoadResult loadSource(String source) {
         return loadSource(source, "<source>.z");
     }
@@ -230,6 +260,9 @@ public final class ZEngine {
     /** 宿主执行门：宿主可用 atSafepoint 等待所有 Z 执行结束后做维护操作。 */
     public z.runtime.ExecutionGate gate() { return kernel.gate(); }
 
+    /** 触发一次对象 GC，供宿主在卸载依赖类前回收无根对象。 */
+    public void collect() { kernel.collect(); }
+
     public int gcCount() { return kernel.gcCount(); }
     public int liveCount() { return kernel.liveCount(); }
     public int maxCallDepth() { return kernel.maxCallDepth(); }
@@ -261,6 +294,16 @@ public final class ZEngine {
 
     private LoadResult install(List<String> sources, List<String> names) {
         boolean hadProgram = lastSources > 0;
+        if (dependencies != null) {
+            dependencies.setBaseLibrary(library);
+            for (String source : sources) {
+                try {
+                    dependencies.ensureSignatures(source);
+                } catch (IOException e) {
+                    throw new IllegalStateException("依赖签名解析失败: " + e.getMessage(), e);
+                }
+            }
+        }
         // 先让内核解析+校验+装配（失败则抛异常，旧版本保持不变）
         kernel.install(sources, library);
         z.lang.ast.Ast.Program p = kernel.program();

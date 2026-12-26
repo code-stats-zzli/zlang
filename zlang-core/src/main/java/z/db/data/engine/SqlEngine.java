@@ -42,6 +42,8 @@ public final class SqlEngine {
     private ObjectStore txStore;
     private final List<String> txCommands = new ArrayList<>();
     private final Consumer<String> out;
+    /** 只读外部依赖签名（按包路径按需解析），供项目类与 SQL DDL 全量校验。 */
+    private List<Ast.ClassDecl> externalSignatures = Collections.emptyList();
 
     private SqlEngine(RuntimeDirectory dir, Consumer<String> out) {
         this.dir = dir;
@@ -85,7 +87,15 @@ public final class SqlEngine {
      * 全部通过才原子安装并落盘；任一失败不改变现有 Catalog 与 .zrun。
      */
     public synchronized void installProjectClasses(List<ClassDef> defs, String owner) throws IOException {
+        installProjectClasses(defs, owner, Collections.emptyList());
+    }
+
+    /** 全量加载项目自有类，并注入按包路径按需解析的依赖签名供全量校验。 */
+    public synchronized void installProjectClasses(List<ClassDef> defs, String owner,
+                                                   List<Ast.ClassDecl> externalSignatures) throws IOException {
         if (inTransaction) throw new IllegalStateException("事务中不能全量加载项目");
+        this.externalSignatures = externalSignatures == null
+                ? Collections.emptyList() : new ArrayList<>(externalSignatures);
         if (defs == null || defs.isEmpty()) return;
         Catalog next = catalog.copy();
         for (ClassDef src : defs) {
@@ -806,7 +816,7 @@ public final class SqlEngine {
             defs.add((toReplace != null && d.name.equals(toReplace.name)) ? extra : d);
         }
         if (extra != null && (toReplace == null || !cat.has(extra.name))) defs.add(extra);
-        SchemaSource.validate(defs);
+        SchemaSource.validate(defs, externalSignatures);
     }
 
     private long maxVersion() {

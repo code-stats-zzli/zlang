@@ -47,6 +47,7 @@ final class EngineKernel {
     private Interpreter interpreter;
     private ObjectHeap heap;
     private ZbcLibrary library = ZbcLibrary.empty();
+    private DependencyCache dependencies;
     private Sema.Session replSession;
 
     EngineKernel(Consumer<String> output) {
@@ -84,6 +85,8 @@ final class EngineKernel {
 
     ExecutionGate gate() { return gate; }
 
+    void setDependencies(DependencyCache dependencies) { this.dependencies = dependencies; }
+
     /** 原子安装源码与已编译 .zbc 类库；类库以签名参与 Sema，以字节码参与执行。 */
     void install(List<String> sources, ZbcLibrary library) {
         gate.write(() -> {
@@ -119,7 +122,8 @@ final class EngineKernel {
             }
         }
         Ast.Program merged = new Ast.Program(packageName, imports, classes, functions, externs);
-        Sema.check(merged, libs.signatures(), NativeRegistry.standard());
+        List<Ast.ClassDecl> signatures = dependencies == null ? libs.signatures() : dependencies.signatures();
+        Sema.check(merged, signatures, NativeRegistry.standard());
 
         ToIntFunction<String> effectiveCount = instanceCount;
         if (effectiveCount == null && storeSupplier != null) {
@@ -137,6 +141,9 @@ final class EngineKernel {
                     }
                     if (target.equals(name)) {
                         String resolved = libs.resolve(name, loaded.packageName, loaded.imports);
+                        if (resolved == null && dependencies != null) {
+                            resolved = dependencies.resolveClassName(name, loaded.packageName, loaded.imports);
+                        }
                         if (resolved != null) target = resolved;
                     }
                 }
@@ -171,54 +178,95 @@ final class EngineKernel {
         threadAware.setReflectMetadata(methodNames, memberNames);
         java.util.concurrent.atomic.AtomicReference<Interpreter> interpRef =
                 new java.util.concurrent.atomic.AtomicReference<>();
+        Map<String, Bytecode.ClassCode> vmLibrary =
+                dependencies == null ? libs.classes() : dependencies.vmClasses();
         Vm libraryVm = new Vm(new Bytecode.ProgramCode(), output, effectiveCount,
-                nextHeap::table, threadAware, libs.classes(), staticStore,
+                nextHeap::table, threadAware, vmLibrary, staticStore,
                 (object, name, args) -> {
                     Interpreter interp = interpRef.get();
                     if (interp == null) throw new IllegalStateException("未定义类: " + object.className);
                     return interp.callMethod(object, name, args);
-                });
+                }, nextHeap::adopt);
         LibraryBridge bridge = new LibraryBridge() {
             @Override public boolean hasClass(String fullName) {
-                return libs.resolve(fullName, loaded.packageName, loaded.imports) != null;
+                return libs.resolve(fullName, loaded.packageName, loaded.imports) != null
+                        || (dependencies != null && dependencies.hasClass(fullName));
             }
             @Override public String resolveClassName(String raw, String packageName, List<String> imports) {
-                return libs.resolve(raw, packageName, imports);
+                String resolved = libs.resolve(raw, packageName, imports);
+                return resolved != null ? resolved
+                        : dependencies == null ? null : dependencies.resolveClassName(raw, packageName, imports);
             }
             @Override public Object callMethod(ZObject object, String name, List<Object> args) {
+                if (dependencies != null && dependencies.isDynamic(object.className)) {
+                    dependencies.load(object.className);
+                }
                 return libraryVm.callMethod(object, name, args);
             }
             @Override public Object callStatic(String className, String name, List<Object> args) {
-                return libraryVm.callStatic(className, name, args);
+                String full = resolveClassName(className, loaded.packageName, loaded.imports);
+                String target = full == null ? className : full;
+                if (dependencies != null && dependencies.isDynamic(target)) dependencies.load(target);
+                return libraryVm.callStatic(target, name, args);
             }
             @Override public ZObject newObject(String className, List<Object> args) {
-                return libraryVm.newObject(className, args);
+                String full = resolveClassName(className, loaded.packageName, loaded.imports);
+                String target = full == null ? className : full;
+                if (dependencies != null && dependencies.isDynamic(target)) dependencies.load(target);
+                return libraryVm.newObject(target, args);
             }
             @Override public boolean hasStaticField(String className, String name) {
-                return libraryVm.hasStaticField(className, name);
+                String full = resolveClassName(className, loaded.packageName, loaded.imports);
+                String target = full == null ? className : full;
+                if (dependencies != null && dependencies.isDynamic(target)) dependencies.load(target);
+                return libraryVm.hasStaticField(target, name);
             }
             @Override public Object getStaticField(String className, String name) {
-                return libraryVm.getStaticField(className, name);
+                String full = resolveClassName(className, loaded.packageName, loaded.imports);
+                String target = full == null ? className : full;
+                if (dependencies != null && dependencies.isDynamic(target)) dependencies.load(target);
+                return libraryVm.getStaticField(target, name);
             }
             @Override public Object putStaticField(String className, String name, Object value) {
-                return libraryVm.putStaticField(className, name, value);
+                String full = resolveClassName(className, loaded.packageName, loaded.imports);
+                String target = full == null ? className : full;
+                if (dependencies != null && dependencies.isDynamic(target)) dependencies.load(target);
+                return libraryVm.putStaticField(target, name, value);
             }
         };
         bridgeRef.set(bridge);
         threadAware.setReflector(new NativeRegistry.Reflector() {
             @Override public ZObject newInstance(String className, List<Object> args) {
                 String full = libs.resolve(className, loaded.packageName, loaded.imports);
+                if (full == null && dependencies != null) {
+                    full = dependencies.resolveClassName(className, loaded.packageName, loaded.imports);
+                }
+                if (full != null && dependencies != null && dependencies.isDynamic(full)) {
+                    dependencies.load(full);
+                    return libraryVm.newObject(full, args);
+                }
                 Interpreter interp = interpRef.get();
                 if (interp == null) throw new IllegalStateException("引擎尚未就绪");
                 return interp.newObject(full == null ? className : full, args);
             }
             @Override public Object invoke(ZObject object, String methodName, List<Object> args) {
+                if (dependencies != null && dependencies.isDynamic(object.className)) {
+                    dependencies.load(object.className);
+                    return libraryVm.callMethod(object, methodName, args);
+                }
                 Interpreter interp = interpRef.get();
                 if (interp == null) throw new IllegalStateException("引擎尚未就绪");
                 return interp.callMethod(object, methodName, args);
             }
             @Override public Object invokeStatic(String className, String methodName, List<Object> args) {
                 String full = libs.resolve(className, loaded.packageName, loaded.imports);
+                if (full == null && dependencies != null) {
+                    full = dependencies.resolveClassName(className, loaded.packageName, loaded.imports);
+                }
+                if (full != null && dependencies != null && dependencies.isDynamic(full)) {
+                    dependencies.load(full);
+                    return libraryVm.callStatic(full, methodName, args);
+                }
                 Interpreter interp = interpRef.get();
                 if (interp == null) throw new IllegalStateException("引擎尚未就绪");
                 return interp.callStatic(full == null ? className : full, methodName, args);
@@ -226,6 +274,7 @@ final class EngineKernel {
         });
         Interpreter next = new Interpreter(merged, output, nextHeap, effectiveCount,
                 storeSupplier, threadAware, bridge, staticStore);
+        nextHeap.addRootSource(libraryVm.rootSource());
         interpRef.set(next);
         // 全部成功后才原子替换
         program = merged;
@@ -392,6 +441,14 @@ final class EngineKernel {
             }
             program = new Ast.Program(program.packageName, program.imports, merged,
                     program.functions, program.externs);
+            return null;
+        });
+    }
+
+    /** 触发一次对象标记-清除 GC，回收无根引用对象并同步清理统一对象表。 */
+    void collect() {
+        gate.write(() -> {
+            if (heap != null) heap.collect();
             return null;
         });
     }

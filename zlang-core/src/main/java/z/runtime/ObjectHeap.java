@@ -75,6 +75,17 @@ public final class ObjectHeap {
         return obj;
     }
 
+    /** 登记非本堆分配的对象（如 Vm 字节码路径创建的对象），使其参与同一标记-清除 GC。 */
+    public synchronized void adopt(ZObject obj) {
+        if (obj == null) return;
+        for (ZObject existing : objects) if (existing == obj) return;
+        if (freeList.isEmpty()) {
+            objects.add(obj);
+        } else {
+            objects.set(freeList.remove(freeList.size() - 1), obj);
+        }
+    }
+
     private void maybeCollect() {
         if (sinceGC.incrementAndGet() >= GC_INTERVAL) {
             collect();

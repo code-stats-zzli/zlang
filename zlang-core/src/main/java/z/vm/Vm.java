@@ -20,7 +20,9 @@ import z.runtime.ZThrowSignal;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -45,6 +47,9 @@ public final class Vm {
         Object call(ZObject object, String name, List<Object> args);
     }
     private final MethodCallback callback;
+    private final java.util.function.Consumer<ZObject> allocationSink;
+    private final ThreadLocal<Deque<Frame>> activeFrames =
+            ThreadLocal.withInitial(java.util.ArrayDeque::new);
 
     public Vm(Bytecode.ProgramCode program, Consumer<String> out) {
         this(program, out, null, null, NativeRegistry.standard(), Collections.emptyMap());
@@ -83,6 +88,15 @@ public final class Vm {
               ToIntFunction<String> instanceCount, Supplier<ObjectTable> storeSupplier,
               NativeRegistry natives, Map<String, Bytecode.ClassCode> library,
               StaticStore staticStore, MethodCallback callback) {
+        this(program, out, instanceCount, storeSupplier, natives, library, staticStore, callback, null);
+    }
+
+    /** 带对象分配监听的构造器：把字节码路径创建的对象登记进统一对象堆参与 GC。 */
+    public Vm(Bytecode.ProgramCode program, Consumer<String> out,
+              ToIntFunction<String> instanceCount, Supplier<ObjectTable> storeSupplier,
+              NativeRegistry natives, Map<String, Bytecode.ClassCode> library,
+              StaticStore staticStore, MethodCallback callback,
+              java.util.function.Consumer<ZObject> allocationSink) {
         this.program = program;
         this.out = out;
         this.instanceCount = instanceCount;
@@ -91,7 +105,30 @@ public final class Vm {
         this.library = library == null ? Collections.emptyMap() : library;
         this.staticStore = staticStore == null ? new StaticStore() : staticStore;
         this.callback = callback;
+        this.allocationSink = allocationSink;
         if (this.natives != null) initReflection();
+    }
+
+    /** 当前线程字节码调用帧中的对象引用，供对象堆 GC 作为根集。 */
+    public Iterable<Object> rootSource() {
+        return () -> new Iterator<Object>() {
+            private final Iterator<Frame> frames = activeFrames.get().iterator();
+            private Iterator<Object> current = Collections.emptyIterator();
+
+            @Override public boolean hasNext() {
+                while (!current.hasNext()) {
+                    if (!frames.hasNext()) return false;
+                    Frame frame = frames.next();
+                    List<Object> roots = new ArrayList<>(frame.stack);
+                    roots.addAll(frame.locals.values());
+                    if (frame.self != null) roots.add(frame.self);
+                    current = roots.iterator();
+                }
+                return true;
+            }
+
+            @Override public Object next() { return current.next(); }
+        };
     }
 
     /** 装配基于已加载 Z 类字节码的受限反射元数据与回调。 */
@@ -271,6 +308,7 @@ public final class Vm {
         ZObject object = t == null ? new ZObject(0, cls.name, parents)
                 : new ZObject(t.allocateOid(), cls.name, parents);
         if (t != null) t.put(object);
+        if (allocationSink != null) allocationSink.accept(object);
         List<String> lineage = new ArrayList<>();
         for (Bytecode.ClassCode p = cls; p != null; ) {
             lineage.add(0, p.name);
@@ -331,7 +369,13 @@ public final class Vm {
             Object value = i < args.size() ? args.get(i) : target.zeroValue();
             frame.locals.put(method.params.get(i), coerce(value, target));
         }
-        return execute(method, frame);
+        Deque<Frame> frames = activeFrames.get();
+        frames.push(frame);
+        try {
+            return execute(method, frame);
+        } finally {
+            frames.pop();
+        }
     }
 
     private Object execute(Bytecode.MethodCode method, Frame frame) {

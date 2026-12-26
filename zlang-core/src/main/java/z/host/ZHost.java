@@ -1,5 +1,6 @@
 package z.host;
 
+import z.compiler.ClassIndex;
 import z.compiler.ClassSource;
 import z.compiler.Classpath;
 import z.compiler.ClasspathEntry;
@@ -32,6 +33,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -400,9 +402,12 @@ public final class ZHost {
             cp.add(ClasspathEntry.project(spec.project));
             for (Path lib : spec.libraries) cp.add(ClasspathEntry.dependency(lib));
             cp.add(ClasspathEntry.embeddedStandard());
-            LoadUnit unit = new ZClassLoader().loadAll(cp);
+            ZClassLoader loader = new ZClassLoader();
+            ClassIndex index = loader.index(cp);
+            LoadUnit unit = loader.loadProject(ClasspathEntry.project(spec.project), index);
 
             ZEngine engine = ZEngine.withStore(this::recordOutput, () -> ensureSqlEngine().store());
+            engine.withDependencyIndex(index);
             engine.loadLibrary(unit.library());
             List<String> sources = new ArrayList<>(unit.sourceTexts());
             List<String> names = new ArrayList<>(unit.sourceNames());
@@ -421,7 +426,7 @@ public final class ZHost {
                     defs.add(def);
                 }
             }
-            ensureSqlEngine().installProjectClasses(defs, spec.owner);
+            ensureSqlEngine().installProjectClasses(defs, spec.owner, engine.externalSignatures());
 
             zEngine = engine;
             loadedSource = "项目全量加载: " + spec.project.toAbsolutePath().normalize();
@@ -434,6 +439,7 @@ public final class ZHost {
             m.put("owner", spec.owner);
             m.put("classpath", cp.entries().stream().map(Object::toString).collect(Collectors.toList()));
             m.put("loadUnit", unit.summary());
+            m.put("dependencyIndex", index.summary());
             m.put("registeredClasses", defs.size());
             m.put("functions", result.functions);
             m.put("classes", result.classes);
@@ -448,6 +454,31 @@ public final class ZHost {
             }
         }
         return false;
+    }
+
+    /**
+     * 卸载无存活对象引用的运行时依赖类。
+     * 依据统一对象表中的存活实例判定，项目源码类始终常驻不受影响。
+     */
+    public Map<String, Object> unloadUnusedDependencies() {
+        synchronized (lock) {
+            ZEngine engine = zEngine;
+            if (engine == null) return java.util.Collections.emptyMap();
+            engine.collect();
+            Set<String> live = new java.util.LinkedHashSet<>();
+            for (z.runtime.ZObject obj : ensureSqlEngine().store().all()) live.add(obj.className);
+            int removed = engine.unloadUnusedDependencies(live);
+            Map<String, Object> m = new java.util.LinkedHashMap<>();
+            m.put("unloaded", removed);
+            m.put("dependencyCache", engine.dependencySummary());
+            return m;
+        }
+    }
+
+    /** 当前依赖索引与按需装载缓存摘要。 */
+    public Map<String, Object> dependencyCache() {
+        ZEngine engine = zEngine;
+        return engine == null ? java.util.Collections.emptyMap() : engine.dependencySummary();
     }
 
     /** 从 Catalog 单向导出项目自有类源码树（默认不含依赖与标准库）。 */
