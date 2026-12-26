@@ -144,6 +144,46 @@ public final class NetService {
         }
     }
 
+    /** 读取当前已到达的最多 max 字节；暂无数据时等待首个字节，超时返回空数组。 */
+    public byte[] socketReadSome(long handle, int max) {
+        requireAllowed();
+        Socket socket = socket(handle);
+        int limit = Math.max(0, max);
+        if (limit == 0) return new byte[0];
+        try {
+            InputStream in = socket.getInputStream();
+            int first = in.read();
+            if (first < 0) return new byte[0];
+            int want = Math.min(limit, Math.max(1, in.available())) - 1;
+            byte[] buf = new byte[1 + Math.max(0, want)];
+            buf[0] = (byte) first;
+            int total = 1;
+            try {
+                while (total < buf.length) {
+                    int n = in.read(buf, total, buf.length - total);
+                    if (n < 0) break;
+                    total += n;
+                }
+            } catch (java.net.SocketTimeoutException e) {
+                // 超时保留已读到的字节，避免丢弃首字节造成请求体断裂
+            }
+            return total == buf.length ? buf : java.util.Arrays.copyOf(buf, total);
+        } catch (java.net.SocketTimeoutException e) {
+            return new byte[0];
+        } catch (IOException e) {
+            throw new IllegalStateException("Socket 增量读取失败", e);
+        }
+    }
+
+    public void socketTimeout(long handle, int millis) {
+        requireAllowed();
+        try {
+            socket(handle).setSoTimeout(Math.max(1, millis));
+        } catch (java.net.SocketException e) {
+            throw new IllegalStateException("Socket 设置超时失败", e);
+        }
+    }
+
     public void socketClose(long handle) {
         Socket socket = sockets.remove(handle);
         if (socket != null) {

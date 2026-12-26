@@ -577,6 +577,12 @@ public final class NativeRegistry {
             requireNet(r).socketWrite(longArg(a, 0), CodecService.toJavaBytes((ZArray) a.get(1)));
             return null;
         });
+        r.register("net", "socketReadSome", Arrays.asList(ZType.LONG, ZType.INT), bytes,
+                (a, c) -> CodecService.toZBytes(requireNet(r).socketReadSome(longArg(a, 0), intArg(a, 1))));
+        r.register("net", "socketTimeout", Arrays.asList(ZType.LONG, ZType.INT), ZType.VOID, (a, c) -> {
+            requireNet(r).socketTimeout(longArg(a, 0), intArg(a, 1));
+            return null;
+        });
         r.register("net", "socketClose", ZType.LONG, ZType.VOID, (a, c) -> {
             requireNet(r).socketClose(longArg(a, 0));
             return null;

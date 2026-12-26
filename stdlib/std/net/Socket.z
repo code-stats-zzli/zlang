@@ -34,6 +34,16 @@ public class Socket {
         return net.socketRead(this.handle, max);
     }
 
+    /** 增量读取：返回当前已到达的最多 max 字节，超时返回空数组。 */
+    public byte[] readSome(int max) {
+        return net.socketReadSome(this.handle, max);
+    }
+
+    /** 设置读取超时（毫秒）。 */
+    public void setTimeout(int millis) {
+        net.socketTimeout(this.handle, millis);
+    }
+
     public String readText(int max) {
         return Charsets.utf8String(net.socketRead(this.handle, max));
     }

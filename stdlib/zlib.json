@@ -32,7 +32,7 @@
     "regex.group", "regex.groupCount", "regex.start", "regex.end",
     "regex.replaceAllHandle", "regex.splitHandle", "regex.matches", "regex.replaceAll", "regex.split", "regex.close",
     "net.httpGet", "net.httpGetBytes", "net.httpPost", "net.httpStatus", "net.httpDownload",
-    "net.socketConnect", "net.socketRead", "net.socketWrite", "net.socketClose",
+    "net.socketConnect", "net.socketRead", "net.socketReadSome", "net.socketTimeout", "net.socketWrite", "net.socketClose",
     "net.serverBind", "net.serverPort", "net.serverAccept", "net.serverClose",
     "concurrent.mutexLock", "concurrent.mutexUnlock", "concurrent.mutexTryLock",
     "concurrent.threadStart", "concurrent.threadJoin", "concurrent.threadAlive",
