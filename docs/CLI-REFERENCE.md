@@ -11,6 +11,7 @@ java -jar zlang-core/target/z.jar v2/main.z                        # 运行 exam
 java -cp zlang-core/target/z.jar z.SourceMain examples/v2/main.z   # 按相对/绝对路径运行任意 .z 文件
 java -jar zlang-core/target/z.jar --all                            # 运行 examples/v2 全部 Java 语法示例
 java -jar zlang-core/target/z.jar --dir examples                   # 按目录加载运行 main
+java -jar zlang-core/target/z.jar --project <目录|.zpak> [--lib <目录|.zpak>...] [--no-run]  # 有序类路径全量加载项目与只读依赖
 java -jar zlang-core/target/z.jar --demo                           # 热重载动态渲染演示
 java -cp zlang-core/target/z.jar z.SourceMain examples/v2/main.z   # Java 风格源码直跑
 
@@ -95,7 +96,9 @@ EXIT;
 | `Z1/Z2/Z3` | `z.compiler.Main` / `z.runtime.Main` / `z.engine.Main` | 编译 / 字节码运行 / 源码直跑 |
 | `Z4 动态渲染热重载` | `z.demo.DynamicRenderDemo` | 按目录加载 + 热重载 |
 
-`z.Launcher` 的 Program arguments 支持：`--all` / `--dir <path>` / `--demo` / `--sql` / `--zdb` / `--debug` / `--help`。
+`z.Launcher` 的 Program arguments 支持：`--all` / `--dir <path>` / `--project <目录|.zpak> [--lib ...] [--no-run]` / `--demo` / `--sql` / `--zdb` / `--debug` / `--help`。
+
+SQL 控制台新增：`EXPORT PROJECT TO "<dir>" [INCLUDE DATA] [OVERWRITE]`（从 Catalog 单向导出自有类 `.z` 源码树 + `project.manifest`；见 [类加载、运行逻辑与修改类完整图解](CLASS-LOADING-AND-MUTATION.md)）。
 
 > 若报 `找不到或无法加载主类 IDEA`：删除被填成字面量 `IDEA` 的旧配置，改用上面内置项；`Project SDK` 选 JDK 1.8+，working directory 为 `$PROJECT_DIR$`。
 

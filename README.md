@@ -5,7 +5,7 @@
 ![Java 8](https://img.shields.io/badge/Java-8%2B-blue)
 ![ZBC3 v9](https://img.shields.io/badge/ZBC3-v9-orange)
 ![标准库](https://img.shields.io/badge/z.stdlib-3.5.0%20%7C%20212%20classes-green)
-![JUnit](https://img.shields.io/badge/JUnit-196%20passed-brightgreen)
+![JUnit](https://img.shields.io/badge/JUnit-245%20passed-brightgreen)
 ![Z 测试](https://img.shields.io/badge/Z%20tests-61%20passed-brightgreen)
 ![License](https://img.shields.io/badge/License-GPL--2.0-lightgrey)
 
@@ -165,6 +165,103 @@ Z 是一门用 Java 实现的**静态类型语言**：类 Java 语法、八种�
 
 三条执行路径——**编译执行**（`.z` → `.zbc` → VM）、**源码直跑**（解析 + 类型检查 + AST 解释）、**SQL 实时修改**（DDL 渲染成 Z 源码 → 同一 `Parser + Sema`）共享同一个内核、对象堆与 GC，不会出现两套规则漂移。一个 `zlang-core/target/z.jar` 即为全部运行时（已内嵌 212 个标准类）。
 
+## 类加载、运行逻辑与修改类的完整原理
+
+> 完整原理、元数据字段、事务/并发边界与命令全集见 **[《Z 语言类加载、运行逻辑与修改类：完整图解与原理》](docs/CLASS-LOADING-AND-MUTATION.md)**；设计评估见 [PROJECT-METADATA-DESIGN.md](docs/PROJECT-METADATA-DESIGN.md)。
+
+### 一、类加载：有序类路径 → 统一 `LoadUnit`
+
+`ZClassLoader` 把**目录、`.zpak`/`.zip` 压缩包、内嵌标准库**第一次走同一条加载路径，按序 first-wins，默认重复类名报冲突而非静默覆盖；`ClasspathEntry` 是「来源与只读」的真实源头，`ClassDef` 的 `owner/module/origin/readonly/sourceHash` 只是它在 SQL `Catalog` 中的投影。
+
+```mermaid
+flowchart TD
+    A["ZHost.startProject(ClasspathSpec)<br/>CLI: --project &lt;dir|.zpak&gt; [--lib ...]"] --> B["有序 Classpath"]
+    B --> C1["1. PROJECT 目录/.zpak<br/>origin=USER, readonly=false"]
+    B --> C2["2. DEPENDENCY 目录/.zpak<br/>origin=DEPENDENCY, readonly=true, SHA-256 校验"]
+    B --> C3["3. STDLIB EMBEDDED<br/>origin=STDLIB, readonly=true, 212 类"]
+    C1 --> D["ZClassLoader.loadAll"]
+    C2 --> D
+    C3 --> D
+    D --> E["统一扫描 .z / .zbc / zlib.json / project.manifest<br/>ZIP 路径穿越校验 + 重复类名冲突检测"]
+    E --> F["LoadUnit：源码 + 带来源元数据的 .zbc 类库 + 类清单"]
+    F --> G["内核 EngineKernel.installLocked<br/>全量 Parser + Sema，失败拒绝启动"]
+    F --> H["SQL Catalog：仅注册 USER 自有类<br/>installProjectClasses + validateAll"]
+```
+
+| 规则 | 行为 |
+|---|---|
+| 冲突 | `failOnDuplicate=true`（默认）报出两个来源条目；`false` 时 first-wins 记录覆盖 |
+| 只读 | `origin != USER` 强制 `readonly=true`；内核类表与 SQL `Catalog` 双入口保护 |
+| 兼容 | 旧 `.zclass` 缺元数据字段时补默认值；有 `project.manifest` 可校验依赖哈希 |
+| 导出 | `EXPORT PROJECT TO <dir> [INCLUDE DATA] [OVERWRITE]`：从 Catalog 单向导出 `.z` 源码树 + 清单，临时目录校验后原子替换 |
+
+### 二、运行逻辑：单一内核、两层类表、一个共享对象堆
+
+```mermaid
+flowchart LR
+    subgraph 入口
+        CLI["CLI / Web 三模式"]
+    end
+    subgraph 宿主 z.host
+        HOST["ZHost<br/>startProject · load · run · sql · shell<br/>catalogSourcePrefix"]
+    end
+    subgraph 内核
+        ENG["ZEngine → EngineKernel<br/>Parser + Sema<br/>Interpreter / ZBC3 Vm"]
+        LIB["内核锁定类表<br/>STDLIB 212 类 + DEPENDENCY + 项目源码"]
+    end
+    subgraph 数据平面 z.db.data
+        SQL["SqlEngine<br/>exec → checkWritable → dispatch"]
+        CAT["Catalog<br/>USER 类 ClassDef"]
+        HEAP["ObjectStore<br/>ZObject(oid, className, fields)"]
+        DISK[".zrun<br/>zclass / zdata / WAL / snapshot"]
+    end
+    CLI --> HOST
+    HOST --> ENG
+    HOST --> SQL
+    ENG <--> LIB
+    SQL --> CAT
+    SQL --> HEAP
+    SQL --> DISK
+    CAT -->|"渲染 Z 源码前缀"| HOST
+    ENG <-->|"同一 ObjectTable / OID"| HEAP
+```
+
+- **源码可见 Catalog**：`catalogSourcePrefix()` 把 `Catalog` 类渲染成 Z 源码拼到用户程序前，SQL 建的类可直接 `new`；
+- **统一对象堆**：`main()` 中 `new` 的对象与 `INSERT` 的对象共享 OID，可直接 `SELECT`/`@OID`/关系图查看；
+- **两层类表分工**：内核锁定类表承载标准库与依赖（只读），SQL `Catalog` 承载自有类（可演化）；
+- **Web 三模式**：独立 JVM 进程实现一次性自然退出（无 PID）、常驻服务带 PID 可发交互命令或停止、纯交互 REPL。
+
+```bash
+java -cp zlang-core/target/z.jar z.Launcher --project <目录或.zpak> [--lib <目录或.zpak>...]
+```
+
+### 三、修改类：权限 → 校验 → 事务 → 对象就地迁移
+
+```mermaid
+flowchart TD
+    A["SqlEngine.sql(command)"] --> B["SqlParser.parseOne → SqlAst.Command"]
+    B --> C["checkWritable（解析后、dispatch 前）<br/>z.std.* 保留前缀 / readonly 类 → 直接拒绝<br/>不写 WAL、不污染事务"]
+    C --> D{"BEGIN / COMMIT / ROLLBACK / DDL·DML"}
+    D -->|BEGIN| E["深拷贝 Catalog + ObjectStore<br/>第二个 BEGIN 报「事务已开启」"]
+    D -->|"ALTER CLASS"| F["version+1 + 对象就地迁移<br/>ADD/DROP/MODIFY FIELD · ADD/DROP/REPLACE METHOD"]
+    F --> G["探针类校验 + validateAll<br/>全 Catalog 渲染 → Parser + Sema"]
+    D -->|"INSERT / UPDATE / DELETE / CALL"| H["直接改 ObjectStore 字段"]
+    G -->|失败| I["丢弃事务，失败命令不进 WAL"]
+    G -->|通过| J["暂存/写 WAL"]
+    H --> J
+    D -->|COMMIT| K["全量 validateAll → 写 WAL → 原子换引用 → 落盘"]
+    D -->|ROLLBACK| L["丢弃事务副本，代码与对象一起回退"]
+```
+
+| 改类命令 | 对已有对象数据的连带影响 |
+|---|---|
+| `ADD FIELD f T DEFAULT v` | 该类全部已有对象写入 `f = v` |
+| `DROP FIELD f` | 该类全部对象删除该字段并重排 slot |
+| `MODIFY FIELD f T1→T2` | 逐对象 checked 转换，溢出则整事务失败 |
+| `ADD / DROP / REPLACE METHOD` | 老对象下次 `CALL`/`RUN` 立即执行新逻辑 |
+
+**同一事务内可混着改类与改数据**：`BEGIN` 后 `ALTER CLASS ... ADD FIELD`、`UPDATE`、`INSERT` 一起执行，`COMMIT` 先做全量 `Parser + Sema` 校验、再写 WAL、最后原子安装；任一失败或 `ROLLBACK` 则类版本、方法体、对象字段一起回退。并发上是**单活动事务 + 两层 `synchronized` 锁**，效果等价于 Serializable，无 MVCC 与跨进程文件锁。
+
 ## 快速开始
 
 环境：**JDK 1.8+**（自带 Maven Wrapper，无需安装 Maven）。
@@ -172,7 +269,7 @@ Z 是一门用 Java 实现的**静态类型语言**：类 Java 语法、八种�
 ```bash
 git clone https://gitee.com/zhouzuoli/zlang.git
 cd zlang
-./mvnw clean verify                              # 构建 + 全部 185 个 JUnit 用例（首次约 1–2 分钟）
+./mvnw clean verify                              # 构建 + 全部 245 个 JUnit 用例（首次约 1–2 分钟）
 java -cp zlang-core/target/z.jar z.SourceMain examples/v2/main.z  # 源码直跑
 bash stdlib/test.sh                              # 61 个 Z 源码级标准库测试
 ```

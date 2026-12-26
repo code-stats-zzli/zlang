@@ -1,6 +1,6 @@
 # Z 语言类加载器、类路径与项目工程化：完整设计方案与架构评估
 
-> **状态：设计建议，尚未实现。** 本文基于 `v0.9.0-beta` 源码逐项核对，把「类加载器 / 类路径」「指定全量加载项目（目录与压缩包）」「依赖不可修改」与「所有权元数据 / 权限 / 全量预加载 / 导出源码 / 项目打包」合并为一份完整设计，并给出目录结构与代码拆分评估。当前已实现能力以 [DB-ENGINE.md](DB-ENGINE.md)、[Z-STORAGE-ARCHITECTURE.md](Z-STORAGE-ARCHITECTURE.md)、[PROJECT-STRUCTURE.md](PROJECT-STRUCTURE.md) 为准。
+> **状态：阶段 1–6 已按最小提交落地**（`abcb7f8` 类加载器、`87bb3de` 元数据与权限、`3732059` 全量加载项目与导出）；`.zpak` 签名、历史栈治理仍属演进。已实现链路的图解与原理见 [CLASS-LOADING-AND-MUTATION.md](CLASS-LOADING-AND-MUTATION.md)，事务与持久化见 [DB-ENGINE.md](DB-ENGINE.md)。本文保留完整设计推演与目录结构/拆分评估。
 
 ---
 
@@ -288,6 +288,20 @@ myapp.zpak (zip)
 | 7 | `z.compiler` + `z.host` | `.zpak` / `ZbcRepo` 与项目 manifest 对齐 | 扩展 `ReflectionAndToolingTest.zpakAndRepoRoundTrip` |
 
 每阶段一次最小提交，必跑 `./mvnw clean verify`；涉及语言/字节码补双模式一致性测试，golden 期望值不可为过关而改。
+
+### 落地状态对照
+
+| 阶段 | 状态 | 实际实现 / 差异 |
+|---|---|---|
+| 1 `ZClassLoader` | ✅ `abcb7f8` | `Classpath / ClasspathEntry / ClassSource / LoadUnit / ZClassLoader`；目录/ZIP/内嵌统一加载，哈希与冲突检测 |
+| 2 `ClassDef` 元数据 | ✅ `87bb3de` | 5 字段 + JSON 兼容 + `Catalog.putUser/putDependency`；`Origin` 定义在 `ClassDef` 内，避免 `store` 依赖 `compiler` |
+| 3 `SqlEngine` 协作者拆分 | ⏸ 暂缓 | 改动最小优先，未做机械拆分；`checkWritable` 已落地 |
+| 4 `checkWritable` | ✅ `87bb3de` | 插在 `SqlEngine.exec()` 解析后、`dispatch()` 前；保留前缀 + `readonly` 拒绝，不写 WAL |
+| 5 `startProject` 全量加载 | ✅ `3732059` | `ZHost.startProject(ClasspathSpec)` + CLI `--project/--lib`；无 main 时补空 main；含依赖哈希校验 |
+| 6 `EXPORT PROJECT` | ✅ `3732059` | `ProjectExporter` + SQL 命令；`Parser + Sema` 校验后原子替换，默认只导 USER 类 |
+| 7 `.zpak` 与清单整合 | ⏸ 部分 | `.zpak` 已可直接作为类路径条目；`project.manifest` 可解析；签名与仓库联动后置 |
+
+全量验证：`./mvnw clean verify` → BUILD SUCCESS（core 211 + web 34 = 245 tests，0 failures/errors，1 skipped）。
 
 ---
 
