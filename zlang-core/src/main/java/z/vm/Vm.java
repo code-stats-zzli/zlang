@@ -196,32 +196,40 @@ public final class Vm {
     public String resolveShortName(String raw) {
         if (raw == null || raw.isEmpty()) return null;
         if (program.classes.containsKey(raw) || library.containsKey(raw)) return raw;
-        if (raw.contains(".")) return null;
+        if (raw.contains(".")) return resolvedClasses.containsKey(raw) ? raw : null;
         String packaged = null;
         for (String name : allClasses().keySet()) {
-            if (!name.endsWith("." + raw)) continue;
-            if (packaged == null) {
-                packaged = name;
-            } else if (packaged.startsWith("std.")) {
-                continue;
-            } else if (name.startsWith("std.")) {
-                packaged = name;
-            } else {
-                return null;
-            }
+            packaged = considerShortName(packaged, name, raw);
+            if ("".equals(packaged)) return null;
+        }
+        for (String name : library.keySet()) {
+            if (resolvedClasses.containsKey(name)) continue;
+            packaged = considerShortName(packaged, name, raw);
+            if ("".equals(packaged)) return null;
         }
         if (packaged != null) return packaged;
         return z.compiler.Compiler.builtinClassCodes().containsKey(raw) ? raw : null;
+    }
+
+    /** 短名唯一匹配判定：null=尚未匹配，""=存在歧义，其余=匹配到的全限定名。 */
+    private static String considerShortName(String packaged, String name, String raw) {
+        if (!name.endsWith("." + raw)) return packaged;
+        if (packaged == null) return name;
+        if (packaged.startsWith("std.")) return name;
+        if (name.startsWith("std.")) return packaged;
+        return "";
     }
 
     private Map<String, Bytecode.ClassCode> allClasses() {
         return resolvedClasses;
     }
 
-    /** 按全限定名或唯一短名查找源码类 / 类库类。 */
+    /** 按全限定名或唯一短名查找源码类 / 类库类；动态依赖类直读可变 library，卸载后不会残留快照。 */
     private Bytecode.ClassCode classCode(String name) {
         String resolved = resolveShortName(name);
-        return resolved == null ? null : allClasses().get(resolved);
+        if (resolved == null) return null;
+        Bytecode.ClassCode cls = resolvedClasses.get(resolved);
+        return cls != null ? cls : library.get(resolved);
     }
 
     private Map<String, List<String>> directParents() {
@@ -309,6 +317,12 @@ public final class Vm {
         if (cls.isAbstract) throw new IllegalStateException("不能实例化 abstract 类: " + cls.name);
         ensureInitialized(cls.name);
         ObjectTable t = table();
+        if (!resolvedParents.containsKey(cls.name)) {
+            List<String> direct = new ArrayList<>();
+            if (cls.superClass != null) direct.add(cls.superClass);
+            direct.addAll(cls.interfaces);
+            resolvedParents.put(cls.name, direct);
+        }
         List<String> parents = TypeHierarchy.collect(directParents(), cls.name);
         ZObject object = t == null ? new ZObject(0, cls.name, parents)
                 : new ZObject(t.allocateOid(), cls.name, parents);
@@ -387,6 +401,8 @@ public final class Vm {
         List<Bytecode.Instr> code = method.code;
         int pc = 0;
         ZThrowSignal pending = null;
+        Object returnValue = null;
+        boolean returning = false;
         try {
         while (pc < code.size()) {
           try {
@@ -410,8 +426,13 @@ public final class Vm {
                     break;
                 case STORE: {
                     String name = (String) ins.a;
-                    frame.locals.put(name, coerce(pop(frame),
-                            eraseType(frame.method.localTypes.get(name), frame.method.owner)));
+                    ZType localType = eraseType(frame.method.localTypes.get(name), frame.method.owner);
+                    try {
+                        frame.locals.put(name, coerce(pop(frame), localType));
+                    } catch (IllegalArgumentException e) {
+                        throw new IllegalArgumentException(frame.method.owner + "." + frame.method.name
+                                + " 局部变量 " + name + "(" + localType + "): " + e.getMessage(), e);
+                    }
                     break;
                 }
                 case LOAD_FIELD: {
@@ -626,9 +647,16 @@ public final class Vm {
                     frame.stack.add(value);
                     break;
                 }
-                case ARRAY_LENGTH:
-                    frame.stack.add(asArray(pop(frame)).length());
+                case ARRAY_LENGTH: {
+                    Object target = pop(frame);
+                    try {
+                        frame.stack.add(asArray(target).length());
+                    } catch (IllegalStateException e) {
+                        throw new IllegalStateException(frame.method.owner + "." + frame.method.name
+                                + " ARRAY_LENGTH: " + e.getMessage(), e);
+                    }
                     break;
+                }
                 case ARRAY_INC: {
                     int index = ((Number) pop(frame)).intValue();
                     ZArray array = asArray(pop(frame));
@@ -696,6 +724,15 @@ public final class Vm {
                 case THROW:
                     throw new ZThrowSignal(pop(frame));
                 case RETHROW:
+                    if (pending == null && returning) {
+                        Bytecode.ExceptionEntry outer = findFinallyHandler(method, pc - 1);
+                        if (outer != null) {
+                            pc = outer.target;
+                            break;
+                        }
+                        releaseAllMonitors(frame);
+                        return returnValue;
+                    }
                     throw pending == null ? new ZThrowSignal(null) : pending;
                 case MONITOR_ENTER: {
                     Object lock = pop(frame);
@@ -709,10 +746,19 @@ public final class Vm {
                     break;
                 }
                 case RETURN: {
-                    releaseAllMonitors(frame);
                     Object result = frame.stack.isEmpty() ? null : pop(frame);
-                    return method.returnType.isVoid() ? null
+                    result = method.returnType.isVoid() ? null
                             : coerce(result, eraseType(method.returnType, method.owner));
+                    // return/break/continue 离开 try 时必须先执行 finally，再继续传播返回值。
+                    Bytecode.ExceptionEntry fin = findFinallyHandler(method, pc - 1);
+                    if (fin != null) {
+                        returning = true;
+                        returnValue = result;
+                        pc = fin.target;
+                        break;
+                    }
+                    releaseAllMonitors(frame);
+                    return result;
                 }
                 case HALT:
                     releaseAllMonitors(frame);
@@ -763,6 +809,14 @@ public final class Vm {
             if (obj.className.endsWith("." + shortName)) n++;
         }
         return n;
+    }
+
+    /** 查找覆盖 pc 的最内层 finally 处理器（catchType == null）。 */
+    private static Bytecode.ExceptionEntry findFinallyHandler(Bytecode.MethodCode method, int pc) {
+        for (Bytecode.ExceptionEntry entry : method.handlers) {
+            if (entry.catchType == null && pc >= entry.from && pc < entry.to) return entry;
+        }
+        return null;
     }
 
     /** 按异常抛出位置与类型查找 catch；无匹配时返回 finally 处理器。 */

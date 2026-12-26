@@ -285,6 +285,7 @@ public final class Compiler {
                 mc.paramTypes.add(eraseGeneric(p.type, cls, null));
                 e.locals.add(p.name);
                 e.localTypes.put(p.name, eraseGeneric(p.type, cls, null));
+                e.scopes.peek().put(p.name, p.name);
             }
         }
         Ast.SuperCall explicit = firstSuperCall(ctor);
@@ -374,6 +375,8 @@ public final class Compiler {
             mc.paramTypes.add(eraseGeneric(p.type, ownerCls, m));
             mc.genericParamTypes.add(p.type);
             e.locals.add(p.name);
+            e.localTypes.put(p.name, eraseGeneric(p.type, ownerCls, m));
+            e.scopes.peek().put(p.name, p.name);
         }
         mc.returnType = eraseGeneric(m.returnType, ownerCls, m);
         mc.genericReturnType = m.returnType;
@@ -402,6 +405,8 @@ public final class Compiler {
             mc.params.add(p.name);
             mc.paramTypes.add(eraseGeneric(p.type, null, f));
             e.locals.add(p.name);
+            e.localTypes.put(p.name, eraseGeneric(p.type, null, f));
+            e.scopes.peek().put(p.name, p.name);
         }
         e.exec(f.body);
         if (f.returnType.isVoid()) e.emit(Bytecode.Instr.of(Bytecode.Op.RETURN));
@@ -418,7 +423,35 @@ public final class Compiler {
         private final Deque<Bytecode.Label[]> loops = new ArrayDeque<>();
         private final List<PendingHandler> pendingHandlers = new ArrayList<>();
         private final Map<String, ZType> localTypes = new LinkedHashMap<>();
+        private final Deque<Map<String, String>> scopes = new ArrayDeque<>();
+        private int localSeq = 0;
         private String ownerClass;
+
+        private Emitter() {
+            scopes.push(new LinkedHashMap<String, String>());
+        }
+
+        /** 按当前作用域解析源码变量名对应的字节码槽位。 */
+        private String resolveLocal(String name) {
+            for (Map<String, String> scope : scopes) {
+                String slot = scope.get(name);
+                if (slot != null) return slot;
+            }
+            return name;
+        }
+
+        /** 同名局部变量类型冲突时分配独立槽位，避免 localTypes 覆盖导致错误转型。 */
+        private String declareLocal(String name, ZType type) {
+            String slot = name;
+            if (localTypes.containsKey(name) && !localTypes.get(name).equals(type)) {
+                slot = name + "$" + (++localSeq);
+            }
+            locals.add(slot);
+            localTypes.put(slot, type);
+            scopes.peek().put(name, slot);
+            return slot;
+        }
+
         private Set<String> ownerStaticFields = java.util.Collections.emptySet();
         private java.util.List<String> typeParams = java.util.Collections.emptyList();
         private java.util.Map<String, ZType> typeBounds = java.util.Collections.emptyMap();
@@ -492,7 +525,7 @@ public final class Compiler {
                 } else if (isOwnerStatic(name)) {
                     emit(Bytecode.Instr.of(Bytecode.Op.GET_STATIC, ownerClass + "." + name));
                 } else {
-                    emit(Bytecode.Instr.of(Bytecode.Op.LOAD, name));
+                    emit(Bytecode.Instr.of(Bytecode.Op.LOAD, resolveLocal(name)));
                 }
                 return;
             }
@@ -587,7 +620,7 @@ public final class Compiler {
                     return;
                 }
                 expr(f.object);
-                if ("length".equals(f.name)) {
+                if (f.arrayLength) {
                     emit(Bytecode.Instr.of(Bytecode.Op.ARRAY_LENGTH));
                 } else {
                     emit(Bytecode.Instr.of(Bytecode.Op.LOAD_FIELD, f.name));
@@ -794,7 +827,7 @@ public final class Compiler {
             if (target instanceof Ast.Var) {
                 String name = ((Ast.Var) target).name;
                 if (isOwnerStatic(name)) emit(Bytecode.Instr.of(Bytecode.Op.GET_STATIC, ownerClass + "." + name));
-                else emit(Bytecode.Instr.of(Bytecode.Op.LOAD, name));
+                else emit(Bytecode.Instr.of(Bytecode.Op.LOAD, resolveLocal(name)));
                 return;
             }
             if (target instanceof Ast.FieldAccess) {
@@ -826,7 +859,8 @@ public final class Compiler {
                 if (isOwnerStatic(name)) {
                     emit(Bytecode.Instr.of(Bytecode.Op.PUT_STATIC, ownerClass + "." + name));
                 } else {
-                    emit(Bytecode.Instr.of(Bytecode.Op.DUP), Bytecode.Instr.of(Bytecode.Op.STORE, name));
+                    emit(Bytecode.Instr.of(Bytecode.Op.DUP),
+                            Bytecode.Instr.of(Bytecode.Op.STORE, resolveLocal(name)));
                 }
                 return;
             }
@@ -867,9 +901,11 @@ public final class Compiler {
                 String arrName = "zfe_arr" + seq;
                 String idxName = "zfe_idx" + seq;
                 Ast.Var idx = new Ast.Var(kw, idxName);
+                Ast.FieldAccess lengthAccess = new Ast.FieldAccess(new Ast.Var(kw, arrName), "length", kw);
+                lengthAccess.arrayLength = true;
                 Ast.Expr cond = new Ast.Binary(idx,
                         new Token(TokenType.LT, "<", null, kw.line, kw.column),
-                        new Ast.FieldAccess(new Ast.Var(kw, arrName), "length", kw));
+                        lengthAccess);
                 Ast.Expr update = new Ast.Postfix(idx,
                         new Token(TokenType.INCREMENT, "++", null, kw.line, kw.column));
                 Ast.Stmt loopBody = new Ast.Block(kw, Arrays.asList(
@@ -904,16 +940,17 @@ public final class Compiler {
             }
             if (stmt instanceof Ast.Block) {
                 locals.add("$block:" + System.identityHashCode(stmt));
+                scopes.push(new LinkedHashMap<String, String>());
                 for (Ast.Stmt s : ((Ast.Block) stmt).statements) exec(s);
+                scopes.pop();
                 return;
             }
             if (stmt instanceof Ast.VarDecl) {
                 Ast.VarDecl v = (Ast.VarDecl) stmt;
                 if (v.initializer == null) emit(Bytecode.Instr.of(Bytecode.Op.PUSH_CONST, v.type.zeroValue()));
                 else expr(v.initializer);
-                emit(Bytecode.Instr.of(Bytecode.Op.STORE, v.name));
-                locals.add(v.name);
-                localTypes.put(v.name, erased(v.type));
+                String slot = declareLocal(v.name, erased(v.type));
+                emit(Bytecode.Instr.of(Bytecode.Op.STORE, slot));
                 return;
             }
             if (stmt instanceof Ast.ExprStmt) {
@@ -950,6 +987,7 @@ public final class Compiler {
             }
             if (stmt instanceof Ast.For) {
                 Ast.For s = (Ast.For) stmt;
+                scopes.push(new LinkedHashMap<String, String>());
                 if (s.init != null) exec(s.init);
                 Bytecode.Label start = label();
                 Bytecode.Label end = label();
@@ -967,6 +1005,7 @@ public final class Compiler {
                 }
                 emit(Bytecode.Instr.of(Bytecode.Op.JMP, start));
                 mark(end);
+                scopes.pop();
                 return;
             }
             if (stmt instanceof Ast.DoWhile) {
@@ -1000,9 +1039,12 @@ public final class Compiler {
                         pendingHandlers.add(new PendingHandler(tryStart, tryEnd, handler, ct.className));
                     }
                     mark(handler);
-                    locals.add(c.name);
-                    emit(Bytecode.Instr.of(Bytecode.Op.STORE, c.name));
+                    ZType catchType = c.types.isEmpty() ? ZType.OBJECT : erased(c.types.get(0));
+                    String slot = declareLocal(c.name, catchType);
+                    emit(Bytecode.Instr.of(Bytecode.Op.STORE, slot));
+                    scopes.push(new LinkedHashMap<String, String>());
                     exec(c.body);
+                    scopes.pop();
                     emit(Bytecode.Instr.of(Bytecode.Op.JMP, afterTry));
                 }
                 pendingHandlers.add(new PendingHandler(tryStart, tryEnd, unhandled, null));

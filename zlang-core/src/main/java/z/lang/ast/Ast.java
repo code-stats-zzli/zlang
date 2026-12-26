@@ -560,6 +560,8 @@ public final class Ast {
         public final Expr object;
         public final String name;
         public final Token token;
+        /** Sema 标注：'.length' 访问的是数组长度而非同名对象字段。 */
+        public boolean arrayLength;
         public FieldAccess(Expr object, String name, Token token) { super(token); this.object = object; this.name = name; this.token = token; }
     }
 

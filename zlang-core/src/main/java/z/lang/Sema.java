@@ -177,13 +177,13 @@ public final class Sema {
         for (Ast.Annotation meta : annotationType.annotations) {
             String metaName = meta.name.contains(".") ? meta.name.substring(meta.name.lastIndexOf('.') + 1) : meta.name;
             if ("Target".equals(metaName)) {
-                Set<String> allowed = annotationStringValues(meta.values.get("value"));
+                Set<String> allowed = annotationEnumNames(meta.values.get("value"));
                 if (!allowed.isEmpty() && !allowed.contains(targetKind)) {
                     throw typeError(use.token, "@" + annotationType.name + " 不允许标注 " + targetKind
                             + "（@Target 限定 " + allowed + "）");
                 }
             } else if ("Retention".equals(metaName)) {
-                Set<String> policies = annotationStringValues(meta.values.get("value"));
+                Set<String> policies = annotationEnumNames(meta.values.get("value"));
                 for (String p : policies) {
                     if (!"SOURCE".equals(p) && !"CLASS".equals(p) && !"RUNTIME".equals(p)) {
                         throw typeError(meta.token, "非法 @Retention 策略: " + p);
@@ -222,6 +222,16 @@ public final class Sema {
     private static Set<String> annotationStringValues(Ast.Expr expr) {
         Set<String> out = new java.util.LinkedHashSet<>();
         collectAnnotationStrings(expr, out);
+        return out;
+    }
+
+    /** 元注解枚举名归一：源码为 RUNTIME，而外部 .zbc 签名还原为 RetentionPolicy.RUNTIME。 */
+    private static Set<String> annotationEnumNames(Ast.Expr expr) {
+        Set<String> out = new java.util.LinkedHashSet<>();
+        for (String v : annotationStringValues(expr)) {
+            int dot = v.lastIndexOf('.');
+            out.add(dot < 0 ? v : v.substring(dot + 1));
+        }
         return out;
     }
 
@@ -1143,7 +1153,10 @@ public final class Sema {
             }
             ZType objectType = typeOf(f.object, env, owner, isStatic);
             if (objectType.isArray()) {
-                if ("length".equals(f.name)) return ZType.INT;
+                if ("length".equals(f.name)) {
+                    f.arrayLength = true;
+                    return ZType.INT;
+                }
                 throw typeError(f.token, "数组没有字段 " + f.name);
             }
             Ast.ClassDecl cls = classOf(objectType);
@@ -1165,6 +1178,8 @@ public final class Sema {
             String full = resolve(n.className);
             Ast.ClassDecl cls = full == null ? null : classes.get(full);
             if (cls == null) throw typeError(n.token, "未知类: " + n.className);
+            // 固化为全限定名，避免编译产物以短名实例化时与标准库同名类（如 Logger）冲突。
+            n.className = full;
             if (cls.isInterface) throw typeError(n.token, "不能实例化接口: " + cls.name);
             if (cls.isAbstract) throw typeError(n.token, "不能实例化 abstract 类: " + cls.name);
             List<ZType> argTypes = new ArrayList<>();
