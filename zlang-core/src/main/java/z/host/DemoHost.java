@@ -863,9 +863,18 @@ public class DemoHost {
         return demoTitle(id);
     }
 
-    /** 向上查找包含 pom.xml 与 examples 的项目根，兼容从模块目录启动。 */
+    /** 查找 zlang 项目根：优先 -Dzlang.root，其次同级 ../zlang，最后向上探测。 */
     private static Path projectRoot() {
+        String configured = System.getProperty("zlang.root");
+        if (configured != null && !configured.trim().isEmpty()) {
+            Path explicit = Paths.get(configured).toAbsolutePath().normalize();
+            if (Files.isDirectory(explicit)) return explicit;
+        }
         Path start = Paths.get(System.getProperty("user.dir", ".")).toAbsolutePath().normalize();
+        Path sibling = start.resolve("../zlang").normalize();
+        if (Files.isRegularFile(sibling.resolve("pom.xml")) && Files.isDirectory(sibling.resolve("examples"))) {
+            return sibling;
+        }
         for (Path p = start; p != null; p = p.getParent()) {
             if (Files.isRegularFile(p.resolve("pom.xml")) && Files.isDirectory(p.resolve("examples"))) {
                 return p;
