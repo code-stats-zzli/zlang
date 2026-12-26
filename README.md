@@ -7,7 +7,7 @@
 ![标准库](https://img.shields.io/badge/z.stdlib-3.5.0%20%7C%20212%20classes-green)
 ![JUnit](https://img.shields.io/badge/JUnit-245%20passed-brightgreen)
 ![Z 测试](https://img.shields.io/badge/Z%20tests-61%20passed-brightgreen)
-![License](https://img.shields.io/badge/License-GPL--2.0-lightgrey)
+![License](https://img.shields.io/badge/License-Apache--2.0-blue)
 
 ---
 
@@ -331,4 +331,4 @@ Windows PowerShell / CMD 使用 `.\mvnw.cmd clean verify`。Web 演示台：`jav
 
 欢迎 Issue 与 PR，请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [行为准则](CODE_OF_CONDUCT.md)。
 
-本项目采用 **GPL-2.0**（见 [LICENSE](LICENSE)）。作为嵌入式引擎，宿主应用通过独立进程或网络边界调用本引擎不触发 GPL 的源码开放义务；若需将引擎静态/动态链接进闭源商业产品，请另行联系作者洽谈商业授权。持续集成验证命令见 `.github/workflows/ci.yml`。
+本项目采用 **Apache-2.0**（见 [LICENSE](LICENSE)）：允许自由使用、修改、分发与商用（含闭源产品），需保留版权与许可证声明、标注修改过的文件，并附带 LICENSE 副本；专利授权与免责条款见 LICENSE 全文。持续集成验证命令见 `.github/workflows/ci.yml`。
