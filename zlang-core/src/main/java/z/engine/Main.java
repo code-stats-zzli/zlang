@@ -12,7 +12,7 @@ import java.util.List;
 public final class Main {
     public static void main(String[] args) {
         if (args.length < 1) {
-            System.err.println("用法: java -cp z.jar z.engine.Main <source.z|directory> [--lib zbc-dir] [--fs-root dir|--no-fs] [--args ...] [--call fn [intArgs...]]");
+            System.err.println("用法: java -cp z.jar z.engine.Main <source.z|directory> [--stdlib] [--lib zbc-dir] [--fs-root dir|--no-fs] [--net] [--args ...] [--call fn [intArgs...]]");
             System.exit(1);
             return;
         }
@@ -24,6 +24,7 @@ public final class Main {
             }
             Path fsRoot = Paths.get(System.getProperty("user.dir"));
             boolean allowNetwork = false;
+            boolean useStandard = false;
             Path libPath = null;
             String[] cliArgs = new String[0];
             int callIndex = -1;
@@ -34,6 +35,8 @@ public final class Main {
                     fsRoot = Paths.get(args[++i]);
                 } else if ("--no-fs".equals(args[i])) {
                     fsRoot = null;
+                } else if ("--stdlib".equals(args[i])) {
+                    useStandard = true;
                 } else if ("--net".equals(args[i])) {
                     allowNetwork = true;
                 } else if ("--no-net".equals(args[i])) {
@@ -52,7 +55,9 @@ public final class Main {
                     break;
                 }
             }
-            ZEngine engine = ZEngine.withCapabilities(System.out::println, fsRoot, cliArgs, allowNetwork);
+            ZEngine engine = useStandard
+                    ? ZEngine.withStandardLibrary(System.out::println, fsRoot, cliArgs, allowNetwork)
+                    : ZEngine.withCapabilities(System.out::println, fsRoot, cliArgs, allowNetwork);
             if (libPath != null) engine.loadLibrary(libPath);
             LoadResult loaded = Files.isDirectory(target)
                     ? engine.loadDirectory(target)

@@ -76,6 +76,23 @@ class EmbeddedStdlibTest {
     }
 
     @Test
+    void engineMainStdlibFlagLoadsEmbeddedStandard(@TempDir Path temp) throws Exception {
+        Path source = temp.resolve("demo.z");
+        Files.write(source, "import std.time.Time;\n"
+                .concat("public static void main() { print(Time.now() > 0L); }\n")
+                .getBytes(StandardCharsets.UTF_8));
+        PrintStream original = System.out;
+        ByteArrayOutputStream captured = new ByteArrayOutputStream();
+        try {
+            System.setOut(new PrintStream(captured, true, "UTF-8"));
+            z.engine.Main.main(new String[]{source.toString(), "--stdlib"});
+        } finally {
+            System.setOut(original);
+        }
+        assertTrue(captured.toString("UTF-8").contains("true"), "z.engine.Main --stdlib 应加载内嵌标准库");
+    }
+
+    @Test
     void bundleToolRoundTrips(@TempDir Path temp) throws Exception {
         Path outDir = temp.resolve("bundle");
         int count = ZbcBundleMain.bundle(Paths.get("stdlib"), outDir);
