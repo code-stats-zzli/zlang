@@ -767,19 +767,27 @@ public final class Interpreter {
             Ast.Try s = (Ast.Try) stmt;
             Object thrown = null;
             boolean pending = false;
+            RuntimeException controlSignal = null;
             try {
                 exec(s.body, new Env(env));
             } catch (ZThrowSignal sig) {
                 thrown = sig.payload;
                 pending = true;
             } catch (RuntimeException failure) {
-                // return / break / continue 是解释器控制流信号，必须继续向外传播。
+                // return / break / continue 是解释器控制流信号：先执行 finally，再继续向外传播。
                 if (failure instanceof ReturnSignal || failure instanceof BreakSignal
-                        || failure instanceof ContinueSignal) throw failure;
-                // 原生调用 / 运行时底层异常（如 Socket 写入失败）统一包装为 Z 异常对象，
-                // 使 try/catch(Exception) 能捕获并让宿主线程维持存活。
-                thrown = wrapRuntimeFailure(failure);
-                pending = true;
+                        || failure instanceof ContinueSignal) {
+                    controlSignal = failure;
+                } else {
+                    // 原生调用 / 运行时底层异常（如 Socket 写入失败）统一包装为 Z 异常对象，
+                    // 使 try/catch(Exception) 能捕获并让宿主线程维持存活。
+                    thrown = wrapRuntimeFailure(failure);
+                    pending = true;
+                }
+            }
+            if (controlSignal != null) {
+                if (s.finallyBlock != null) exec(s.finallyBlock, new Env(env));
+                throw controlSignal;
             }
             if (pending) {
                 for (Ast.Catch c : s.catches) {

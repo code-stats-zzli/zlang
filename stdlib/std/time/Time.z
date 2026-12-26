@@ -2,8 +2,10 @@ package std.time;
 
 extern long time.now();
 extern long time.millis();
+extern String time.threadName();
+extern long time.localOffsetMillis();
 
-/** 时间工具：暴露内核白名单内的时钟原生函数。 */
+/** 时间工具：暴露内核白名单内的时钟与线程名原生函数。 */
 public class Time {
     public static long now() {
         return time.now();
@@ -11,5 +13,13 @@ public class Time {
 
     public static long millis() {
         return time.millis();
+    }
+
+    public static String threadName() {
+        return time.threadName();
+    }
+
+    public static long localOffsetMillis() {
+        return time.localOffsetMillis();
     }
 }

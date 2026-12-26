@@ -11,6 +11,7 @@ extern long time.nanos();
 extern String[] io.args();
 extern void system.arraycopy(Object src, int srcPos, Object dest, int destPos, int length);
 extern String str.valueOf(int v);
+extern String system.property(String key);
 
 /** 系统门面：标准流、时间、属性、数组复制与宿主参数。 */
 public class System {
@@ -38,8 +39,10 @@ public class System {
 
     public static String getProperty(String key) {
         Object value = properties.get(key);
-        if (value == null) return null;
-        return (String) value;
+        if (value != null) return (String) value;
+        String hostValue = system.property(key);
+        if (hostValue == null || hostValue.length() == 0) return null;
+        return hostValue;
     }
 
     public static String setProperty(String key, String value) {

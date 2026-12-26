@@ -1,5 +1,7 @@
 package z.runtime;
 
+import z.db.jdbc.DriverBridge;
+import z.db.jdbc.JavaDriverDelegate;
 import z.host.DemoHost;
 import z.lang.TokenType;
 import z.lang.ZType;
@@ -190,6 +192,10 @@ public final class NativeRegistry {
         r.register("time", "now", ZType.VOID, ZType.LONG, (a, c) -> System.currentTimeMillis());
         r.register("time", "millis", ZType.VOID, ZType.LONG, (a, c) -> System.currentTimeMillis());
         r.register("time", "nanos", ZType.VOID, ZType.LONG, (a, c) -> System.nanoTime());
+        r.register("time", "threadName", ZType.VOID, ZType.STRING,
+                (a, c) -> newString(c, Thread.currentThread().getName()));
+        r.register("time", "localOffsetMillis", ZType.VOID, ZType.LONG,
+                (a, c) -> (long) java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()));
         r.register("io", "print", ZType.STRING, ZType.VOID, (a, c) -> {
             if (c.out != null) c.out.accept(Values.print(a.get(0)));
             else System.out.println(Values.print(a.get(0)));
@@ -315,6 +321,16 @@ public final class NativeRegistry {
                 });
         r.register("system", "assertionsEnabled", Collections.emptyList(), ZType.BOOLEAN,
                 (a, c) -> Assertions.enabled());
+        r.register("system", "property", ZType.STRING, ZType.STRING, (a, c) -> {
+            String key = stringArg(a, 0);
+            if (!java.util.Arrays.asList("user.dir", "user.home", "java.io.tmpdir",
+                    "file.separator", "line.separator", "os.name", "java.version")
+                    .contains(key)) {
+                return newString(c, "");
+            }
+            String value = System.getProperty(key, "");
+            return newString(c, value == null ? "" : value);
+        });
         r.register("reflect", "classNames", ZType.VOID, stringArray,
                 (a, c) -> newStringArray(c, c.annotations.classNames()));
         r.register("reflect", "methodNames", ZType.STRING, stringArray,
@@ -364,6 +380,7 @@ public final class NativeRegistry {
                 Arrays.asList(ZType.STRING, ZType.STRING, ZType.STRING, ZType.STRING), ZType.STRING,
                 (a, c) -> newString(c, orEmpty(c.annotations.valueOf(
                         stringArg(a, 0) + "." + stringArg(a, 1), stringArg(a, 2), stringArg(a, 3)))));
+        registerZdb(r);
         registerFileSystem(r);
         registerCodec(r);
         registerNetwork(r);
@@ -385,6 +402,30 @@ public final class NativeRegistry {
         r.register("host", "call",
                 Arrays.asList(ZType.STRING, ZType.STRING), ZType.STRING,
                 (a, c) -> newString(c, DEMO_HOST.call(stringArg(a, 0), stringArg(a, 1))));
+    }
+
+    /** zdb 驱动桥接：Z 服务注册分发入口，Java JDBC 驱动与 Z 内存库双向互通。 */
+    private static void registerZdb(NativeRegistry r) {
+        r.register("zdb", "bridge.register",
+                Arrays.asList(ZType.STRING, ZType.STRING), ZType.VOID,
+                (a, c) -> {
+                    requireReflector(c);
+                    DriverBridge.register(stringArg(a, 0), stringArg(a, 1),
+                            c.registry.reflector, text -> newString(c, text));
+                    return null;
+                });
+        r.register("zdb", "java.execute",
+                Arrays.asList(ZType.STRING, ZType.STRING), ZType.STRING,
+                (a, c) -> newString(c, JavaDriverDelegate.execute(stringArg(a, 0), stringArg(a, 1))));
+        r.register("zdb", "java.close", ZType.STRING, ZType.VOID,
+                (a, c) -> {
+                    JavaDriverDelegate.close(stringArg(a, 0));
+                    return null;
+                });
+        /** 自测入口：从 Z 侧经 java.sql.DriverManager 执行一次 SQL，返回 JSON 结果数组。 */
+        r.register("zdb", "jdbc.check",
+                Arrays.asList(ZType.STRING, ZType.STRING), ZType.STRING,
+                (a, c) -> newString(c, JavaDriverDelegate.execute(stringArg(a, 0), stringArg(a, 1))));
     }
 
     /** 外部进程原生签名；默认未授权，需显式开启进程能力。 */
