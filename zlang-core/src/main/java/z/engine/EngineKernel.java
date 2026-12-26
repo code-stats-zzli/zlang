@@ -196,6 +196,25 @@ final class EngineKernel {
                     return interp.callMethod(object, name, args);
                 }, nextHeap::adopt);
         LibraryBridge bridge = new LibraryBridge() {
+            private Map<String, List<String>> libraryParentsCache;
+            @Override public Map<String, List<String>> libraryParents() {
+                if (libraryParentsCache == null) {
+                    Map<String, List<String>> m = new LinkedHashMap<>();
+                    for (Ast.ClassDecl c : allSigs) {
+                        if (loaded.classes.stream().anyMatch(p -> p.qualifiedName().equals(c.qualifiedName()))) continue;
+                        String pkg = c.qualifiedName().contains(".")
+                                ? c.qualifiedName().substring(0, c.qualifiedName().lastIndexOf('.')) : "";
+                        List<String> direct = new ArrayList<>();
+                        for (String raw : c.directParents()) {
+                            String full = libs.resolve(raw, pkg, null);
+                            direct.add(full == null ? raw : full);
+                        }
+                        m.put(c.qualifiedName(), direct);
+                    }
+                    libraryParentsCache = m;
+                }
+                return libraryParentsCache;
+            }
             @Override public boolean hasClass(String fullName) {
                 return libs.resolve(fullName, loaded.packageName, loaded.imports) != null
                         || (dependencies != null && dependencies.hasClass(fullName));

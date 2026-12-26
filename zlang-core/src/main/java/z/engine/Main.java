@@ -83,6 +83,18 @@ public final class Main {
                     + ", 最大调用栈=" + engine.maxCallDepth());
         } catch (Exception e) {
             System.err.println("zengine 运行失败: " + e.getMessage());
+            if (e instanceof z.runtime.ZThrowSignal) {
+                Object payload = ((z.runtime.ZThrowSignal) e).payload;
+                if (payload instanceof z.runtime.ZObject) {
+                    z.runtime.ZObject z = (z.runtime.ZObject) payload;
+                    System.err.println("Z 异常: " + z.className + " message=" + z.fields.get("message")
+                            + " isStdException=" + z.isInstanceOf("std.lang.Exception")
+                            + " isBuiltinException=" + z.isInstanceOf("Exception")
+                            + " parents=" + z.interfaces);
+                } else {
+                    System.err.println("Z 异常: " + payload);
+                }
+            }
             e.printStackTrace();
             System.exit(1);
         }

@@ -413,6 +413,8 @@ public final class Ast {
     public static final class Catch extends Stmt {
         public final ZType type;
         public final List<ZType> types;
+        /** Sema 解析后的 catch 全限定类型名，与 types 一一对应；避免短名指向内核引导异常类。 */
+        public List<String> resolvedNames;
         public final String name;
         public final Block body;
         public Catch(Token token, ZType type, String name, Block body) {

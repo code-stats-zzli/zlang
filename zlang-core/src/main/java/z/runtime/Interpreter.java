@@ -123,6 +123,9 @@ public final class Interpreter {
         for (Ast.ClassDecl c : program.classes) {
             classes.put(c.qualifiedName(), c);
         }
+        // 类库继承链参与类型闭包，避免 std.lang.* 异常链在解释器侧断裂。
+        // 类库类只提供父类型名，不把无源码体的签名纳入解释器类表（构造器执行由桥接委派给虚拟机）。
+        if (bridge != null) directParents.putAll(bridge.libraryParents());
         for (Ast.ClassDecl c : classes.values()) {
             List<String> parents = new ArrayList<>();
             for (String raw : c.directParents()) {
@@ -414,6 +417,8 @@ public final class Interpreter {
         if (cls == null) throw new IllegalStateException("未定义类: " + object.className);
         ensureInitialized(cls.name);
         Ast.MethodDecl m = selectMethod(cls, name, args, false);
+        // 沿父类解析到类库签名方法（只有签名、无源码体）时，交由类库虚拟机执行。
+        if ((m == null || m.body == null) && bridge != null) return bridge.callMethod(object, name, args);
         if (m == null) throw new IllegalStateException(cls.name + " 没有匹配的方法 " + name);
         return call(m, object, args);
     }
@@ -792,9 +797,11 @@ public final class Interpreter {
             if (pending) {
                 for (Ast.Catch c : s.catches) {
                     boolean matched = false;
-                    for (ZType ct : c.types) {
-                        Ast.ClassDecl catchCls = ct.className == null ? null : classDecl(ct.className);
-                        String target = catchCls == null ? ct.className : catchCls.qualifiedName();
+                    for (int ci = 0; ci < c.types.size(); ci++) {
+                        String raw = c.resolvedNames != null && ci < c.resolvedNames.size()
+                                ? c.resolvedNames.get(ci) : c.types.get(ci).className;
+                        Ast.ClassDecl catchCls = raw == null ? null : classDecl(raw);
+                        String target = catchCls == null ? raw : catchCls.qualifiedName();
                         if (thrown instanceof ZObject && ((ZObject) thrown).isInstanceOf(target)) {
                             matched = true;
                             break;

@@ -115,6 +115,22 @@ public final class Sema {
 
     /** 统一把继承/实现关系中的短名解析为全限定名，保证类型层级闭包一致。 */
     private void canonicalizeParents() {
+        // 同步回写源 AST 的父类/接口：解释器与编译器直接读取 ClassDecl，若只改 parentMap
+        // 会出现 extends RuntimeException 指向内核引导类而 catch (Exception) 指向 std.lang.Exception 的分裂。
+        for (Ast.ClassDecl c : program.classes) {
+            if (c.superClass != null) {
+                String full = resolve(c.superClass);
+                if (full != null) c.superClass = full;
+            }
+            if (!c.interfaces.isEmpty()) {
+                List<String> resolvedIfaces = new ArrayList<>(c.interfaces.size());
+                for (String raw : c.interfaces) {
+                    String full = resolve(raw);
+                    resolvedIfaces.add(full == null ? raw : full);
+                }
+                for (int i = 0; i < c.interfaces.size(); i++) c.interfaces.set(i, resolvedIfaces.get(i));
+            }
+        }
         for (Map.Entry<String, List<String>> entry : parentMap.entrySet()) {
             List<String> canonical = new ArrayList<>();
             for (String parent : entry.getValue()) {
@@ -917,9 +933,14 @@ public final class Sema {
                 }
             }
             for (Ast.Catch c : s.catches) {
+                List<String> resolvedNames = new java.util.ArrayList<>();
                 for (ZType ct : c.types) {
-                    if (resolve(ct.className) == null) throw typeError(c.token, "catch 类型未定义: " + ct);
+                    String full = resolve(ct.className);
+                    if (full == null) throw typeError(c.token, "catch 类型未定义: " + ct);
+                    resolvedNames.add(full);
                 }
+                // 传递全限定名给编译器，避免短名 Exception 指向内核引导类而漏捕 std.lang.* 异常链。
+                c.resolvedNames = resolvedNames;
                 TypeEnv catchEnv = new TypeEnv(env);
                 catchEnv.define(c.name, commonCatchType(c.types), true);
                 exec(c.body, catchEnv, owner, isStatic, returnType);

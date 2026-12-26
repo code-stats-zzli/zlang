@@ -1035,8 +1035,10 @@ public final class Compiler {
                 mark(tryEnd);
                 for (Ast.Catch c : s.catches) {
                     Bytecode.Label handler = label();
-                    for (ZType ct : c.types) {
-                        pendingHandlers.add(new PendingHandler(tryStart, tryEnd, handler, ct.className));
+                    for (int ci = 0; ci < c.types.size(); ci++) {
+                        String typeName = c.resolvedNames != null && ci < c.resolvedNames.size()
+                                ? c.resolvedNames.get(ci) : c.types.get(ci).className;
+                        pendingHandlers.add(new PendingHandler(tryStart, tryEnd, handler, typeName));
                     }
                     mark(handler);
                     ZType catchType = c.types.isEmpty() ? ZType.OBJECT : erased(c.types.get(0));

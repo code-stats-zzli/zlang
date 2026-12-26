@@ -24,6 +24,9 @@ public interface LibraryBridge {
     /** 构造库类对象。 */
     ZObject newObject(String className, List<Object> args);
 
+    /** 类库继承/接口实现关系（全限定名 -> 直接父类名列表），供解释器计算完整类型链。 */
+    default java.util.Map<String, List<String>> libraryParents() { return java.util.Collections.emptyMap(); }
+
     /** 类库是否存在指定静态字段。 */
     default boolean hasStaticField(String className, String name) { return false; }
 
