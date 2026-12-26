@@ -20,12 +20,18 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 /**
- * Z 类加载器：把目录、ZIP/.zpak 压缩包与内嵌标准库按有序类路径统一加载为 {@link LoadUnit}。
+ * Z 类加载器：统一目录、ZIP/.zpak 与内嵌标准库的来源定位。
  *
- * <p>核心不变量：按类路径顺序 first-wins；默认 {@code failOnDuplicate=true} 报冲突而非静默覆盖；
- * 每个类携带 {@code origin/readonly/sourceHash}，从源头保证依赖与标准库只读。</p>
+ * <p>核心不变量：以「包路径.类名」为全类空间唯一键，按
+ * {@code STDLIB(1) > EXTENSION(2) > APP(3)} 优先级占位；同优先级重复报冲突，
+ * 低优先级被高优先级遮蔽时记录而不覆盖。</p>
+ *
+ * <p>生命周期分两层：{@link #loadProject(ClasspathEntry)} 一次性全量加载项目源码
+ * （常驻、可修改）；{@link #index(Classpath)} 只为其余类建立轻量定位索引，
+ * 运行时由 {@link #resolve(ClassIndex, String)} 按需解析并允许卸载。</p>
  */
 public final class ZClassLoader {
+    /** 一次性全量加载整条类路径（按优先级占位），保留兼容入口。 */
     public LoadUnit loadAll(Classpath cp) throws IOException {
         if (cp == null || cp.entries().isEmpty()) throw new IOException("类路径为空");
         Map<String, ClassSource> all = new LinkedHashMap<>();
@@ -33,34 +39,20 @@ public final class ZClassLoader {
         List<String> sourceTexts = new ArrayList<>();
         List<String> sourceNames = new ArrayList<>();
         List<String> overrides = new ArrayList<>();
+        List<String> shadowed = new ArrayList<>();
         ZbcManifest primary = null;
         Map<String, Object> projectManifest = new LinkedHashMap<>();
 
-        for (ClasspathEntry entry : cp.entries()) {
+        for (ClasspathEntry entry : cp.byPriority()) {
             Map<String, byte[]> files = readEntry(entry);
             String prefix = entry.kind == ClasspathEntry.Kind.EMBEDDED ? "" : entry.location + "!/";
-            ZbcManifest manifest = null;
+            ZbcManifest manifest = readManifest(files, prefix);
+            if (manifest != null && primary == null && !manifest.name.equals("unnamed")) primary = manifest;
+            readProjectManifest(files, prefix, projectManifest);
+
             for (Map.Entry<String, byte[]> f : files.entrySet()) {
                 String name = f.getKey();
-                if ("zlib.json".equals(name) || name.endsWith("/zlib.json")) {
-                    try {
-                        manifest = ZbcManifest.parse(new String(f.getValue(), StandardCharsets.UTF_8));
-                    } catch (IOException e) {
-                        throw new IOException("类库清单解析失败: " + prefix + name + " -> " + e.getMessage(), e);
-                    }
-                } else if ("project.manifest".equals(name) || name.endsWith("/project.manifest")) {
-                    projectManifest.putAll(parseProjectManifest(f.getValue(), prefix + name));
-                }
-            }
-            if (manifest != null) {
-                if (manifest.minZbcVersion > Zbc3.VERSION) {
-                    throw new IOException("类库 " + manifest.name + " 需要 ZBC" + manifest.minZbcVersion
-                            + "，当前仅支持 ZBC" + Zbc3.VERSION);
-                }
-                if (primary == null && !manifest.name.equals("unnamed")) primary = manifest;
-            }
-            for (Map.Entry<String, byte[]> f : files.entrySet()) {
-                String name = f.getKey();
+                String location = prefix + name;
                 if (name.endsWith(".z")) {
                     String text = new String(f.getValue(), StandardCharsets.UTF_8);
                     Ast.Program parsed = Parser.parse(text);
@@ -70,12 +62,11 @@ public final class ZClassLoader {
                         String full = c.qualifiedName();
                         ClassSource src = new ClassSource(full, entry.origin, entry.readonly,
                                 sourceHash, text, null, entry);
-                        addSource(all, src, cp.failOnDuplicate(), overrides, prefix + name);
+                        addSource(all, src, cp.failOnDuplicate(), overrides, shadowed, location);
                     }
-                    // 同名 .z 文本只加载一次；多类文件的源码按首次出现的文件名登记。
                     if (!sourceTexts.contains(text)) {
                         sourceTexts.add(text);
-                        sourceNames.add(prefix + name);
+                        sourceNames.add(location);
                     }
                 } else if (name.endsWith(".zbc")) {
                     ZbcLibrary lib = ZbcLibrary.loadBytes(f.getValue());
@@ -83,7 +74,7 @@ public final class ZClassLoader {
                     for (Map.Entry<String, Bytecode.ClassCode> c : lib.classes().entrySet()) {
                         ClassSource src = new ClassSource(c.getKey(), entry.origin, entry.readonly,
                                 hash, null, c.getValue(), entry);
-                        addSource(all, src, cp.failOnDuplicate(), overrides, prefix + name);
+                        addSource(all, src, cp.failOnDuplicate(), overrides, shadowed, location);
                     }
                 }
             }
@@ -92,44 +83,168 @@ public final class ZClassLoader {
             if (src.code != null) libraries.put(src.fullName, src.code);
         }
         return new LoadUnit(all, ZbcLibrary.of(libraries, primary),
-                sourceTexts, sourceNames, overrides, projectManifest);
+                sourceTexts, sourceNames, overrides, shadowed, projectManifest);
     }
 
-    /** 按类路径顺序解析单个类；找不到返回 null。 */
-    public ClassSource resolve(Classpath cp, String fullName) throws IOException {
-        if (fullName == null || fullName.isEmpty()) return null;
-        for (ClasspathEntry entry : cp.entries()) {
-            Map<String, byte[]> files = readEntry(entry);
-            for (Map.Entry<String, byte[]> f : files.entrySet()) {
+    /** 一次性全量加载项目源码（目录或 .zpak/.zip），常驻且不卸载。 */
+    public LoadUnit loadProject(ClasspathEntry app) throws IOException {
+        if (app == null) throw new IOException("项目类路径为空");
+        Map<String, ClassSource> all = new LinkedHashMap<>();
+        Map<String, Bytecode.ClassCode> libraries = new LinkedHashMap<>();
+        List<String> sourceTexts = new ArrayList<>();
+        List<String> sourceNames = new ArrayList<>();
+        List<String> overrides = new ArrayList<>();
+        List<String> shadowed = new ArrayList<>();
+        Map<String, Object> projectManifest = new LinkedHashMap<>();
+        String prefix = app.kind == ClasspathEntry.Kind.EMBEDDED ? "" : app.location + "!/";
+
+        Map<String, byte[]> files = readEntry(app);
+        for (Map.Entry<String, byte[]> f : files.entrySet()) {
+            String name = f.getKey();
+            String location = prefix + name;
+            if (name.endsWith(".z")) {
+                String text = new String(f.getValue(), StandardCharsets.UTF_8);
+                Ast.Program parsed = Parser.parse(text);
+                if (parsed.classes.isEmpty()) continue;
+                String hash = sha256(f.getValue());
+                for (Ast.ClassDecl c : parsed.classes) {
+                    String full = c.qualifiedName();
+                    ClassSource src = new ClassSource(full, app.origin, app.readonly,
+                            hash, text, null, app);
+                    addSource(all, src, true, overrides, shadowed, location);
+                }
+                if (!sourceTexts.contains(text)) {
+                    sourceTexts.add(text);
+                    sourceNames.add(location);
+                }
+            } else if (name.endsWith(".zbc")) {
+                ZbcLibrary lib = ZbcLibrary.loadBytes(f.getValue());
+                String hash = sha256(f.getValue());
+                for (Map.Entry<String, Bytecode.ClassCode> c : lib.classes().entrySet()) {
+                    ClassSource src = new ClassSource(c.getKey(), app.origin, app.readonly,
+                            hash, null, c.getValue(), app);
+                    addSource(all, src, true, overrides, shadowed, location);
+                }
+            }
+        }
+        readProjectManifest(files, prefix, projectManifest);
+        for (ClassSource src : all.values()) {
+            if (src.code != null) libraries.put(src.fullName, src.code);
+        }
+        return new LoadUnit(all, ZbcLibrary.of(libraries),
+                sourceTexts, sourceNames, overrides, shadowed, projectManifest);
+    }
+
+    /** 建立包路径唯一索引：只保留定位元数据，不保留 AST / 字节码。 */
+    public ClassIndex index(Classpath cp) throws IOException {
+        if (cp == null || cp.entries().isEmpty()) throw new IOException("类路径为空");
+        Map<String, ClassIndex.Ref> refs = new LinkedHashMap<>();
+        List<String> shadowed = new ArrayList<>();
+        for (ClasspathEntry entry : cp.byPriority()) {
+            for (Map.Entry<String, byte[]> f : readEntry(entry).entrySet()) {
                 String name = f.getKey();
-                if (name.endsWith(".z")) {
-                    Ast.Program parsed = Parser.parse(new String(f.getValue(), StandardCharsets.UTF_8));
-                    for (Ast.ClassDecl c : parsed.classes) {
-                        if (c.qualifiedName().equals(fullName)) {
-                            return new ClassSource(fullName, entry.origin, entry.readonly,
-                                    sha256(f.getValue()), new String(f.getValue(), StandardCharsets.UTF_8),
-                                    null, entry);
+                if (!name.endsWith(".z") && !name.endsWith(".zbc")) continue;
+                String hash = sha256(f.getValue());
+                Map<String, ?> names = namesOf(name, f.getValue());
+                for (String full : names.keySet()) {
+                    ClassIndex.Ref ref = new ClassIndex.Ref(full, entry, name, hash);
+                    ClassIndex.Ref prev = refs.get(full);
+                    if (prev == null) {
+                        refs.put(full, ref);
+                    } else if (prev.from.origin.priority() == entry.origin.priority()) {
+                        if (cp.failOnDuplicate()) {
+                            throw new IOException("类路径冲突: 类 " + full
+                                    + " 同时来自 " + prev.from.location + "!/" + prev.file
+                                    + " 与 " + entry.location + "!/" + name);
                         }
+                        refs.put(full, ref);
+                        shadowed.add(full + ": " + prev.from.location + " -> " + entry.location);
+                    } else {
+                        // 高优先级已占位，低优先级被遮蔽
+                        shadowed.add(full + ": " + entry.origin + "(" + entry.location
+                                + ") 被 " + prev.from.origin + "(" + prev.from.location + ") 遮蔽");
                     }
-                } else if (name.endsWith(".zbc")) {
-                    for (Map.Entry<String, Bytecode.ClassCode> c
-                            : ZbcLibrary.loadBytes(f.getValue()).classes().entrySet()) {
-                        if (c.getKey().equals(fullName)) {
-                            return new ClassSource(fullName, entry.origin, entry.readonly,
-                                    sha256(f.getValue()), null, c.getValue(), entry);
-                        }
-                    }
+                }
+            }
+        }
+        return new ClassIndex(refs, shadowed);
+    }
+
+    /** 按索引解析单个类；未索引返回 null。 */
+    public ClassSource resolve(ClassIndex index, String fullName) throws IOException {
+        if (index == null || fullName == null || fullName.isEmpty()) return null;
+        ClassIndex.Ref ref = index.get(fullName);
+        if (ref == null) return null;
+        Map<String, byte[]> files = readEntry(ref.from);
+        byte[] data = files.get(ref.file);
+        if (data == null) return null;
+        if (ref.file.endsWith(".z")) {
+            String text = new String(data, StandardCharsets.UTF_8);
+            for (Ast.ClassDecl c : Parser.parse(text).classes) {
+                if (c.qualifiedName().equals(fullName)) {
+                    return new ClassSource(fullName, ref.from.origin, ref.from.readonly,
+                            ref.sourceHash, text, null, ref.from);
+                }
+            }
+        } else if (ref.file.endsWith(".zbc")) {
+            for (Map.Entry<String, Bytecode.ClassCode> c
+                    : ZbcLibrary.loadBytes(data).classes().entrySet()) {
+                if (c.getKey().equals(fullName)) {
+                    return new ClassSource(fullName, ref.from.origin, ref.from.readonly,
+                            ref.sourceHash, null, c.getValue(), ref.from);
                 }
             }
         }
         return null;
     }
 
+    /** 按类路径解析单个类（兼容入口，先建索引再解析）。 */
+    public ClassSource resolve(Classpath cp, String fullName) throws IOException {
+        return resolve(index(cp), fullName);
+    }
+
+    private static Map<String, ?> namesOf(String name, byte[] data) throws IOException {
+        if (name.endsWith(".z")) {
+            Ast.Program parsed = Parser.parse(new String(data, StandardCharsets.UTF_8));
+            Map<String, String> map = new LinkedHashMap<>();
+            for (Ast.ClassDecl c : parsed.classes) map.put(c.qualifiedName(), "");
+            return map;
+        }
+        return ZbcLibrary.loadBytes(data).classes();
+    }
+
+    private static ZbcManifest readManifest(Map<String, byte[]> files, String prefix) throws IOException {
+        for (Map.Entry<String, byte[]> f : files.entrySet()) {
+            String name = f.getKey();
+            if ("zlib.json".equals(name) || name.endsWith("/zlib.json")) {
+                return ZbcManifest.parse(new String(f.getValue(), StandardCharsets.UTF_8));
+            }
+        }
+        return null;
+    }
+
+    private static void readProjectManifest(Map<String, byte[]> files, String prefix,
+                                            Map<String, Object> out) throws IOException {
+        for (Map.Entry<String, byte[]> f : files.entrySet()) {
+            String name = f.getKey();
+            if ("project.manifest".equals(name) || name.endsWith("/project.manifest")) {
+                out.putAll(parseProjectManifest(f.getValue(), prefix + name));
+            }
+        }
+    }
+
     private static void addSource(Map<String, ClassSource> all, ClassSource src,
-                                  boolean failOnDuplicate, List<String> overrides, String location) throws IOException {
+                                  boolean failOnDuplicate, List<String> overrides,
+                                  List<String> shadowed, String location) throws IOException {
         ClassSource prev = all.get(src.fullName);
         if (prev == null) {
             all.put(src.fullName, src);
+            return;
+        }
+        if (prev.from.origin.priority() != src.from.origin.priority()) {
+            // 高优先级先占位，低优先级被遮蔽
+            shadowed.add(src.fullName + ": " + src.from.origin + "(" + src.from.location
+                    + ") 被 " + prev.from.origin + "(" + prev.from.location + ") 遮蔽");
             return;
         }
         if (failOnDuplicate) {
@@ -138,6 +253,7 @@ public final class ZClassLoader {
                     + "（" + location + "）");
         }
         overrides.add(src.fullName + ": " + prev.from.location + " -> " + src.from.location);
+        all.put(src.fullName, src);
     }
 
     private static Map<String, byte[]> readEntry(ClasspathEntry entry) throws IOException {

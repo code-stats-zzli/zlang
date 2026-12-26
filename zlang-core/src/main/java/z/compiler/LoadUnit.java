@@ -16,16 +16,26 @@ public final class LoadUnit {
     private final List<String> sourceTexts;
     private final List<String> sourceNames;
     private final List<String> overrides;
+    private final List<String> shadowed;
     private final Map<String, Object> projectManifest;
 
     public LoadUnit(Map<String, ClassSource> sources, ZbcLibrary library,
                     List<String> sourceTexts, List<String> sourceNames,
                     List<String> overrides, Map<String, Object> projectManifest) {
+        this(sources, library, sourceTexts, sourceNames, overrides,
+                Collections.emptyList(), projectManifest);
+    }
+
+    public LoadUnit(Map<String, ClassSource> sources, ZbcLibrary library,
+                    List<String> sourceTexts, List<String> sourceNames,
+                    List<String> overrides, List<String> shadowed,
+                    Map<String, Object> projectManifest) {
         this.sources = Collections.unmodifiableMap(new LinkedHashMap<>(sources));
         this.library = library == null ? ZbcLibrary.empty() : library;
         this.sourceTexts = Collections.unmodifiableList(new ArrayList<>(sourceTexts));
         this.sourceNames = Collections.unmodifiableList(new ArrayList<>(sourceNames));
         this.overrides = Collections.unmodifiableList(new ArrayList<>(overrides));
+        this.shadowed = Collections.unmodifiableList(new ArrayList<>(shadowed));
         this.projectManifest = projectManifest == null
                 ? Collections.emptyMap() : Collections.unmodifiableMap(new LinkedHashMap<>(projectManifest));
     }
@@ -36,6 +46,7 @@ public final class LoadUnit {
     public List<String> sourceTexts() { return sourceTexts; }
     public List<String> sourceNames() { return sourceNames; }
     public List<String> overrides() { return overrides; }
+    public List<String> shadowed() { return shadowed; }
     public Map<String, Object> projectManifest() { return projectManifest; }
 
     public List<ClassSource> ofOrigin(ClasspathEntry.Origin origin) {
@@ -51,6 +62,7 @@ public final class LoadUnit {
         m.put("sources", sourceTexts.size());
         m.put("bytecodeClasses", library.size());
         m.put("overrides", new ArrayList<>(overrides));
+        m.put("shadowed", new ArrayList<>(shadowed));
         m.put("manifest", new LinkedHashMap<>(projectManifest));
         return m;
     }

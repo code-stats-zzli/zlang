@@ -28,6 +28,13 @@ public final class Classpath {
     public List<ClasspathEntry> entries() { return Collections.unmodifiableList(entries); }
     public boolean failOnDuplicate() { return failOnDuplicate; }
 
+    /** 按类来源优先级稳定排序：STDLIB → EXTENSION → APP；高优先级先占位。 */
+    public List<ClasspathEntry> byPriority() {
+        List<ClasspathEntry> sorted = new ArrayList<>(entries);
+        sorted.sort(java.util.Comparator.comparingInt(e -> e.origin.priority()));
+        return Collections.unmodifiableList(sorted);
+    }
+
     public static Classpath of(ClasspathEntry... items) {
         Classpath cp = new Classpath();
         for (ClasspathEntry e : items) cp.add(e);

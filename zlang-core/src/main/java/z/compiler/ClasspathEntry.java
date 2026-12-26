@@ -15,7 +15,15 @@ import java.util.stream.Collectors;
  */
 public final class ClasspathEntry {
     public enum Kind { DIRECTORY, ARCHIVE, EMBEDDED }
-    public enum Origin { USER, DEPENDENCY, STDLIB }
+
+    /** 类来源与加载优先级：数字越小越优先（标准类 > 扩展类 > app）。 */
+    public enum Origin {
+        STDLIB(1), EXTENSION(2), APP(3);
+
+        private final int priority;
+        Origin(int priority) { this.priority = priority; }
+        public int priority() { return priority; }
+    }
 
     public final String location;
     public final Kind kind;
@@ -31,15 +39,15 @@ public final class ClasspathEntry {
         this.location = location;
         this.kind = kind;
         this.origin = origin;
-        this.readonly = origin != Origin.USER;
+        this.readonly = origin != Origin.APP;
         this.version = version;
         this.hash = hash;
     }
 
-    /** 项目自有类路径（目录或 .zpak/.zip），可写。 */
+    /** 项目源码类路径（目录或 .zpak/.zip）：一次性全量加载、常驻不卸载、可写。 */
     public static ClasspathEntry project(Path path) throws IOException {
         return new ClasspathEntry(path.toAbsolutePath().normalize().toString(),
-                kindOf(path), Origin.USER, null, null);
+                kindOf(path), Origin.APP, null, null);
     }
 
     /** 计算目录或压缩包的内容哈希（SHA-256 十六进制），可写入清单供依赖校验。 */
@@ -56,11 +64,16 @@ public final class ClasspathEntry {
             }
         }
         return new ClasspathEntry(path.toAbsolutePath().normalize().toString(),
-                kindOf(path), Origin.DEPENDENCY, version, hash);
+                kindOf(path), Origin.EXTENSION, version, hash);
     }
 
     public static ClasspathEntry dependency(Path path) throws IOException {
         return dependency(path, null, null);
+    }
+
+    /** 扩展类路径别名（语义同 dependency：只读、运行时按需加载与卸载）。 */
+    public static ClasspathEntry extension(Path path) throws IOException {
+        return dependency(path);
     }
 
     /** jar 内嵌标准类库（只读、内核锁定）。 */

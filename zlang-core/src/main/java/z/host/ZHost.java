@@ -413,7 +413,7 @@ public final class ZHost {
             LoadResult result = engine.loadSources(sources, names);
 
             List<ClassDef> defs = new ArrayList<>();
-            for (ClassSource src : unit.ofOrigin(ClasspathEntry.Origin.USER)) {
+            for (ClassSource src : unit.ofOrigin(ClasspathEntry.Origin.APP)) {
                 if (!src.hasSource()) continue;
                 for (Map.Entry<String, String> e : SourceClasses.extract(src.source).entrySet()) {
                     ClassDef def = SqlEngine.fromSource(e.getKey(), e.getValue());

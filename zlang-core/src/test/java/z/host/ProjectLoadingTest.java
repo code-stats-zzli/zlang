@@ -106,14 +106,23 @@ class ProjectLoadingTest {
     }
 
     @Test
-    void duplicateClassAcrossProjectAndDependencyIsRejected(@TempDir Path temp) throws Exception {
+    void extensionShadowsAppAndSameOriginConflictIsRejected(@TempDir Path temp) throws Exception {
         Path project = Files.createDirectories(temp.resolve("project"));
         Path dep = Files.createDirectories(temp.resolve("dep"));
         Files.write(project.resolve("Main.z"), MAIN.getBytes(StandardCharsets.UTF_8));
         Files.write(dep.resolve("Greeter.z"), MAIN.getBytes(StandardCharsets.UTF_8));
+
+        // 扩展类优先于 app：同名类被遮蔽，不视为冲突，也不注册为可写项目类
         ZHost host = new ZHost(temp.resolve(".zrun"));
-        assertThrows(IOException.class, () -> host.startProject(
-                ZHost.ClasspathSpec.of(project).lib(dep)));
-        assertTrue(host.sql("SHOW CLASSES;").get(0).get("ok") == Boolean.TRUE);
+        Map<String, Object> loaded = host.startProject(ZHost.ClasspathSpec.of(project).lib(dep));
+        assertTrue(loaded.get("loadUnit").toString().contains("shadowed"));
+        assertFalse(host.sql("SHOW CLASSES;").get(0).toString().contains("Greeter"));
+
+        // 同优先级（两个扩展类路径）重复包路径仍然报冲突
+        Path dep2 = Files.createDirectories(temp.resolve("dep2"));
+        Files.write(dep2.resolve("Greeter.z"), MAIN.getBytes(StandardCharsets.UTF_8));
+        ZHost strict = new ZHost(temp.resolve(".zrun-strict"));
+        assertThrows(IOException.class, () -> strict.startProject(
+                ZHost.ClasspathSpec.of(project).lib(dep).lib(dep2)));
     }
 }

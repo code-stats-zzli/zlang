@@ -39,17 +39,17 @@ class ZClassLoaderTest {
         ClasspathEntry depEntry = ClasspathEntry.dependency(dep);
         assertFalse(projectEntry.readonly);
         assertTrue(depEntry.readonly);
-        assertEquals(ClasspathEntry.Origin.DEPENDENCY, depEntry.origin);
+        assertEquals(ClasspathEntry.Origin.EXTENSION, depEntry.origin);
 
         Classpath cp = Classpath.of(projectEntry, depEntry, ClasspathEntry.embeddedStandard());
         LoadUnit unit = new ZClassLoader().loadAll(cp);
         assertNotNull(unit.get("Alpha"));
-        assertEquals(ClasspathEntry.Origin.USER, unit.get("Alpha").origin);
+        assertEquals(ClasspathEntry.Origin.APP, unit.get("Alpha").origin);
         assertFalse(unit.get("Alpha").readonly);
         assertNotNull(unit.get("Alpha").source);
         assertEquals(ZClassLoader.sha256(SOURCE.getBytes(StandardCharsets.UTF_8)),
                 unit.get("Alpha").sourceHash);
-        assertEquals(ClasspathEntry.Origin.DEPENDENCY, unit.get("dep.lib.Helper").origin);
+        assertEquals(ClasspathEntry.Origin.EXTENSION, unit.get("dep.lib.Helper").origin);
         assertTrue(unit.get("dep.lib.Helper").readonly);
         assertTrue(unit.get("dep.lib.Helper").hasCode());
         assertEquals(ClasspathEntry.Origin.STDLIB, unit.get("std.lang.StringBuilder").origin,
@@ -86,7 +86,7 @@ class ZClassLoaderTest {
         LoadUnit withOverride = loader.loadAll(
                 Classpath.of(ClasspathEntry.project(a), ClasspathEntry.project(b))
                         .failOnDuplicate(false));
-        assertEquals(a.toAbsolutePath().normalize().toString(),
+        assertEquals(b.toAbsolutePath().normalize().toString(),
                 withOverride.get("Alpha").from.location);
         assertEquals(1, withOverride.overrides().size());
 
@@ -98,6 +98,47 @@ class ZClassLoaderTest {
         }
         assertThrows(IOException.class, () -> loader.loadAll(
                 Classpath.of(ClasspathEntry.project(evil))));
+    }
+
+    @Test
+    void priorityStdlibThenExtensionThenAppWithLazyIndex(@TempDir Path temp) throws IOException {
+        Path app = Files.createDirectories(temp.resolve("app"));
+        Path ext = Files.createDirectories(temp.resolve("ext"));
+        String appAlpha = "public class Alpha { public int v() { return 1; } }\n";
+        String extAlpha = "public class Alpha { public int v() { return 2; } }\n";
+        Files.write(app.resolve("Alpha.z"), appAlpha.getBytes(StandardCharsets.UTF_8));
+        Files.write(ext.resolve("Alpha.z"), extAlpha.getBytes(StandardCharsets.UTF_8));
+        Files.write(ext.resolve("Helper.zbc"),
+                Compiler.compileClassSource(LIB_SOURCE, null, NativeRegistry.standard()));
+
+        ClasspathEntry appEntry = ClasspathEntry.project(app);
+        ClasspathEntry extEntry = ClasspathEntry.extension(ext);
+        Classpath cp = Classpath.of(appEntry, extEntry, ClasspathEntry.embeddedStandard());
+        ZClassLoader loader = new ZClassLoader();
+
+        // 同优先级内先占位；EXTENSION 优先于 APP，APP 被遮蔽
+        LoadUnit unit = loader.loadAll(cp);
+        assertEquals(ClasspathEntry.Origin.EXTENSION, unit.get("Alpha").origin);
+        assertEquals(extAlpha, unit.get("Alpha").source);
+        assertEquals(ClasspathEntry.Origin.STDLIB, unit.get("std.lang.StringBuilder").origin);
+
+        // 项目源码单独一次性全量加载，不含扩展与标准库
+        LoadUnit project = loader.loadProject(appEntry);
+        assertEquals(1, project.sources().size());
+        assertEquals(appAlpha, project.get("Alpha").source);
+        assertEquals(ClasspathEntry.Origin.APP, project.get("Alpha").origin);
+        assertFalse(project.get("Alpha").readonly);
+
+        // 索引只保留定位元数据，按优先级裁决；resolve 按需解析单个类
+        ClassIndex index = loader.index(cp);
+        assertEquals(ClasspathEntry.Origin.EXTENSION, index.get("Alpha").from.origin);
+        assertNotNull(index.get("dep.lib.Helper"));
+        assertNotNull(index.get("std.lang.StringBuilder"));
+        assertTrue(index.shadowed().stream().anyMatch(s -> s.contains("Alpha") && s.contains("APP")));
+        assertEquals(extAlpha, loader.resolve(index, "Alpha").source);
+        assertTrue(loader.resolve(index, "dep.lib.Helper").hasCode());
+        assertTrue(loader.resolve(index, "std.lang.StringBuilder").readonly);
+        assertNull(loader.resolve(index, "NoSuchClass"));
     }
 
     @Test
