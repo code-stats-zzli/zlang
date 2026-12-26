@@ -455,6 +455,23 @@ public final class Interpreter {
         return object;
     }
 
+    /** 把宿主侧 RuntimeException 映射为对应 Z 标准异常对象，供 catch 子句按类型匹配。 */
+    private Object wrapRuntimeFailure(RuntimeException failure) {
+        String text = failure.getMessage() == null ? failure.toString() : failure.getMessage();
+        ObjectTable t = table();
+        Object message = t == null ? new ZString(0, text) : t.intern(text);
+        String simple = failure.getClass().getSimpleName();
+        String candidate = "std.lang." + simple;
+        String className = (classDecl(candidate) != null
+                || (bridge != null && bridge.hasClass(candidate)))
+                ? candidate : "std.lang.RuntimeException";
+        try {
+            return newObject(className, Collections.singletonList(message));
+        } catch (RuntimeException ignored) {
+            return newObject("std.lang.Exception", Collections.singletonList(message));
+        }
+    }
+
     private Ast.ClassDecl parentOf(Ast.ClassDecl cls) {
         if (cls == null || cls.superClass == null) return null;
         String full = resolveClassName(cls.superClass);
@@ -754,6 +771,14 @@ public final class Interpreter {
                 exec(s.body, new Env(env));
             } catch (ZThrowSignal sig) {
                 thrown = sig.payload;
+                pending = true;
+            } catch (RuntimeException failure) {
+                // return / break / continue 是解释器控制流信号，必须继续向外传播。
+                if (failure instanceof ReturnSignal || failure instanceof BreakSignal
+                        || failure instanceof ContinueSignal) throw failure;
+                // 原生调用 / 运行时底层异常（如 Socket 写入失败）统一包装为 Z 异常对象，
+                // 使 try/catch(Exception) 能捕获并让宿主线程维持存活。
+                thrown = wrapRuntimeFailure(failure);
                 pending = true;
             }
             if (pending) {
