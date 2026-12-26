@@ -43,11 +43,14 @@ public final class Interpreter {
         private final Iterator<Env> envs = activeEnvs.iterator();
         private Iterator<Object> current = Collections.emptyIterator();
         private Env walked = null;
+        private boolean staticWalked = false;
 
         @Override public boolean hasNext() {
             while (!current.hasNext()) {
                 if (walked == null) {
                     if (!envs.hasNext()) {
+                        if (staticWalked) return false;
+                        staticWalked = true;
                         current = staticStore.allValues().iterator();
                         if (current.hasNext()) return true;
                         return false;
