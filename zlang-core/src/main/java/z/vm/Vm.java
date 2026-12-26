@@ -40,6 +40,9 @@ public final class Vm {
     private final NativeRegistry natives;
     /** 外部 .zbc 类库（无源码，仅字节码与签名）。 */
     private final Map<String, Bytecode.ClassCode> library;
+    /** 解析后的全量类表与父类型表：program/library 在构造后不可变，缓存以避免每次查询重建。 */
+    private final Map<String, Bytecode.ClassCode> resolvedClasses;
+    private final Map<String, List<String>> resolvedParents;
     /** 类静态字段存储；与解释器共享同一实例。 */
     private final StaticStore staticStore;
     /** 类库回调源码对象方法时的回派钩子（源码直跑模式由引擎注入）。 */
@@ -106,6 +109,18 @@ public final class Vm {
         this.staticStore = staticStore == null ? new StaticStore() : staticStore;
         this.callback = callback;
         this.allocationSink = allocationSink;
+        Map<String, Bytecode.ClassCode> all = new HashMap<>(z.compiler.Compiler.builtinClassCodes());
+        all.putAll(program.classes);
+        all.putAll(this.library);
+        this.resolvedClasses = all;
+        Map<String, List<String>> parents = new HashMap<>();
+        for (Bytecode.ClassCode cls : all.values()) {
+            List<String> direct = new ArrayList<>();
+            if (cls.superClass != null) direct.add(cls.superClass);
+            direct.addAll(cls.interfaces);
+            parents.put(cls.name, direct);
+        }
+        this.resolvedParents = parents;
         if (this.natives != null) initReflection();
     }
 
@@ -200,10 +215,7 @@ public final class Vm {
     }
 
     private Map<String, Bytecode.ClassCode> allClasses() {
-        Map<String, Bytecode.ClassCode> all = new HashMap<>(z.compiler.Compiler.builtinClassCodes());
-        all.putAll(program.classes);
-        all.putAll(library);
-        return all;
+        return resolvedClasses;
     }
 
     /** 按全限定名或唯一短名查找源码类 / 类库类。 */
@@ -213,14 +225,7 @@ public final class Vm {
     }
 
     private Map<String, List<String>> directParents() {
-        Map<String, List<String>> out = new HashMap<>();
-        for (Bytecode.ClassCode cls : allClasses().values()) {
-            List<String> parents = new ArrayList<>();
-            if (cls.superClass != null) parents.add(cls.superClass);
-            parents.addAll(cls.interfaces);
-            out.put(cls.name, parents);
-        }
-        return out;
+        return resolvedParents;
     }
 
     private ObjectTable table() {
