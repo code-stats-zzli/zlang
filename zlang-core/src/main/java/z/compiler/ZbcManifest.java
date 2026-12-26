@@ -134,7 +134,7 @@ public final class ZbcManifest {
     }
 
     /** 轻量 JSON 递归下降读取器，仅支持清单所需的对象/数组/字符串/数字/布尔/null。 */
-    private static final class JsonReader {
+    static final class JsonReader {
         private final String text;
         private int pos;
 
