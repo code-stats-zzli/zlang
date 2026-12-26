@@ -70,7 +70,7 @@ ZEngine.withStore(this::recordOutput, () -> ensureSqlEngine().store())
 
 | 文件 | 格式 | 内容 | 写入时机 |
 |---|---|---|---|
-| `catalog/<类名>.zclass` | JSON (`zclass/2`) | 单个 `ClassDef` 的 `name/version/source/fields/methods` | `persist()`（COMMIT 或 CHECKPOINT） |
+| `catalog/<类名>.zclass` | JSON | 单个 `ClassDef` 的 `name/version/source/fields/methods` | `persist()`（COMMIT 或 CHECKPOINT） |
 | `data/objects.zdata` | JSON | `{"objects":[{oid,className,value?,fields}]}` | 同上 |
 | `commands.log` | JSONL | `{seq,schemaVersion,normalized,ts}`，成功变更命令的规范化文本 | 非事务即时写；事务内暂存、COMMIT 时批量写 |
 | `snapshot.zsnap` | JSON | `{logSeq,catalog,objects}` 全量快照 | 显式 `CHECKPOINT` |

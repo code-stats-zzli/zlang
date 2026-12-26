@@ -12,12 +12,15 @@
 | [CLI 参考](CLI-REFERENCE.md) | 全部命令行入口、SQL 控制台实操、IntelliJ IDEA 运行配置 |
 | [示例清单](../examples/README.md) | 按能力分类的示例、运行命令与 v1 兼容示例说明 |
 | [Web 演示台](WEB-DEMO.md) | HTML/JS 演示台功能与 REST API 列表 |
+| [Z 语言推荐文章](RECOMMEND-ARTICLE.md) | 可发布的完整推荐稿：程序即 SQL 数据、严格语义事务、三段实跑与横向对比 |
 
 ## 贡献者
 
 | 文档 | 内容 |
 |---|---|
 | [能力与实现原理完整文档](LANGUAGE-INTERNALS.md) | 能力全景、执行流程、词法与全部语法解析、AST 节点、语义检查、AST 解释、字节码与 VM、SQL 热更新、多线程与锁、GC |
+| [数据库引擎完整流程与原理](DB-ENGINE.md) | 当前已实现的 z.db：分层、内存真相源、`.zrun` 磁盘格式、SQL 全链路、严格语义事务、并发隔离、命令全集、元数据、重启恢复与端到端实测 |
+| [类与对象存储与多版本原理全解](Z-STORAGE-ARCHITECTURE.md) | 类/对象存储与修改、查找、元数据入口、引用一致性与多版本现状图解 |
 | [项目结构与边界](PROJECT-STRUCTURE.md) | 模块依赖图、目录结构、依赖约束、测试结构、兼容性矩阵、工程待办 |
 | [贡献指南](../CONTRIBUTING.md) | 开发环境、测试命令、PR 流程、Z 源码格式约定 |
 | [AI 维护规则](../AGENTS.md) | 不可违反的分层边界、工作方式与验证清单 |
