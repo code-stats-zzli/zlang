@@ -95,6 +95,11 @@ public final class SqlEngine {
     public long logSeq() { return logSeq; }
     public RuntimeDirectory directory() { return dir; }
 
+    /** 显式写整状态快照（供嵌入式门面关闭时落盘）。 */
+    public synchronized void checkpoint() throws IOException {
+        dir.checkpoint(catalog, store, logSeq);
+    }
+
     /**
      * 全量加载项目自有类：先在副本上装配并做全量 Parser + Sema 校验，
      * 全部通过才原子安装并落盘；任一失败不改变现有 Catalog 与 .zrun。
