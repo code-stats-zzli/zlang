@@ -19,6 +19,7 @@ import z.runtime.ZObject;
 import z.vm.Vm;
 
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -378,6 +379,56 @@ final class EngineKernel {
             List<Object> argv = new ArrayList<>();
             for (Object a : args) argv.add(a);
             return interpreter.callFunction(name, argv);
+        });
+    }
+
+    /** 宿主按类名创建 Z 对象并持有其真实句柄，供后续跨类修改反复调用。 */
+    ZObject newObject(String className, Object... args) {
+        return gate.read(() -> {
+            requireLoaded();
+            return interpreter.newObject(className, Arrays.asList(args));
+        });
+    }
+
+    /** 宿主对已持有的 Z 对象调用实例方法；类被动态替换后仍按最新定义分派。 */
+    Object callMethod(ZObject object, String method, Object... args) {
+        return gate.read(() -> {
+            requireLoaded();
+            return interpreter.callMethod(object, method, Arrays.asList(args));
+        });
+    }
+
+    /** 宿主调用 Z 静态方法。 */
+    Object callStatic(String className, String method, Object... args) {
+        return gate.read(() -> {
+            requireLoaded();
+            return interpreter.callStatic(className, method, Arrays.asList(args));
+        });
+    }
+
+    Object getField(ZObject object, String field) {
+        return gate.read(() -> {
+            requireLoaded();
+            if (!object.fields.containsKey(field)) {
+                throw new IllegalStateException(object.className + " 没有字段 " + field);
+            }
+            return object.fields.get(field);
+        });
+    }
+
+    void setField(ZObject object, String field, Object value) {
+        gate.write(() -> {
+            requireLoaded();
+            boolean declared = false;
+            for (Ast.ClassDecl c : program.classes) {
+                if (!c.qualifiedName().equals(object.className) && !c.name.equals(object.className)) continue;
+                for (Ast.FieldDecl f : c.fields) if (f.name.equals(field)) declared = true;
+            }
+            if (!declared && !object.fields.containsKey(field)) {
+                throw new IllegalStateException(object.className + " 没有字段 " + field);
+            }
+            object.fields.put(field, value);
+            return null;
         });
     }
 

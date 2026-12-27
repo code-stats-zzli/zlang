@@ -282,6 +282,31 @@ public final class ZEngine {
         return kernel.invoke(functionName, args);
     }
 
+    /** 宿主按类名创建 Z 对象并长期持有，供 Web 会话跨请求复用。 */
+    public z.runtime.ZObject newObject(String className, Object... args) {
+        return kernel.newObject(className, args);
+    }
+
+    /** 宿主对持有的 Z 对象直接调用实例方法（类动态替换后按最新定义分派）。 */
+    public Object callMethod(z.runtime.ZObject object, String method, Object... args) {
+        return kernel.callMethod(object, method, args);
+    }
+
+    /** 宿主调用 Z 静态方法。 */
+    public Object callStatic(String className, String method, Object... args) {
+        return kernel.callStatic(className, method, args);
+    }
+
+    /** 宿主读取已持有 Z 对象的字段。 */
+    public Object getField(z.runtime.ZObject object, String field) {
+        return kernel.getField(object, field);
+    }
+
+    /** 宿主写入已持有 Z 对象的字段。 */
+    public void setField(z.runtime.ZObject object, String field, Object value) {
+        kernel.setField(object, field, value);
+    }
+
     /** 宿主执行门：宿主可用 atSafepoint 等待所有 Z 执行结束后做维护操作。 */
     public z.runtime.ExecutionGate gate() { return kernel.gate(); }
 
