@@ -4,7 +4,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StreamUtils;
+import z.db.data.engine.SchemaSource;
 import z.db.data.engine.SqlResult;
+import z.db.data.store.ClassDef;
 import z.embed.ZEmbed;
 import z.runtime.ZObject;
 import z.runtime.ZString;
@@ -101,6 +103,18 @@ public class ZEmbedService {
             out.add(m);
         }
         return out;
+    }
+
+    /** 返回内嵌类当前由 Catalog 渲染出的真实 Z 源码（即默认执行逻辑，SQL 改类后同步变化）。 */
+    public synchronized Map<String, Object> source(String className) {
+        String name = className == null || className.trim().isEmpty() ? fixedClass : className.trim();
+        ClassDef def = embed.sqlEngine().catalog().get(name);
+        if (def == null) throw new IllegalArgumentException("内嵌类不存在: " + name);
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("class", def.name);
+        m.put("version", def.version);
+        m.put("source", SchemaSource.renderClass(def));
+        return m;
     }
 
     /** API 方式加载 Z 脚本（辅助入口；初始化与改类以 SQL 为主）。 */

@@ -28,6 +28,19 @@ public class ZEmbedController {
         return m;
     }
 
+    /** 拿到内嵌类当前真实执行的 Z 源码（Catalog 渲染，SQL 改类后立即反映新版本）。 */
+    @GetMapping("/source")
+    public Map<String, Object> source(@RequestParam(value = "class", required = false) String className) {
+        try {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("ok", true);
+            m.putAll(service.source(className));
+            return m;
+        } catch (Exception e) {
+            return fail(e);
+        }
+    }
+
     /** 拿到服务内嵌的固定 Z 对象：带 class、oid 与字段，供外部持有并手动调用。 */
     @GetMapping("/object")
     public Map<String, Object> object() {

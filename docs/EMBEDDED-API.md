@@ -93,6 +93,8 @@ java -Dsun.stdout.encoding=UTF-8 -cp "zlang-core/target/z.jar;target/embed-demo"
 `zlang-web` 内置一套 Spring 内嵌运行时（`ZEmbedService` + `ZEmbedController`），体现「Java 手动调 + SQL 为主 + 接口拿到带类固定对象」的完整链路：
 
 - 启动时执行 `zlang-web/src/main/resources/embed-init.sql` 初始化类，并固定持有一个 `ZObject`（`@1`，带类名与字段）；
+- `GET /embed/info` 返回内嵌模式（memory/persistent）、类数量与固定对象信息；
+- `GET /embed/source?class=Greeter` 返回 Catalog 渲染出的当前真实 Z 源码与类版本，SQL 改类后同步变化；
 - `GET /embed/object` 返回固定对象的 `oid`、`class` 与 `fields`；
 - `POST /embed/object/call` 按 `oid` 对该对象手动调用方法；
 - `POST /embed/sql` 实时 `CREATE OR REPLACE CLASS` / `ALTER CLASS` 改类，同一固定对象立即按新类分派；
@@ -126,3 +128,5 @@ curl -s -X POST http://127.0.0.1:8080/embed/object/call -H "Content-Type: applic
 ```
 
 Java 侧同样可直接手动调同一运行时：`service.embed().invoke("fn", ...)`、`service.embed().newObject("Greeter")`、`service.callObject(1L, "hello", new Object[]{"Java"})`，与 SQL 改动共享同一 `ObjectTable`。
+
+Web 演示台顶层「内嵌」页签（`js/embed-tab.js`）把上述接口做成可交互页面示例：左侧展示默认 Z 源码与固定对象，中间可手动调用并按预设 SQL 改类，右侧「▶ 一键演示完整流程」按真实 HTTP 顺序跑完「初始化默认脚本 → 读取源码与固定对象 → 默认调用 `v1: hello Z` → SQL 改类 → 同一 `@1` 调用 `v2: 你好 Z` 与新增 `times(21)=42`」，逐步显示请求与响应。

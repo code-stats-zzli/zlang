@@ -35,6 +35,13 @@ class ZEmbedControllerTest {
         assertEquals("Greeter", obj.get("object").get("class").asText());
         assertEquals(1, obj.get("object").get("fields").get("version").asInt());
 
+        JsonNode source = json.readTree(mvc.perform(get("/embed/source"))
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(source.get("ok").asBoolean());
+        assertEquals("Greeter", source.get("class").asText());
+        assertEquals(2, source.get("version").asInt());
+        assertTrue(source.get("source").asText().contains("public String hello(String name)"), "默认 Z 源码应来自启动 SQL");
+
         assertEquals("v1: hello Z", callObject(1, "hello", "Z"));
         // Java 侧也可直接手动调用同一固定对象
         assertEquals("v1: hello Java", service.callObject(1L, "hello", new Object[]{"Java"}));
@@ -53,6 +60,9 @@ class ZEmbedControllerTest {
                 .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
         assertEquals(1, obj2.get("object").get("oid").asInt());
         assertEquals(1, obj2.get("object").get("fields").get("version").asInt());
+        JsonNode source2 = json.readTree(mvc.perform(get("/embed/source"))
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(source2.get("source").asText().contains("v2: 你好 "), "源码应反映改类后的 Z 逻辑");
         assertEquals("v2: 你好 Z", callObject(1, "hello", "Z"));
         assertEquals(42, send("/embed/object/call",
                 "{\"oid\":1,\"method\":\"times\",\"args\":[21]}").get("result").asInt());
