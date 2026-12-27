@@ -7,11 +7,11 @@
     <parent>
         <groupId>dev.zlang</groupId>
         <artifactId>zlang-parent</artifactId>
-        <version>0.9.0-beta</version>
+        <version>0.9.1-beta</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
 
-    <artifactId>zlang-web</artifactId>
+    <artifactId>zlang-web-demo</artifactId>
     <packaging>jar</packaging>
     <name>Z Language Web Demo</name>
     <description>Spring Boot Web 演示模块：HTML/JS 界面通过 REST API 真执行 Z 语言与 SQL 数据面板</description>
@@ -34,6 +34,8 @@
     </dependencies>
 
     <build>
+        <!-- 发行包命名带组织标识与版本：dev.zlang-zlang-web-demo-0.9.1-beta.jar -->
+        <finalName>${project.groupId}-${project.artifactId}-${project.version}</finalName>
         <plugins>
             <plugin>
                 <groupId>org.springframework.boot</groupId>

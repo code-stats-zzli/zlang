@@ -308,7 +308,7 @@ true
 
 ### 能干什么
 
-Web 演示台（`java -jar zlang-web/target/zlang-web-0.9.0-beta.jar`）把源码、SQL、运行态放在一个界面：
+Web 演示台（`java -jar zlang-web/target/dev.zlang-zlang-web-demo-0.9.1-beta.jar`）把源码、SQL、运行态放在一个界面：
 - **Z + SQL 交互终端 · 命令交互**：像 cmd 一样输入、回车、结果同窗口混排；查询表格由 zedit 的 `sw-table` 渲染；右侧「全局环境」实时显示 REPL 变量与运行态类；
 - **运行态 · 代码**：默认置顶页签，左侧 `sw-tree` 工作目录源码树，右侧无边框 zedit 编辑区，输入 `std.time.` 弹出内嵌标准类库与上下文类型补全；
 - **命令交互 / 批量执行双 Tab**：短命令逐条跑，长脚本按顶层分号与 `$$...$$` 块批量跑；
@@ -317,7 +317,7 @@ Web 演示台（`java -jar zlang-web/target/zlang-web-0.9.0-beta.jar`）把源�
 ### 程序示例
 
 ```bash
-java -jar zlang-web/target/zlang-web-0.9.0-beta.jar     # 打开 http://localhost:8080
+java -jar zlang-web/target/dev.zlang-zlang-web-demo-0.9.1-beta.jar     # 打开 http://localhost:8080
 printf 'int x = 2;\nx + 3;\nSHOW CLASSES;\n' | java -jar zlang-core/target/z.jar --shell --dir .zrun
 ```
 
@@ -505,7 +505,7 @@ assertThrows(SecurityException.class, safe::runMain, "未授权网络必须拒�
 ./mvnw clean verify                                                    # 构建 + 全部测试
 java -jar zlang-core/target/z.jar --sql --dir .zrun-evolve \
   --file examples/self-evolution/self-iterate.sql                       # 能力 1/2/3 一次看全
-java -jar zlang-web/target/zlang-web-0.9.0-beta.jar                     # 能力 6：Web 交互演示台
+java -jar zlang-web/target/dev.zlang-zlang-web-demo-0.9.1-beta.jar                     # 能力 6：Web 交互演示台
 ```
 
 ## 当前边界（诚实说明）

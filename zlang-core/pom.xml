@@ -7,7 +7,7 @@
     <parent>
         <groupId>dev.zlang</groupId>
         <artifactId>zlang-parent</artifactId>
-        <version>0.9.0-beta</version>
+        <version>0.9.1-beta</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
 
@@ -25,7 +25,8 @@
     </dependencies>
 
     <build>
-        <finalName>z</finalName>
+        <!-- 发行包命名带组织标识与版本：dev.zlang-zlang-core-0.9.1-beta.jar -->
+        <finalName>${project.groupId}-${project.artifactId}-${project.version}</finalName>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
@@ -65,7 +66,7 @@
                     </execution>
                 </executions>
             </plugin>
-            <!-- 可执行 fat jar：java -jar z.jar 走统一启动器 -->
+            <!-- 可执行 fat jar：java -jar dev.zlang-zlang-core-0.9.1-beta.jar 走统一启动器 -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-jar-plugin</artifactId>
@@ -76,6 +77,24 @@
                         </manifest>
                     </archive>
                 </configuration>
+            </plugin>
+            <!-- 兼容旧入口：run.sh / zlib / 发行包脚本仍使用 z.jar -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-antrun-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>compat-z-jar</id>
+                        <phase>package</phase>
+                        <goals><goal>run</goal></goals>
+                        <configuration>
+                            <target>
+                                <copy file="${project.build.directory}/${project.build.finalName}.jar"
+                                      tofile="${project.build.directory}/z.jar" overwrite="true"/>
+                            </target>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
         </plugins>
     </build>

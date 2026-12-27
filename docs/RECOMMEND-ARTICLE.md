@@ -2,7 +2,7 @@
 
 > **把代码纳入严格事务与版本控制的静态类型语言内核**
 >
-> 仓库：<https://gitee.com/zhouzuoli/zlang> · 作者：zhouzuoli · 当前版本 `v0.9.0-beta` · GPL-2.0 · Java 8 实现
+> 仓库：<https://gitee.com/zhouzuoli/zlang> · 作者：zhouzuoli · 当前版本 `v0.9.1-beta` · Apache-2.0 · Java 8 实现
 >
 > 一句话定位：Z 语言，第一门以「程序即数据」为核心的语言：以 SQL 数据库事务为根基，代码与对象同事务校验、提交、回滚，以严谨语义保证程序正确性；它不止是一门语言，更是程序自我迭代、自主演化的方法论。
 
@@ -180,7 +180,7 @@ Z 并不是「为 Agent 自迭代而生」的语言，它把「**程序修改应
 
 ## 八、冷静的边界
 
-Z 是一个问题意识明确的探索性项目，而非宣称要取代 Java 或 Python 的通用语言。它目前处于 `v0.9.0-beta`，采用 GPL-2.0 协议；在通用生态、工具链与生产规模上，显然不能与成熟语言相提并论。
+Z 是一个问题意识明确的探索性项目，而非宣称要取代 Java 或 Python 的通用语言。它目前处于 `v0.9.1-beta`，采用 Apache-2.0 协议；在通用生态、工具链与生产规模上，显然不能与成熟语言相提并论。
 
 但它提出的问题值得整个语言设计领域认真对待：**当程序越来越需要「在运行中被修改」时，语言应该为修改的可靠性提供什么级别的原生保障？** SQL 事务是一个答案，也许不是唯一的答案，但 Z 已经把它做到了可运行、可回滚、可追溯的程度。仅凭这一点，它就在「程序即数据」这条延续近七十年的线索上，留下了一个值得被讨论的坐标。
 
@@ -198,7 +198,7 @@ java -cp zlang-core/target/z.jar z.SourceMain examples/v2/main.z
 java -jar zlang-core/target/z.jar --sql --fresh
 
 # Web 演示台，浏览器打开 http://localhost:8080
-java -jar zlang-web/target/zlang-web-0.9.0-beta.jar
+java -jar zlang-web/target/dev.zlang-zlang-web-demo-0.9.1-beta.jar
 ```
 
 **延伸阅读**

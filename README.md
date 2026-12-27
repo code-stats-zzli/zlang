@@ -2,13 +2,17 @@
 
 > **首个把「程序」当作 SQL 数据来管理的语言内核**：类定义、方法体源码与对象实例统一进 SQL 数据平面，可查询、可改写、可版本化；`BEGIN/COMMIT/ROLLBACK` 对代码与数据提供严格语义事务回滚，使程序与 Agent 的低容错成本自迭代成为语言原生能力。Java 8 实现，214 个 Z 源码标准类内嵌于单个 `z.jar`。
 
+![Release](https://img.shields.io/badge/Release-v0.9.1--beta-blue)
+
+![Maven](https://img.shields.io/badge/org-dev.zlang-purple)
+
 ![Java 8](https://img.shields.io/badge/Java-8%2B-blue)
 
 ![ZBC3 v9](https://img.shields.io/badge/ZBC3-v9-orange)
 
 ![标准库](https://img.shields.io/badge/z.stdlib-3.5.0%20%7C%20214%20classes-green)
 
-![JUnit](https://img.shields.io/badge/JUnit-245%20passed-brightgreen)
+![JUnit](https://img.shields.io/badge/JUnit-268%20tests-brightgreen)
 
 ![Z 测试](https://img.shields.io/badge/Z%20tests-61%20passed-brightgreen)
 
@@ -72,6 +76,25 @@
 | **8** | **现代语法 + 内嵌标准库**       | 类 Java 语法与 214 个 Z 源码标准类，单 jar 开箱即用                                 | [详细](docs/Z-SUPERPOWERS.md)             |
 | **9** | **安全边界**               | 文件与网络默认拒绝，宿主按目录/开关显式授权                                              | [详细](docs/Z-SUPERPOWERS.md)             |
 
+## 📦 发版与产物（v0.9.1-beta）
+
+> 公开测试版（Beta），组织标识 `dev.zlang`，版本 `0.9.1-beta`（Git 标签 `v0.9.1-beta`，详见 [RELEASE-NOTES.md](RELEASE-NOTES.md)）。**内核与 Web 两个包均带组织标识与版本号**：
+
+| 包（Maven 坐标） | 发行 jar | 说明 |
+| --- | --- | --- |
+| `dev.zlang:zlang-core:0.9.1-beta` | `zlang-core/target/dev.zlang-zlang-core-0.9.1-beta.jar`（兼容别名 `z.jar`） | 零第三方依赖内核 fat jar，内嵌 214 个 Z 标准类；CLI / 嵌入式 `ZEmbed` |
+| `dev.zlang:zlang-web-demo:0.9.1-beta` | `zlang-web/target/dev.zlang-zlang-web-demo-0.9.1-beta.jar` | Spring Boot Web 演示台 fat jar，含「内嵌」tab 与全部 HTML/JS 资源 |
+
+```bash
+# 内核 CLI
+java -jar zlang-core/target/dev.zlang-zlang-core-0.9.1-beta.jar --help
+
+# Web 演示台（浏览器打开 http://localhost:8080 → 顶层「内嵌」页签）
+java -jar zlang-web/target/dev.zlang-zlang-web-demo-0.9.1-beta.jar
+```
+
+从源码重建：`./mvnw clean verify`（产物与坐标由 [pom.xml](pom.xml) 统一定义）。
+
 ## 首要演示：内嵌 + Spring 实时改类（接口不重启即运行新代码）
 
 > **把 Z 当嵌入式运行时装进 Java / Spring 服务**：启动时用 SQL 初始化类与 Z 方法体，服务接口拿到带类信息的固定 ZObject 并手动调用；之后通过 SQL 接口改类方法，**同一个对象、同一个运行中的 HTTP 服务无需重启，下一次调用立即执行修改后的新代码**。
@@ -132,7 +155,7 @@ CREATE OR REPLACE CLASS Greeter (version int DEFAULT 1);
 ALTER CLASS Greeter ADD METHOD hello AS $$public String hello(String name) { return "v" + this.version + ": hello " + name; }$$;
 ```
 
-启动服务：`java -jar zlang-web/target/zlang-web-0.9.0-beta.jar`，浏览器打开 `http://localhost:8080` → 顶层「内嵌」页签，点「▶ 一键演示完整流程」即可按真实 HTTP 顺序执行 10 步并逐步查看请求/响应。等价接口链路：
+启动服务：`java -jar zlang-web/target/dev.zlang-zlang-web-demo-0.9.1-beta.jar`，浏览器打开 `http://localhost:8080` → 顶层「内嵌」页签，点「▶ 一键演示完整流程」即可按真实 HTTP 顺序执行 10 步并逐步查看请求/响应。等价接口链路：
 
 ```bash
 # ① 接口拿到固定对象（带 class、oid、fields）；GET /embed/source 可看当前真实执行的 Z 源码
@@ -413,7 +436,7 @@ java -cp zlang-core/target/z.jar z.SourceMain examples/v2/main.z  # 源码直跑
 bash stdlib/test.sh                              # 61 个 Z 源码级标准库测试
 ```
 
-Windows PowerShell / CMD 使用 `.\mvnw.cmd clean verify`。Web 演示台：`java -jar zlang-web/target/zlang-web-0.9.0-beta.jar`，浏览器打开 `http://localhost:8080`。
+Windows PowerShell / CMD 使用 `.\mvnw.cmd clean verify`。Web 演示台：`java -jar zlang-web/target/dev.zlang-zlang-web-demo-0.9.1-beta.jar`，浏览器打开 `http://localhost:8080`。
 
 ## Web 演示效果
 
