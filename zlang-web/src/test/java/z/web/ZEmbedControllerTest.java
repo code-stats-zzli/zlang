@@ -1,0 +1,115 @@
+package z.web;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+
+/** Spring 内嵌 Z 运行时：启动 SQL 初始化、接口拿固定对象、手动调用、SQL 实时改类。 */
+@SpringBootTest
+@AutoConfigureMockMvc
+class ZEmbedControllerTest {
+    @Autowired private MockMvc mvc;
+    @Autowired private ObjectMapper json;
+    @Autowired private ZEmbedService service;
+
+    @Test
+    void fixedObjectIsHeldAndReclassedLiveBySql() throws Exception {
+        JsonNode info = json.readTree(mvc.perform(get("/embed/info"))
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(info.get("ok").asBoolean());
+        assertTrue(info.get("classes").asInt() >= 1, "启动 SQL 应已初始化内嵌类");
+
+        JsonNode obj = json.readTree(mvc.perform(get("/embed/object"))
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(obj.get("ok").asBoolean());
+        assertEquals(1, obj.get("object").get("oid").asInt());
+        assertEquals("Greeter", obj.get("object").get("class").asText());
+        assertEquals(1, obj.get("object").get("fields").get("version").asInt());
+
+        assertEquals("v1: hello Z", callObject(1, "hello", "Z"));
+        // Java 侧也可直接手动调用同一固定对象
+        assertEquals("v1: hello Java", service.callObject(1L, "hello", new Object[]{"Java"}));
+
+        String v2 = "CREATE OR REPLACE CLASS Greeter (version int DEFAULT 2);"
+                + "ALTER CLASS Greeter ADD METHOD hello AS $$"
+                + "public String hello(String name) { return \"v2: 你好 \" + name; }$$;"
+                + "ALTER CLASS Greeter ADD METHOD times AS $$"
+                + "public int times(int k) { return k * 2; }$$;";
+        JsonNode changed = send("/embed/sql", "{\"sql\":" + quote(v2) + "}");
+        assertTrue(changed.get("ok").asBoolean());
+        assertTrue(changed.get("results").get(0).get("ok").asBoolean());
+
+        // 同一固定对象：OID 与已有字段值保留，方法按新类定义立即生效
+        JsonNode obj2 = json.readTree(mvc.perform(get("/embed/object"))
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals(1, obj2.get("object").get("oid").asInt());
+        assertEquals(1, obj2.get("object").get("fields").get("version").asInt());
+        assertEquals("v2: 你好 Z", callObject(1, "hello", "Z"));
+        assertEquals(42, send("/embed/object/call",
+                "{\"oid\":1,\"method\":\"times\",\"args\":[21]}").get("result").asInt());
+
+        String v3 = "CREATE OR REPLACE CLASS Greeter (version int DEFAULT 3);"
+                + "ALTER CLASS Greeter ADD METHOD hello AS $$"
+                + "public String hello(String name) { return \"v3\"; }$$;";
+        JsonNode tx = send("/embed/sql", "{\"sql\":" + quote("BEGIN; " + v3 + " ROLLBACK;") + "}");
+        assertTrue(tx.get("ok").asBoolean());
+        for (JsonNode r : tx.get("results")) assertTrue(r.get("ok").asBoolean());
+        assertEquals("v2: 你好 Z", callObject(1, "hello", "Z"), "事务回滚后固定对象行为恢复到事务前");
+
+        // API 方式加载脚本作为辅助入口
+        String byApi = "public class ByApi { public static int add(int a, int b) { return a + b; } }";
+        assertTrue(send("/embed/load", "{\"source\":" + quote(byApi) + "}").get("ok").asBoolean());
+        assertEquals(5, send("/embed/call",
+                "{\"class\":\"ByApi\",\"method\":\"add\",\"args\":[2,3]}").get("result").asInt());
+    }
+
+    @Test
+    void persistentModeRestoresFixedObject(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        ZEmbedService first = new ZEmbedService("persistent", dir.toString(),
+                "classpath:embed-init.sql", "Greeter");
+        first.init();
+        assertEquals("v1: hello A", first.callObject(1L, "hello", new Object[]{"A"}));
+        first.close();
+
+        ZEmbedService reopened = new ZEmbedService("persistent", dir.toString(),
+                "classpath:embed-init.sql", "Greeter");
+        reopened.init();
+        assertEquals(1, ((Number) reopened.fixedObject().get("oid")).intValue());
+        assertEquals("v1: hello B", reopened.callObject(1L, "hello", new Object[]{"B"}));
+        reopened.close();
+    }
+
+    private String callObject(long oid, String method, Object... args) throws Exception {
+        StringBuilder body = new StringBuilder("{\"oid\":").append(oid)
+                .append(",\"method\":").append(quote(method)).append(",\"args\":[");
+        for (int i = 0; i < args.length; i++) {
+            if (i > 0) body.append(',');
+            body.append(quote(String.valueOf(args[i])));
+        }
+        body.append("]}");
+        JsonNode res = send("/embed/object/call", body.toString());
+        assertTrue(res.get("ok").asBoolean(), "调用失败: " + res);
+        return res.get("result").asText();
+    }
+
+    private JsonNode send(String path, String body) throws Exception {
+        String text = mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON)
+                        .characterEncoding("UTF-8").content(body))
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        return json.readTree(text);
+    }
+
+    private static String quote(String s) {
+        return "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"")
+                .replace("\n", "\\n").replace("\r", "") + "\"";
+    }
+}

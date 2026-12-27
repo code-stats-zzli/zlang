@@ -87,3 +87,42 @@ int result = (int) embed.call(session.get("counter"), "times", 3); // 30
 javac -cp zlang-core/target/z.jar -d target/embed-demo examples/embed/ZEmbedDemo.java
 java -Dsun.stdout.encoding=UTF-8 -cp "zlang-core/target/z.jar;target/embed-demo" ZEmbedDemo
 ```
+
+## Spring 服务内嵌：启动 SQL 初始化 + 接口拿固定对象 + SQL 实时改类
+
+`zlang-web` 内置一套 Spring 内嵌运行时（`ZEmbedService` + `ZEmbedController`），体现「Java 手动调 + SQL 为主 + 接口拿到带类固定对象」的完整链路：
+
+- 启动时执行 `zlang-web/src/main/resources/embed-init.sql` 初始化类，并固定持有一个 `ZObject`（`@1`，带类名与字段）；
+- `GET /embed/object` 返回固定对象的 `oid`、`class` 与 `fields`；
+- `POST /embed/object/call` 按 `oid` 对该对象手动调用方法；
+- `POST /embed/sql` 实时 `CREATE OR REPLACE CLASS` / `ALTER CLASS` 改类，同一固定对象立即按新类分派；
+- `POST /embed/load` 与 `service.embed()` 提供 API / Java 手动调用入口（初始化与改类以 SQL 为主）。
+
+配置（`application.properties`）：`z.embed.mode=memory|persistent`、`z.embed.dir=<路径>`、`z.embed.init-sql=classpath:embed-init.sql`、`z.embed.fixed-class=Greeter`。
+
+```bash
+./mvnw -pl zlang-web -am spring-boot:run     # 默认 http://127.0.0.1:8080
+
+# 1) 启动 SQL 已初始化 Greeter 并持有固定对象 @1
+curl -s http://127.0.0.1:8080/embed/object
+# {"ok":true,"object":{"oid":1,"class":"Greeter","fields":{"version":1}}}
+
+# 2) 对固定对象手动调方法
+curl -s -X POST http://127.0.0.1:8080/embed/object/call -H "Content-Type: application/json" \
+  -d '{"oid":1,"method":"hello","args":["Z"]}'
+# {"ok":true,"result":"v1: hello Z"}
+
+# 3) 通过 SQL 接口实时改内嵌类的 hello 并新增 times
+curl -s -X POST http://127.0.0.1:8080/embed/sql -H "Content-Type: application/json" \
+  -d '{"sql":"CREATE OR REPLACE CLASS Greeter (version int DEFAULT 2); ALTER CLASS Greeter ADD METHOD hello AS $$public String hello(String name) { return \"v2: 你好 \" + name; }$$; ALTER CLASS Greeter ADD METHOD times AS $$public int times(int k) { return k * 2; }$$;"}'
+
+# 4) 同一固定对象 @1，行为立即改变且新方法一可用
+curl -s -X POST http://127.0.0.1:8080/embed/object/call -H "Content-Type: application/json" \
+  -d '{"oid":1,"method":"hello","args":["Z"]}'
+# {"ok":true,"result":"v2: 你好 Z"}
+curl -s -X POST http://127.0.0.1:8080/embed/object/call -H "Content-Type: application/json" \
+  -d '{"oid":1,"method":"times","args":[21]}'
+# {"ok":true,"result":42}
+```
+
+Java 侧同样可直接手动调同一运行时：`service.embed().invoke("fn", ...)`、`service.embed().newObject("Greeter")`、`service.callObject(1L, "hello", new Object[]{"Java"})`，与 SQL 改动共享同一 `ObjectTable`。
