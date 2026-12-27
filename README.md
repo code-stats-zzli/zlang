@@ -20,6 +20,8 @@
 
 ![License](https://img.shields.io/badge/License-Apache--2.0-blue)
 
+> 📖 **想看 Z 语言怎么写、SQL 怎么改类？** → 跳转查看 **[Z 语言语法、操作与 SQL 操作完整示例手册](docs/Z-SYNTAX-SQL-COOKBOOK.md)**（含 8 个可直接运行的 [`.z` / `.sql` / `.zsh` 示例](examples/cookbook/) 与真实输出）；先跑通 **[首要演示：内嵌 + Spring 实时改类](#首要演示内嵌--spring-实时改类接口不重启即运行新代码)**。
+
 ---
 
 ## 为什么发明 Z 语言？
@@ -73,7 +75,7 @@
 | **5** | **脚本与源码直跑**            | 不编译直接跑 `.z`，运行目录可热重载                                                | [详细](docs/Z-SUPERPOWERS.md)             |
 | **6** | **统一交互**               | Z + SQL 一体 cmd 终端、智能补全、运行态源码树与全局环境                                  | [详细](docs/Z-SUPERPOWERS.md)             |
 | **7** | **单一内核三路径一致**          | 编译执行 / 源码直跑 / SQL 热更新共用 AST、类型系统与对象堆                                | [详细](docs/Z-SUPERPOWERS.md)             |
-| **8** | **现代语法 + 内嵌标准库**       | 类 Java 语法与 214 个 Z 源码标准类，单 jar 开箱即用                                 | [详细](docs/Z-SUPERPOWERS.md)             |
+| **8** | **现代语法 + 内嵌标准库**       | 类 Java 语法与 214 个 Z 源码标准类，单 jar 开箱即用                                 | [语法示例](docs/Z-SYNTAX-SQL-COOKBOOK.md) · [详细](docs/Z-SUPERPOWERS.md) |
 | **9** | **安全边界**               | 文件与网络默认拒绝，宿主按目录/开关显式授权                                              | [详细](docs/Z-SUPERPOWERS.md)             |
 
 ## 📦 发版与产物（v0.9.1-beta）
@@ -431,12 +433,65 @@ flowchart TD
 ```bash
 git clone https://gitee.com/zhouzuoli/zlang.git
 cd zlang
-./mvnw clean verify                              # 构建 + 全部 245 个 JUnit 用例（首次约 1–2 分钟）
+./mvnw clean verify                              # 构建 + 全部 268 个 JUnit 用例（首次约 1–2 分钟）
 java -cp zlang-core/target/z.jar z.SourceMain examples/v2/main.z  # 源码直跑
 bash stdlib/test.sh                              # 61 个 Z 源码级标准库测试
 ```
 
 Windows PowerShell / CMD 使用 `.\mvnw.cmd clean verify`。Web 演示台：`java -jar zlang-web/target/dev.zlang-zlang-web-demo-0.9.1-beta.jar`，浏览器打开 `http://localhost:8080`。
+
+## 📖 Z 语言语法与 SQL 操作（跳转查看完整手册）
+
+> 下面两段是可直接运行的最小片段；**完整语法（类型/运算、控制流、类与继承、泛型、异常、注解、Lambda、标准库）与 SQL 全部命令（建类、对象 CRUD、schema 与改方法、事务与 WAL、元数据）请跳转到 [Z 语言语法、操作与 SQL 操作完整示例手册](docs/Z-SYNTAX-SQL-COOKBOOK.md)**，每条示例均附 `v0.9.1-beta` 实测输出。
+
+**Z 语法片段**（节选自 [`examples/cookbook/01-types-ops.z`](examples/cookbook/01-types-ops.z)）：
+
+```z
+public static void main() {
+    byte b = 1; short s = 2; int i = b + s; long l = i + 3L;
+    float f = 1.5f; double d = f + 2.0d; char c = 'A'; boolean ok = true;
+    String text = "Z" + "SQL";
+    print("byte=" + b + " short=" + s + " int=" + i + " long=" + l);
+    print("string=" + text + " cmp=" + (d > 3.0));
+}
+```
+
+```bash
+java -cp zlang-core/target/dev.zlang-zlang-core-0.9.1-beta.jar z.SourceMain examples/cookbook/01-types-ops.z
+# byte=1 short=2 int=3 long=6
+# string=ZSQL cmp=true
+```
+
+**SQL 操作片段**（节选自 [`examples/cookbook/sql-cookbook.sql`](examples/cookbook/sql-cookbook.sql)）：
+
+```sql
+CREATE CLASS Book (title char DEFAULT 'A', price int DEFAULT 10);
+INSERT INTO Book (title, price) VALUES ('A', 20) RETURN OID;
+ALTER CLASS Book ADD METHOD discount AS $$public int discount(int off) {
+  this.price = this.price - off;
+  return this.price;
+}$$;
+CALL @1.discount(5);
+BEGIN;
+UPDATE Book SET price = 99 WHERE OID = @1;
+ROLLBACK;
+SELECT OID, price FROM Book;
+```
+
+```bash
+java -jar zlang-core/target/dev.zlang-zlang-core-0.9.1-beta.jar --sql --dir .zrun-cookbook --fresh --file examples/cookbook/sql-cookbook.sql
+# ALTERED Book version=2
+# CALL discount -> 15
+# ROLLBACK
+# OID | price
+# @1 | 15
+```
+
+| 想查什么 | 跳转查看 |
+|---|---|
+| Z 语法 + 每条示例的真实输出 | [完整手册 · 第二章](docs/Z-SYNTAX-SQL-COOKBOOK.md) · [5 个 `.z` 示例](examples/cookbook/) |
+| SQL 操作全过程 + 命令全集速查表 | [完整手册 · 第三章](docs/Z-SYNTAX-SQL-COOKBOOK.md) · [sql-cookbook.sql](examples/cookbook/sql-cookbook.sql) |
+| Z + SQL 混输 / 嵌入式调用 / 已知边界 | [完整手册 · 第四～六章](docs/Z-SYNTAX-SQL-COOKBOOK.md) · [shell-session.zsh](examples/cookbook/shell-session.zsh) |
 
 ## Web 演示效果
 
@@ -484,6 +539,7 @@ Windows PowerShell / CMD 使用 `.\mvnw.cmd clean verify`。Web 演示台：`jav
 
 | 你是… | 从这里开始 |
 |---|---|
+| 学语法 / 查 SQL 操作 | **[语法与 SQL 完整示例手册](docs/Z-SYNTAX-SQL-COOKBOOK.md)** · [可运行示例集](examples/cookbook/) |
 | 第一次使用 | [快速开始](docs/QUICKSTART.md) · [语言与 SQL 特性全览](docs/FEATURES.md) |
 | 查命令 / 示例 | [CLI 参考](docs/CLI-REFERENCE.md) · [语法与 SQL 完整示例手册](docs/Z-SYNTAX-SQL-COOKBOOK.md) · [示例清单](examples/README.md) · [Web 演示台](docs/WEB-DEMO.md) |
 | 集成到宿主 | [嵌入式 API（纯内存 / 指定路径持久化）](docs/EMBEDDED-API.md) · [公共 API 稳定性政策](docs/API-STABILITY.md) · [架构总览](docs/ARCHITECTURE.md) |
