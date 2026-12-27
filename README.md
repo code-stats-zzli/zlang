@@ -1,8 +1,10 @@
-# Z 语言：事务式静态语言（Transactional Static Language）
+# Z 语言：世界第一门「事务式静态语言」（首创）· 静态类型 + 数据库事务级实时改类
 
-> **Z 是一门把「静态类型检查」与「数据库事务」合并进语言内核的新语言**：运行中的类定义与方法体可以像 SQL 数据一样实时修改，先经静态类型校验、再原子提交，失败一键回滚；已持有的对象不重建，在线服务不重启。Java 8 实现，214 个 Z 源码标准类内嵌于单个 `z.jar`，开箱即用。
+> **第一门把「静态类型检查」与「数据库事务」合并进语言内核的编程语言，首创概念「事务式静态语言（Transactional Static Language）」**：运行中的类定义与方法体可以像 SQL 数据一样实时修改，先经静态类型校验、再原子提交，失败一键回滚；已持有的对象不重建，在线服务不重启。配套 [`zlib`](https://gitee.com/zhouzuoli/zlib) 是纯 Z 源码实现的 Spring 式服务框架，让**任意后端服务本身**都能在线改写并立即运行，而不只是给 Java 内嵌一段脚本或规则。由 MUCP / WWAIC 提出者 [zhouzuoli](https://gitee.com/zhouzuoli) 发明；Java 8 实现，214 个 Z 源码标准类内嵌于单个 `z.jar`，开箱即用。
 
 ![Release](https://img.shields.io/badge/Release-v0.9.1--beta-blue)
+
+![首创](https://img.shields.io/badge/First-Transactional%20Static%20Language-orange)
 
 ![Maven](https://img.shields.io/badge/org-dev.zlang-purple)
 
@@ -24,9 +26,9 @@
 
 ---
 
-## 🎯 首创概念：事务式静态语言（Transactional Static Language）
+## 🏆 第一门「事务式静态语言」（首创概念 · Transactional Static Language）
 
-> **一句话：让静态类型语言拥有数据库事务级的实时动态修改能力。**
+> **世界第一门把「静态类型检查」与「数据库级严格事务」合并进语言内核的编程语言**：让静态类型语言拥有数据库事务级的实时动态修改能力。
 >
 > 「程序即数据」并非新发明（Lisp、编译器、存储过程早已实践）；**Z 的首创是把「静态类型检查 + 数据库级严格事务 + 运行中实时改类」收敛为语言内核的原生能力**：类定义与方法体作为事务化数据，`ALTER CLASS ... ADD METHOD $$Z 源码$$` 在线替换逻辑，`COMMIT` 前全量 `Parser + Sema` 静态校验，失败 `ROLLBACK` 连同代码与对象一起回退，已持有对象的 OID 与字段值不变、在线服务不重启。
 
@@ -38,6 +40,32 @@
 | **Z（事务式静态语言）** | **是** | **是（SQL 实时改类，立即生效）** | **是（严格快照事务 + WAL）** | **是（类版本与对象一起回退）** |
 
 **三件事在同一内核闭合**：① 静态类型保证「改之前就能证明正确」；② 数据库事务保证「改错了能完整退回」；③ SQL 数据平面保证「改完老对象继续执行、服务不中断」。这正是 Z 与所有热更新 / 动态语言方案的根本分界。
+
+## 🧩 zlib：纯 Z 源码实现的 Spring 式服务框架（改任意服务、动态运行）
+
+> [`zlang`](https://gitee.com/zhouzuoli/zlang) 提供语言内核与嵌入式能力；[`zlib`](https://gitee.com/zhouzuoli/zlib) 解决的是**用 Z 语言写完整的后端服务，并让任意服务本身可在线修改、立即运行**。它不是「在 Java 里嵌一段 Z 脚本当规则/公式用」，而是把 Web 容器、IoC、MVC、日志与业务服务全部用 Z 源码实现。
+
+- **框架与业务全 Z 化**：参考 `code-stats-dev` 的 `com.omni.framework.{tomcat,spring,log,util}` 分层，用 Z 源码复刻 Catalina/Tomcat 容器、Spring 注解与 IoC/MVC、分级日志、工具库与 Z 内存数据库 `z.zdb`，仅依赖 `lib/z.jar`；业务层 10 个 `@RestController` 复刻 `zlang-web` 全部 26 个 `/api/*` 接口。
+- **改的是任意服务，而非局部规则**：控制器、Bean、业务逻辑、DAO 乃至框架组件本身都是 Z 类，因此都可通过 SQL 事务实时改类方法、对新请求立即生效，无需重编译与重启；校验失败一键回滚。
+- **一键启动**：Windows 双击 `run.bat`、IDEA 运行配置 `Zlib Web Demo` 或 `bash run.sh`，访问 `http://127.0.0.1:28080`（需 `--net --process --fs-root .` 显式授权）。
+
+## 👤 作者介绍
+
+**zhouzuoli（Gitee 昵称 zzli0）** · 主页：https://gitee.com/zhouzuoli
+
+以下概念、协议与项目均为作者本人提出或开发，仓库均在该 Gitee 账号下：
+
+| 类型 | 名称 | 简介 | 仓库 |
+| --- | --- | --- | --- |
+| 首创概念 | **事务式静态语言**（Transactional Static Language） | 静态类型检查 + 数据库级严格事务 + 运行中实时改类合入语言内核，世界第一门，即本仓库 `zlang` | [zlang](https://gitee.com/zhouzuoli/zlang) |
+| 提出协议 | **MUCP v1.0.0**（Model Unified Connection Protocol） | 面向 AI Agent / 模型运行时的统一接入控制协议：管「连得上、认证过、会话在、能力可移交」，补齐 MCP 之下的探测、驱动、登录与会话托管层，内置 4 类连接器与 45 个型号 | [mucp](https://gitee.com/zhouzuoli/mucp) |
+| 提出概念 | **WWAIC**（Whole-Week AI Engineering，全周项目 AI 工程） | 一周内将项目完整上下文一次性交给 AI、直接生成可运行完整系统的开发范式，首个实证为 CodeStats | [CodeStats](https://gitee.com/zhouzuoli/code-stats) |
+| 项目 | **CodeStats** | 完全自研的轻量级 Java Web 平台：Mini Tomcat / Mini Spring / Mini MVC / Mini MyBatis，集成 zdb、zlang 运行态、MUCP、AI Agent、3D 可视化与工具台 | [code-stats](https://gitee.com/zhouzuoli/code-stats) |
+| 项目 | **Omni Agent**（omni-code） | Spring Boot 后端驱动的 Java Agent：77 项自有 `domain.action` 能力、分层记忆、对抗验证与结构化 AST 编辑 | [omni-code](https://gitee.com/zhouzuoli/omni-code) |
+| 项目 | **zlib** | 纯 Z 源码实现的服务端框架（Tomcat / Spring / Log / Util / zdb）与完整 Web 演示台，任意 Z 服务可在线改写运行 | [zlib](https://gitee.com/zhouzuoli/zlib) |
+| 项目 | **zedit** | 纯 JS 零依赖统一前端基座：模型驱动块级编辑器 + Agent 流式对话工作台 + 可视化组件，单文件 `zedit.min.js` | [zedit](https://gitee.com/zhouzuoli/zedit) |
+| 项目 | **zlite** | 纯 JS 类 Vue 响应式前端框架：模板编译、组件化、路由、71 个 UI 组件与 107 枚 SVG 图标，单文件 `zlite.min.js` | [zlite](https://gitee.com/zhouzuoli/zlite) |
+| 项目 | **zlang** | Z 语言内核、214 个 Z 源码标准类、`ZEmbed` 嵌入式与 Spring 内嵌实时改类演示、Web 演示台 | [zlang](https://gitee.com/zhouzuoli/zlang) |
 
 ---
 
