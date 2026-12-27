@@ -356,59 +356,69 @@
     </div>
 
     <div class="embed-grid">
-      <section class="embed-card">
-        <div class="col-head">
-          <h3>① 默认 Z 脚本逻辑</h3>
-          <span class="badge" id="embedSourceVersion">--</span>
-        </div>
-        <div class="embed-hint">GET /embed/source · 启动时由 embed-init.sql 初始化，Catalog 渲染为当前正在执行的 Z 源码（SQL 改类后同步变化）</div>
-        <pre id="embedSource" class="embed-code">加载中…</pre>
-        <div class="col-head embed-subhead">
-          <h3>② 固定对象（带类信息）</h3>
-          <span class="badge" id="embedObjectBadge">--</span>
-        </div>
-        <div class="embed-hint">GET /embed/object · 外部按 OID + class 持有真实 ZObject 句柄</div>
-        <pre id="embedObject" class="embed-code">加载中…</pre>
-      </section>
+      <div class="embed-col">
+        <section class="embed-card">
+          <div class="col-head">
+            <h3>① 默认 Z 脚本逻辑</h3>
+            <span class="badge" id="embedSourceVersion">--</span>
+          </div>
+          <div class="embed-hint">GET /embed/source · 启动时由 embed-init.sql 初始化，Catalog 渲染为当前正在执行的 Z 源码（SQL 改类后同步变化）</div>
+          <pre id="embedSource" class="embed-code embed-fill">加载中…</pre>
+        </section>
+        <section class="embed-card">
+          <div class="col-head">
+            <h3>② 固定对象（带类信息）</h3>
+            <span class="badge" id="embedObjectBadge">--</span>
+          </div>
+          <div class="embed-hint">GET /embed/object · 外部按 OID + class 持有真实 ZObject 句柄</div>
+          <pre id="embedObject" class="embed-code embed-fill">加载中…</pre>
+        </section>
+      </div>
 
-      <section class="embed-card">
-        <div class="col-head">
-          <h3>③ 手动调用固定对象</h3>
-          <span class="badge">POST /embed/object/call</span>
-        </div>
-        <div class="embed-form">
-          <label>方法 <input id="embedCallMethod" class="embed-input" type="text" value="hello" spellcheck="false" /></label>
-          <label>参数(JSON 数组) <input id="embedCallArgs" class="embed-input" type="text" value='["Z"]' spellcheck="false" /></label>
-          <button id="embedCallBtn" class="btn primary mini">调用</button>
-        </div>
-        <pre id="embedCallResult" class="embed-result">// 点击「调用」执行默认 Z 方法</pre>
+      <div class="embed-col">
+        <section class="embed-card">
+          <div class="col-head">
+            <h3>③ 手动调用固定对象</h3>
+            <span class="badge">POST /embed/object/call</span>
+          </div>
+          <div class="embed-hint">按 OID 调用真实 ZObject；SQL 改类后无需重启，同一对象立即执行新逻辑</div>
+          <div class="embed-form">
+            <label>方法 <input id="embedCallMethod" class="embed-input" type="text" value="hello" spellcheck="false" /></label>
+            <label>参数(JSON 数组) <input id="embedCallArgs" class="embed-input" type="text" value='["Z"]' spellcheck="false" /></label>
+            <button id="embedCallBtn" class="btn primary mini">调用</button>
+          </div>
+          <pre id="embedCallResult" class="embed-result embed-fill">// 点击「调用」执行默认 Z 方法</pre>
+        </section>
+        <section class="embed-card">
+          <div class="col-head">
+            <h3>④ SQL 实时修改类方法</h3>
+            <span class="badge">POST /embed/sql</span>
+          </div>
+          <div class="embed-presets">
+            <button type="button" class="btn ghost mini" data-embedsql="v2">改方法 v2</button>
+            <button type="button" class="btn ghost mini" data-embedsql="v3">改方法 v3</button>
+            <button type="button" class="btn ghost mini" data-embedsql="rollback">事务回滚</button>
+            <button type="button" class="btn ghost mini" data-embedsql="reset">重置默认</button>
+          </div>
+          <textarea id="embedSql" class="embed-sql" spellcheck="false"></textarea>
+          <div class="embed-form">
+            <button id="embedSqlBtn" class="btn primary mini">执行 SQL</button>
+            <span class="muted">改完再调用同一 OID，验证执行修改后的方法</span>
+          </div>
+          <pre id="embedSqlResult" class="embed-result embed-fill">// SQL 执行结果</pre>
+        </section>
+      </div>
 
-        <div class="col-head embed-subhead">
-          <h3>④ SQL 实时修改类方法</h3>
-          <span class="badge">POST /embed/sql</span>
-        </div>
-        <div class="embed-presets">
-          <button type="button" class="btn ghost mini" data-embedsql="v2">改方法 v2</button>
-          <button type="button" class="btn ghost mini" data-embedsql="v3">改方法 v3</button>
-          <button type="button" class="btn ghost mini" data-embedsql="rollback">事务回滚</button>
-          <button type="button" class="btn ghost mini" data-embedsql="reset">重置默认</button>
-        </div>
-        <textarea id="embedSql" class="embed-sql" spellcheck="false"></textarea>
-        <div class="embed-form">
-          <button id="embedSqlBtn" class="btn primary mini">执行 SQL</button>
-          <span class="muted">改完再调用同一 OID，验证执行修改后的方法</span>
-        </div>
-        <pre id="embedSqlResult" class="embed-result">// SQL 执行结果</pre>
-      </section>
-
-      <section class="embed-card">
-        <div class="col-head">
-          <h3>⑤ 示例流程（真实请求 / 响应）</h3>
-          <button id="embedClearLogBtn" class="btn ghost mini">清空</button>
-        </div>
-        <div class="embed-hint">一键演示顺序：默认脚本 → 固定对象 → 默认调用 → SQL 改类 → 新源码 → 同一对象调用新方法</div>
-        <div id="embedFlow" class="embed-flow"><div class="muted empty">点击「▶ 一键演示完整流程」查看每一步真实接口调用与结果变化。</div></div>
-      </section>
+      <div class="embed-col embed-col-flow">
+        <section class="embed-card">
+          <div class="col-head">
+            <h3>⑤ 示例流程（真实请求 / 响应）</h3>
+            <button id="embedClearLogBtn" class="btn ghost mini">清空</button>
+          </div>
+          <div class="embed-hint">一键演示顺序：默认脚本 → 固定对象 → 默认调用 → SQL 改类 → 新源码 → 同一对象调用新方法</div>
+          <div id="embedFlow" class="embed-flow embed-fill"><div class="muted empty">点击「▶ 一键演示完整流程」查看每一步真实接口调用与结果变化。</div></div>
+        </section>
+      </div>
     </div>
   </section>
 

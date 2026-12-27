@@ -3,10 +3,17 @@
 > **首个把「程序」当作 SQL 数据来管理的语言内核**：类定义、方法体源码与对象实例统一进 SQL 数据平面，可查询、可改写、可版本化；`BEGIN/COMMIT/ROLLBACK` 对代码与数据提供严格语义事务回滚，使程序与 Agent 的低容错成本自迭代成为语言原生能力。Java 8 实现，214 个 Z 源码标准类内嵌于单个 `z.jar`。
 
 ![Java 8](https://img.shields.io/badge/Java-8%2B-blue)
+
 ![ZBC3 v9](https://img.shields.io/badge/ZBC3-v9-orange)
+
 ![标准库](https://img.shields.io/badge/z.stdlib-3.5.0%20%7C%20214%20classes-green)
+
 ![JUnit](https://img.shields.io/badge/JUnit-245%20passed-brightgreen)
+
 ![Z 测试](https://img.shields.io/badge/Z%20tests-61%20passed-brightgreen)
+
+
+
 ![License](https://img.shields.io/badge/License-Apache--2.0-blue)
 
 ---
@@ -19,10 +26,10 @@
 
 但**「能改」不等于「改完还能正确运行」**。大多数语言的动态修改能力之所以意义有限、实践中不敢用，卡在同一处：
 
-| 缺什么 | 后果 |
-|---|---|
-| **没有严格语义事务** | 改到一半出错，代码已变、对象已变，回不到上一个正确状态 |
-| **代码与对象状态分离** | 换了类或方法，堆里的老对象、GC、调用链是否还一致，只能靠宿主和开发者赌 |
+| 缺什么             | 后果                                       |
+| --------------- | ---------------------------------------- |
+| **没有严格语义事务**    | 改到一半出错，代码已变、对象已变，回不到上一个正确状态              |
+| **代码与对象状态分离**   | 换了类或方法，堆里的老对象、GC、调用链是否还一致，只能靠宿主和开发者赌     |
 | **缺少静态校验与版本控制** | 改完能否通过类型检查、改坏了退回哪个版本，没有语言级保证，失败命令还可能留下痕迹 |
 
 于是风险远大于收益，大家宁可「改文件 → 重新编译 → 重启部署」，动态性也就停留在少数场景。
@@ -45,52 +52,156 @@
 > 2. **严格语义事务回滚**：`BEGIN` 对代码与数据做同一份快照；`COMMIT` 先把所有类渲染成 Z 源码经 `Parser + Sema` 全量静态校验，再写 WAL、最后安装新状态并落快照；`ROLLBACK` 连同刚改的方法体一起回退，失败命令不写 WAL；
 > 3. **版本控制与低容错成本**：每次 DDL 递增类 `version`，`SHOW COMMANDS` 记录 `seq / schemaVersion / normalized` 可追溯重放，`CHECKPOINT` + WAL 支持重启恢复——程序（或驱动它的 Agent）可以大胆试错，失败一键回到上一个正确版本。
 
-| 语言 / 机制 | 代码能否像 SQL 数据一样查询与改写 | 代码变更能否与对象状态同事务回滚 | 变更是否带版本与可重放日志 |
-|---|---|---|---|
-| Java / .NET 热替换 | 否（ClassLoader / Agent 替换字节码，代码与堆分离） | 否 | 依赖外部构建与部署系统 |
-| Python / Lisp `eval` | 部分（可生成执行代码，但无统一的类结构数据平面） | 否 | 无 |
-| 数据库存储过程 | 是（SQL 管理） | 通常 DDL 自动提交，代码与数据难同事务 | 部分 |
-| **Z 语言** | **是（类、方法体源码、对象统一 SQL 数据平面）** | **是（严格快照事务 + WAL）** | **是（类 `version` + `SHOW COMMANDS` + 快照恢复）** |
+| 语言 / 机制              | 代码能否像 SQL 数据一样查询与改写                 | 代码变更能否与对象状态同事务回滚      | 变更是否带版本与可重放日志                               |
+| -------------------- | ----------------------------------- | --------------------- | ------------------------------------------- |
+| Java / .NET 热替换      | 否（ClassLoader / Agent 替换字节码，代码与堆分离） | 否                     | 依赖外部构建与部署系统                                 |
+| Groovy 动态脚本          | 部分（`GroovyShell` / `GroovyClassLoader` 加载脚本，无统一类数据平面） | 否（换 ClassLoader 后旧实例需重建/迁移） | 需自建脚本版本管理                           |
+| Python / Lisp `eval` | 部分（可生成执行代码，但无统一的类结构数据平面）            | 否                     | 无                                           |
+| 数据库存储过程              | 是（SQL 管理）                           | 通常 DDL 自动提交，代码与数据难同事务 | 部分                                          |
+| **Z 语言**             | **是（类、方法体源码、对象统一 SQL 数据平面）**        | **是（严格快照事务 + WAL）**   | **是（类 `version` + `SHOW COMMANDS` + 快照恢复）** |
 
-| # | 特殊能力 | 一句话 | 详细 |
-|---:|---|---|---|
-| **1** | **程序即 SQL 数据（首创定位）** | 类、方法体源码与对象统一进 SQL 数据平面，可查询、可改写、可持久化 | [详细](docs/Z-SUPERPOWERS.md) |
-| **2** | **程序自迭代 / Agent 自我进化** | 程序（或驱动它的 Agent）观测自己 → 改写自己 → 验证 → 提交或回滚，不重启、不重编译 | [示例](examples/self-evolution/README.md) |
-| **3** | **严格语义事务与版本控制** | `BEGIN/COMMIT/ROLLBACK` 同时覆盖类定义、方法体与对象堆；类 `version` + WAL 命令日志可追溯重放 | [详细](docs/Z-SUPERPOWERS.md) |
-| **4** | **切入式 / 嵌入式** | 737 KB 零依赖 `z.jar` 嵌入 Java 宿主，SQL 类与源码 `new` 的对象共享同一堆 | [详细](docs/Z-SUPERPOWERS.md) |
-| **5** | **脚本与源码直跑** | 不编译直接跑 `.z`，运行目录可热重载 | [详细](docs/Z-SUPERPOWERS.md) |
-| **6** | **统一交互** | Z + SQL 一体 cmd 终端、智能补全、运行态源码树与全局环境 | [详细](docs/Z-SUPERPOWERS.md) |
-| **7** | **单一内核三路径一致** | 编译执行 / 源码直跑 / SQL 热更新共用 AST、类型系统与对象堆 | [详细](docs/Z-SUPERPOWERS.md) |
-| **8** | **现代语法 + 内嵌标准库** | 类 Java 语法与 214 个 Z 源码标准类，单 jar 开箱即用 | [详细](docs/Z-SUPERPOWERS.md) |
-| **9** | **安全边界** | 文件与网络默认拒绝，宿主按目录/开关显式授权 | [详细](docs/Z-SUPERPOWERS.md) |
+|     # | 特殊能力                   | 一句话                                                                 | 详细                                      |
+| ----: | ---------------------- | ------------------------------------------------------------------- | --------------------------------------- |
+| **1** | **程序即 SQL 数据（首创定位）**   | 类、方法体源码与对象统一进 SQL 数据平面，可查询、可改写、可持久化                                 | [详细](docs/Z-SUPERPOWERS.md)             |
+| **2** | **程序自迭代 / Agent 自我进化** | 程序（或驱动它的 Agent）观测自己 → 改写自己 → 验证 → 提交或回滚，不重启、不重编译                    | [示例](examples/self-evolution/README.md) |
+| **3** | **严格语义事务与版本控制**        | `BEGIN/COMMIT/ROLLBACK` 同时覆盖类定义、方法体与对象堆；类 `version` + WAL 命令日志可追溯重放 | [详细](docs/Z-SUPERPOWERS.md)             |
+| **4** | **切入式 / 嵌入式**          | 737 KB 零依赖 `z.jar` 嵌入 Java 宿主，SQL 类与源码 `new` 的对象共享同一堆               | [详细](docs/Z-SUPERPOWERS.md)             |
+| **5** | **脚本与源码直跑**            | 不编译直接跑 `.z`，运行目录可热重载                                                | [详细](docs/Z-SUPERPOWERS.md)             |
+| **6** | **统一交互**               | Z + SQL 一体 cmd 终端、智能补全、运行态源码树与全局环境                                  | [详细](docs/Z-SUPERPOWERS.md)             |
+| **7** | **单一内核三路径一致**          | 编译执行 / 源码直跑 / SQL 热更新共用 AST、类型系统与对象堆                                | [详细](docs/Z-SUPERPOWERS.md)             |
+| **8** | **现代语法 + 内嵌标准库**       | 类 Java 语法与 214 个 Z 源码标准类，单 jar 开箱即用                                 | [详细](docs/Z-SUPERPOWERS.md)             |
+| **9** | **安全边界**               | 文件与网络默认拒绝，宿主按目录/开关显式授权                                              | [详细](docs/Z-SUPERPOWERS.md)             |
 
-**本页直接演示 3 个核心能力**（其余 6 项逐章配程序示例与真实效果见 [《Z 语言：静态类型语言内核与九项特殊能力》](docs/Z-SUPERPOWERS.md)）：
+## 首要演示：内嵌 + Spring 实时改类（接口不重启即运行新代码）
 
-### 演示 1 · SQL 实时修改：建类 → 加方法 → 立刻调用
+> **把 Z 当嵌入式运行时装进 Java / Spring 服务**：启动时用 SQL 初始化类与 Z 方法体，服务接口拿到带类信息的固定 ZObject 并手动调用；之后通过 SQL 接口改类方法，**同一个对象、同一个运行中的 HTTP 服务无需重启，下一次调用立即执行修改后的新代码**。
+
+![内嵌 tab：默认脚本 → SQL 改类 → 同一对象执行新代码](demos/screenshots/04-embed-live-reclass.png)
+
+### 1. 核心能力演示代码（Java 宿主 + SQL 改类）
+
+737 KB 零依赖 `z.jar` 直接嵌入，支持纯内存与指定路径持久化两种模式，共用同一套 API：
+
+```java
+import z.embed.ZEmbed;
+import z.runtime.ZObject;
+
+try (ZEmbed embed = ZEmbed.inMemory()) {            // 或 ZEmbed.persistent(Paths.get(".zrun-embed"))
+    // 启动 SQL 初始化：类定义 + Z 语言方法体（Z2 静态类型语法）
+    embed.sql("CREATE OR REPLACE CLASS Greeter (version int DEFAULT 1);"
+            + "ALTER CLASS Greeter ADD METHOD hello AS $$"
+            + "public String hello(String name) { return \"v\" + this.version + \": hello \" + name; }$$;");
+
+    ZObject obj = embed.newObject("Greeter");       // 宿主长期持有真实 ZObject 句柄 @1
+    System.out.println(embed.call(obj, "hello", "Z"));      // v1: hello Z
+
+    // 运行中通过 SQL 改类方法：经 Parser + Sema 全量校验后原子安装，对象不重建
+    embed.sql("CREATE OR REPLACE CLASS Greeter (version int DEFAULT 2);"
+            + "ALTER CLASS Greeter ADD METHOD hello AS $$"
+            + "public String hello(String name) { return \"v2: 你好 \" + name; }$$;"
+            + "ALTER CLASS Greeter ADD METHOD times AS $$"
+            + "public int times(int k) { return k * 2; }$$;");
+
+    System.out.println(embed.call(obj, "hello", "Z"));      // v2: 你好 Z（同一句柄，新逻辑）
+    System.out.println(embed.call(obj, "times", 21));       // 42（新增方法立即可用）
+}
+```
+
+完整可运行示例（双模式、多套实例并存、Web Session 持对象、事务回滚、GC 与重启恢复）：
 
 ```bash
-java -jar zlang-core/target/z.jar --sql --dir .zrun-quickstart \
-  "CREATE CLASS Counter (value int DEFAULT 10, step int DEFAULT 2); \
-   ALTER CLASS Counter ADD METHOD doubleValue AS \"public int doubleValue() { return this.value * 2; }\"; \
-   INSERT INTO Counter (value, step) VALUES (10, 2); \
-   RUN CLASS Counter CALL doubleValue(); \
-   SELECT value, step FROM Counter;"
+javac -cp zlang-core/target/z.jar -d target/embed-demo examples/embed/ZEmbedDemo.java
+java -Dsun.stdout.encoding=UTF-8 -cp "zlang-core/target/z.jar;target/embed-demo" ZEmbedDemo
 ```
+
+### 2. Spring 服务具体使用示例（`zlang-web` 已在运行）
+
+`ZEmbedService` 在 `@PostConstruct` 执行启动 SQL 并持有固定对象 `@1`；`ZEmbedController` 只做 HTTP 参数封装，语言、SQL 与存储规则全由 `zlang-core` 承担。
+
+`application.properties` 与 `embed-init.sql`：
+
+```properties
+z.embed.mode=${Z_EMBED_MODE:memory}       # memory 纯内存 | persistent 指定路径持久化
+z.embed.dir=${Z_EMBED_DIR:}
+z.embed.init-sql=${Z_EMBED_INIT_SQL:classpath:embed-init.sql}
+z.embed.fixed-class=Greeter
+```
+
+```sql
+CREATE OR REPLACE CLASS Greeter (version int DEFAULT 1);
+ALTER CLASS Greeter ADD METHOD hello AS $$public String hello(String name) { return "v" + this.version + ": hello " + name; }$$;
+```
+
+启动服务：`java -jar zlang-web/target/zlang-web-0.9.0-beta.jar`，浏览器打开 `http://localhost:8080` → 顶层「内嵌」页签，点「▶ 一键演示完整流程」即可按真实 HTTP 顺序执行 10 步并逐步查看请求/响应。等价接口链路：
+
+```bash
+# ① 接口拿到固定对象（带 class、oid、fields）；GET /embed/source 可看当前真实执行的 Z 源码
+curl -s http://127.0.0.1:8080/embed/object
+# {"ok":true,"object":{"oid":1,"class":"Greeter","fields":{"version":1}}}
+
+# ② 调用默认 Z 脚本逻辑
+curl -s -X POST http://127.0.0.1:8080/embed/object/call -H "Content-Type: application/json" \
+  -d '{"oid":1,"method":"hello","args":["Z"]}'
+# {"ok":true,"result":"v1: hello Z"}
+
+# ③ 不重启服务，用 SQL 实时修改类方法并新增方法
+curl -s -X POST http://127.0.0.1:8080/embed/sql -H "Content-Type: application/json" \
+  -d '{"sql":"CREATE OR REPLACE CLASS Greeter (version int DEFAULT 2); ALTER CLASS Greeter ADD METHOD hello AS $$public String hello(String name) { return \"v2: 你好 \" + name; }$$; ALTER CLASS Greeter ADD METHOD times AS $$public int times(int k) { return k * 2; }$$;"}'
+
+# ④ 同一 @1 对象立即执行修改后方法（无需重启、无需重新部署）
+curl -s -X POST http://127.0.0.1:8080/embed/object/call -H "Content-Type: application/json" \
+  -d '{"oid":1,"method":"hello","args":["Z"]}'
+# {"ok":true,"result":"v2: 你好 Z"}
+curl -s -X POST http://127.0.0.1:8080/embed/object/call -H "Content-Type: application/json" \
+  -d '{"oid":1,"method":"times","args":[21]}'
+# {"ok":true,"result":42}
+```
+
+> Windows Git Bash 的 curl 传中文可能按本地代码页编码，建议用 Postman / Node 等 UTF-8 客户端；页面内「一键演示」由浏览器 UTF-8 提交。完整接口清单见 [嵌入式 API](docs/EMBEDDED-API.md)。
+
+### 3. 为什么接口不需要重启就能跑新代码
 
 ```text
-CREATED Counter version=1
-ALTERED Counter version=2
-INSERTED 1
-RUN Counter.doubleValue -> 实例 1，成功 1，失败 0
-OID | status | result
-@1 | OK | 20
-value | step
-10 | 2
+启动 SQL (embed-init.sql)
+  → Catalog 结构化保存类 / 字段 / 方法体 Z 源码
+  → SchemaSource.renderClass 渲染为 Z 源码 → 同一 Parser + Sema + Interpreter 加载
+  → ZEmbedService 持有真实 ZObject @1（不是 JSON 快照、不是代理对象）
+运行期 POST /embed/sql
+  → SqlEngine：校验 → 事务副本 → 全量 Parser + Sema 静态校验 → 写 WAL → 原子安装新 ClassDef
+  → 仅替换方法定义并同步解释器类表；@1 的 OID 与字段值原样保留
+下一次 POST /embed/object/call
+  → 按 @1 找到同一对象 → 按最新 class version 分派 → 立即执行新 Z 方法体
 ```
 
-### 演示 2 · 严格语义事务与版本控制：改了代码也能一键回滚
+关键不变量：**代码与对象同处一套 ObjectTable / Catalog**，不是「重新编译 jar / 换 ClassLoader / 反序列化旧对象」；因此 OID、字段值、跨请求引用与事务边界都连续，HTTP 服务与接口地址始终在线。需要多租户或按 Session 隔离时，`ZEmbed.inMemory()` / `ZEmbed.persistent(path)` 可并存多套独立实例，互不干扰。
 
-保存为 `tx.sql` 后执行 `java -jar zlang-core/target/z.jar --sql --dir .zrun-tx --file tx.sql`，或直接粘贴到 Web 终端：
+### 4. 与 Groovy / 其他动态方案的便利性对比
+
+| 维度 | Java 热替换（JVM TI / Agent） | Groovy（`GroovyShell` / `GroovyClassLoader` / JSR-223） | Python `eval` / `exec` | 数据库存储过程 | **Z 内嵌 + SQL** |
+|---|---|---|---|---|---|
+| 改代码是否需重启 | 常需重启或受限重定义（结构/方法体变更受限） | 不需重启，但需重建脚本类或 ClassLoader | 不需重启 | `CREATE OR REPLACE` 不需重启 | **不需重启，一条 SQL 改类方法** |
+| 静态类型检查 | 编译期检查，热替换后一致性难保证 | 动态类型为主，错误多在运行期暴露 | 动态类型，运行期报错 | 取决于过程语言 | **提交前全 Catalog 经 Parser + Sema 静态校验** |
+| 代码与已有对象 | 老对象与新类版本兼容性需自行保证 | 换 ClassLoader 后旧实例与新类不兼容，要重建/迁移 | 无类/对象结构模型 | 代码与表数据分离 | **同一 `@1` 保留 OID 与字段值，按新版本分派** |
+| 事务与回滚 | 无语言级代码事务 | 无内建回滚，改坏需自行恢复脚本与实例 | 无 | 多数 DDL 自动提交，代码与数据难同事务 | **`BEGIN/COMMIT/ROLLBACK` 同时覆盖类、方法体、对象与 WAL** |
+| 版本与审计 | 依赖外部构建/发布系统 | 需自建脚本版本表 | 无 | 部分数据库支持 | **类 `version` + `SHOW COMMANDS` 可追溯重放，支持纯内存与持久化** |
+| 宿主集成成本 | 构建/Agent 链路复杂 | 额外依赖 Groovy 运行时与类库隔离 | 另起进程或嵌入解释器 | 需数据库与迁移工具 | **737 KB 零依赖 `z.jar`，`ZEmbed.inMemory()/persistent(Path)` 两行接入** |
+
+一句话：Groovy 解决的是「运行时能加载新脚本」，Z 进一步解决「**改代码和改对象在同一事务里可校验、可提交、可回滚，且老对象无需重建**」。
+
+### 5. SQL 命令改类的事务性场景
+
+Z 的 DDL 与普通数据操作共用同一份 `BEGIN / COMMIT / ROLLBACK` 快照，可把「改方法」与「改对象字段」放进同一个原子单元：
+
+```sql
+BEGIN;
+ALTER CLASS Greeter ADD METHOD times AS $$public int times(int k) { return k * 2; }$$;
+UPDATE Greeter SET version = 2 WHERE OID = @1;
+COMMIT;
+```
+
+- **提交时全量静态校验**：`COMMIT` 把 Catalog 全部类渲染为 Z 源码，交 `Parser + Sema` 检查；方法体有类型错误或语义不合法则整事务拒绝，类版本、方法体、`@1` 字段与 WAL 一起保持事务前状态；
+- **失败命令不留痕**：校验失败的语句不写 `commands.log` / WAL，不会污染重放与快照恢复；
+- **显式回滚**：`ROLLBACK` 丢弃事务工作副本，代码与对象同步回到上一个正确版本。保存为 `tx.sql` 后执行 `java -jar zlang-core/target/z.jar --sql --dir .zrun-tx --file tx.sql`，或直接粘贴到 Web 终端：
 
 ```sql
 CREATE OR REPLACE CLASS TxDemo (v int DEFAULT 1);
@@ -114,9 +225,33 @@ seq | schemaVersion | normalized
 2 | 1 | INSERT INTO TxDemo (v) VALUES (42)
 ```
 
-`ROLLBACK` 后类版本回到 1、刚加的方法消失，`SHOW COMMANDS` 里也没有失败事务的任何命令——**代码、对象、版本与 WAL 一起回退**，这正是「低容错成本」的语义保证。
+`ROLLBACK` 后类版本回到 1、刚加的方法消失，`SHOW COMMANDS` 里也没有事务内的任何命令——**代码、对象、版本与 WAL 一起回退**，这正是「低容错成本」与「程序自迭代」敢在运行中改写自己的语义保证。
 
-### 演示 3 · 程序自迭代：观测 → 改写 → 验证 → 提交
+### 延伸演示 · SQL 快速建类 + 程序自迭代
+
+建类 → 加方法 → 立刻调用（不嵌入宿主的独立 CLI 用法）：
+
+```bash
+java -jar zlang-core/target/z.jar --sql --dir .zrun-quickstart \
+  "CREATE CLASS Counter (value int DEFAULT 10, step int DEFAULT 2); \
+   ALTER CLASS Counter ADD METHOD doubleValue AS \"public int doubleValue() { return this.value * 2; }\"; \
+   INSERT INTO Counter (value, step) VALUES (10, 2); \
+   RUN CLASS Counter CALL doubleValue(); \
+   SELECT value, step FROM Counter;"
+```
+
+```text
+CREATED Counter version=1
+ALTERED Counter version=2
+INSERTED 1
+RUN Counter.doubleValue -> 实例 1，成功 1，失败 0
+OID | status | result
+@1 | OK | 20
+value | step
+10 | 2
+```
+
+程序自迭代：观测 → 改写 → 验证 → 提交，失败一键回退：
 
 ```bash
 java -jar zlang-core/target/z.jar --sql --dir .zrun-evolve \
@@ -132,9 +267,9 @@ BEGIN; ... 错误方法体 ...; ROLLBACK;
 @1 | OK | 30       <- 重试达标，再次提交，generation=2
 ```
 
-Agent 驱动的自我进化闭环见 [`AgentSelfEvolve.java`](examples/self-evolution/AgentSelfEvolve.java)：Agent 读 `DESCRIBE CLASS` + `RUN` 反馈生成补丁，交给同一个事务执行与验证，失败回滚，不留半截代码。完整三代示例与优势对比见 [程序自迭代示例](examples/self-evolution/README.md)。
+Agent 驱动的自我进化闭环见 [`AgentSelfEvolve.java`](examples/self-evolution/AgentSelfEvolve.java)：Agent 读 `DESCRIBE CLASS` + `RUN` 反馈生成补丁，交给同一个事务执行与验证，失败回滚，不留半截代码。完整三代示例与优势对比见 [程序自迭代示例](examples/self-evolution/README.md)。其余能力逐章配程序示例与真实效果见 [《Z 语言：静态类型语言内核与九项特殊能力》](docs/Z-SUPERPOWERS.md)。
 
-> 重跑演示前删除 `.zrun-quickstart` / `.zrun-tx` / `.zrun-evolve` 目录即可从干净状态开始。
+> 重跑演示前删除 `.zrun-quickstart` / `.zrun-tx` / `.zrun-evolve` 目录即可从干净状态开始；内嵌 tab 的「重置默认 / 事务回滚」按钮可在不删目录的情况下恢复初始状态。
 
 ---
 
@@ -188,13 +323,13 @@ flowchart TD
     D --> H["DependencyCache<br/>运行时 resolve 单个依赖，无引用卸载"]
 ```
 
-| 规则 | 行为 |
-|---|---|
-| 唯一与优先级 | 同包路径高优先级先占位，低优先级记入 `shadowed` 并从 app 源码剥离；同优先级重复报冲突，不静默覆盖 |
-| 生命周期 | 项目源码一次性全量加载、常驻不卸载、可 SQL 修改；依赖只建索引，运行时按需装载，对象 GC 后卸载 |
-| 只读 | `origin != APP` 强制 `readonly=true`；`z.std.*` 保留前缀兜底；`ClassDef` 5 字段是 SQL Catalog 投影 |
-| 兼容 | 旧 `.zclass` 缺元数据字段时补默认值；`project.manifest` 可校验依赖哈希 |
-| 导出 | `EXPORT PROJECT TO <dir> [INCLUDE DATA] [OVERWRITE]`：从 Catalog 单向导出 `.z` 源码树 + 清单，临时目录校验后原子替换 |
+| 规则     | 行为                                                                                            |
+| ------ | --------------------------------------------------------------------------------------------- |
+| 唯一与优先级 | 同包路径高优先级先占位，低优先级记入 `shadowed` 并从 app 源码剥离；同优先级重复报冲突，不静默覆盖                                     |
+| 生命周期   | 项目源码一次性全量加载、常驻不卸载、可 SQL 修改；依赖只建索引，运行时按需装载，对象 GC 后卸载                                           |
+| 只读     | `origin != APP` 强制 `readonly=true`；`z.std.*` 保留前缀兜底；`ClassDef` 5 字段是 SQL Catalog 投影           |
+| 兼容     | 旧 `.zclass` 缺元数据字段时补默认值；`project.manifest` 可校验依赖哈希                                            |
+| 导出     | `EXPORT PROJECT TO <dir> [INCLUDE DATA] [OVERWRITE]`：从 Catalog 单向导出 `.z` 源码树 + 清单，临时目录校验后原子替换 |
 
 ### 二、运行逻辑：常驻基类 + 按需依赖 + 共享对象堆与 GC
 
@@ -237,6 +372,7 @@ flowchart LR
 ```bash
 java -cp zlang-core/target/z.jar z.Launcher --project <目录或.zpak> [--lib <目录或.zpak>...]
 ```
+
 
 ### 三、修改类：权限 → 校验 → 事务 → 对象就地迁移
 
@@ -281,7 +417,11 @@ Windows PowerShell / CMD 使用 `.\mvnw.cmd clean verify`。Web 演示台：`jav
 
 ## Web 演示效果
 
-启动 Web 演示台后访问 `http://localhost:8080`，顶层提供「Z + SQL 交互终端」「运行态」「关于 Z」三个入口（详见 [docs/WEB-DEMO.md](docs/WEB-DEMO.md)）：
+启动 Web 演示台后访问 `http://localhost:8080`，顶层提供「Z + SQL 交互终端」「运行态」「内嵌」「关于 Z」四个入口（详见 [docs/WEB-DEMO.md](docs/WEB-DEMO.md)）：
+
+**内嵌 · 真实接口示例**：默认 Z 脚本与固定对象 `@1`、按 OID 手动调用、SQL 实时改类，一键演示完整链路并显示每步真实 `/embed/*` 请求与响应；改类后同一对象无需重启即执行新逻辑（接口详见 [嵌入式 API](docs/EMBEDDED-API.md)）。
+
+![内嵌 tab：SQL 改类后同一对象执行新代码](demos/screenshots/04-embed-live-reclass.png)
 
 **Z + SQL 交互终端 · 命令交互**：cmd 一体窗口，输入、回车、结果同窗口混排，查询表格由 `sw-table` 渲染；右侧「全局环境」实时显示 REPL 变量与运行态类。
 
@@ -302,6 +442,7 @@ Windows PowerShell / CMD 使用 `.\mvnw.cmd clean verify`。Web 演示台：`jav
 | 维度 | 能力 |
 |---|---|
 | **程序即 SQL 数据 + 严格语义事务（首创定位）** | 类定义、方法体源码与对象堆统一在 SQL 数据平面；`BEGIN/COMMIT/ROLLBACK` 同时覆盖代码与数据，类 `version` + WAL 命令日志可追溯重放；程序或 Agent 可观测自身、改写自身、验证后提交或回滚，失败一键回退（[示例](examples/self-evolution/README.md)） |
+| **内嵌 + Spring 实时改类（首要演示）** | `z.jar` 嵌入 Java/Spring，启动 SQL 初始化并固定持有 ZObject；HTTP 接口按 OID 调用，SQL 改类方法后同一对象无需重启即运行新代码；支持纯内存与指定路径持久化、多套实例并存（[示例](examples/embed/ZEmbedDemo.java) · [接口](docs/EMBEDDED-API.md)） |
 | 单一内核 | 类 Java 语法与历史 v1 语法解析到同一 AST，解释器与 ZBC3 字节码 VM 双模式逐字节一致 |
 | 现代语言特性 | 继承/接口/`default` 与 `static` 方法、泛型（通配符/diamond/有界）、嵌套类与匿名类、`enum`/`switch`、注解与元注解、Lambda 与函数式接口、`Stream`、varargs、multi-catch、受检异常强制检查、`assert`、`try-with-resources`、`synchronized` |
 | 标准库 | 214 个 Z 源码类：`std.lang`/`std.util`/`std.util.function`（Java 8 全部 43 个接口）/`std.time`（Java 8 日期时间）/`std.io`/`std.net`/`std.codec`/`std.regex`/`std.json`/`std.concurrent`/`std.reflect`/`std.test` 等，编译产物内嵌进 `z.jar` |
