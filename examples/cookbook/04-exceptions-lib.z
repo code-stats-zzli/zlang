@@ -1,0 +1,40 @@
+// 04 · 异常、枚举、注解与标准库容器
+import std.util.ArrayList;
+import std.util.HashMap;
+import std.time.LocalDate;
+
+enum Level { LOW, HIGH }
+
+@interface Tag { String value() default "x"; }
+
+@Tag(value = "demo")
+class Demo {
+    public int parse(String s) throws Exception {
+        if (s == null) {
+            throw new Exception("null input");
+        }
+        return s.length();
+    }
+}
+
+public static void main() {
+    ArrayList<String> list = new ArrayList<String>();
+    list.add("a");
+    list.add("b");
+    HashMap<String, Integer> map = new HashMap<String, Integer>();
+    map.put("k", 7);
+    print("list=" + list.size() + " first=" + list.get(0) + " map=" + map.get("k"));
+    LocalDate day = LocalDate.of(2026, 12, 27);
+    print("date=" + day.getYear() + "-" + day.getMonth() + "-" + day.getDayOfMonth());
+
+    try {
+        Demo d = new Demo();
+        print("len=" + d.parse("ZLang"));
+        throw new Exception("boom");
+    } catch (Exception e) {
+        print("caught=" + e.getMessage());
+    } finally {
+        print("finally");
+    }
+    print("level=" + Level.HIGH.ordinal());
+}

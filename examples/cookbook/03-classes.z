@@ -1,0 +1,39 @@
+// 03 · 类、构造器重载、继承、重写、接口、抽象类、泛型、数组
+interface Named {
+    String name();
+}
+
+abstract class Animal implements Named {
+    protected String name;
+    public Animal(String name) { this.name = name; }
+    public String name() { return this.name; }
+    public abstract String speak();
+}
+
+class Dog extends Animal {
+    private int age;
+    public Dog(String name) { this(name, 1); }             // this(...) 委托
+    public Dog(String name, int age) {
+        super(name);
+        this.age = age;
+    }
+    public String speak() { return "wang " + this.name + " " + this.age; }
+}
+
+final class Box<T> {
+    private T value;
+    public Box(T value) { this.value = value; }
+    public T get() { return this.value; }
+}
+
+public static void main() {
+    Animal a = new Dog("Rex", 3);
+    print(a.name() + " -> " + a.speak());
+
+    Box<String> box = new Box<String>("Z");
+    print("generic=" + box.get());
+
+    int[] nums = new int[3];
+    nums[0] = 7;
+    print("array=" + nums[0] + " len=" + nums.length);
+}

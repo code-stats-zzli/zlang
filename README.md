@@ -485,7 +485,7 @@ Windows PowerShell / CMD 使用 `.\mvnw.cmd clean verify`。Web 演示台：`jav
 | 你是… | 从这里开始 |
 |---|---|
 | 第一次使用 | [快速开始](docs/QUICKSTART.md) · [语言与 SQL 特性全览](docs/FEATURES.md) |
-| 查命令 / 示例 | [CLI 参考](docs/CLI-REFERENCE.md) · [示例清单](examples/README.md) · [Web 演示台](docs/WEB-DEMO.md) |
+| 查命令 / 示例 | [CLI 参考](docs/CLI-REFERENCE.md) · [语法与 SQL 完整示例手册](docs/Z-SYNTAX-SQL-COOKBOOK.md) · [示例清单](examples/README.md) · [Web 演示台](docs/WEB-DEMO.md) |
 | 集成到宿主 | [嵌入式 API（纯内存 / 指定路径持久化）](docs/EMBEDDED-API.md) · [公共 API 稳定性政策](docs/API-STABILITY.md) · [架构总览](docs/ARCHITECTURE.md) |
 | 参与贡献 | [贡献指南](CONTRIBUTING.md) · [AI 维护规则](AGENTS.md) · [文档索引](docs/README.md) |
 

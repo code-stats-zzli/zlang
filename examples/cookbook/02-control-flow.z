@@ -1,0 +1,49 @@
+// 02 · 分支、循环、增强 for、switch、break / continue
+public static void main() {
+    int n = 0;
+    if (n > 0) {
+        print("positive");
+    } else if (n < 0) {
+        print("negative");
+    } else {
+        print("zero");
+    }
+
+    int i = 0;
+    while (i < 3) {
+        print("while " + i);
+        i++;
+    }
+
+    for (int k = 0; k < 4; k++) {
+        if (k == 2) {
+            continue;
+        }
+        print("for " + k);
+    }
+
+    int j = 0;
+    do {
+        print("do " + j);
+        j++;
+    } while (j < 2);
+
+    int[] arr = new int[3];
+    arr[0] = 10;
+    arr[1] = 20;
+    arr[2] = 30;
+    for (int v : arr) {
+        print("arr " + v);
+    }
+
+    switch (arr[1]) {
+        case 10:
+            print("ten");
+            break;
+        case 20:
+            print("twenty");
+            break;
+        default:
+            print("other");
+    }
+}

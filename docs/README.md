@@ -10,9 +10,11 @@
 | [快速开始](QUICKSTART.md) | 环境要求、构建、30 秒体验、源码直跑 / 编译执行 / SQL 热改最小路径 |
 | [语言与 SQL 特性全览](FEATURES.md) | 单一内核、核心特点、类 Java 语法、SQL 语法、标准库清单、并发与安全边界 |
 | [CLI 参考](CLI-REFERENCE.md) | 全部命令行入口、SQL 控制台实操、IntelliJ IDEA 运行配置 |
+| [Z 语言语法、操作与 SQL 操作完整示例手册](Z-SYNTAX-SQL-COOKBOOK.md) | 以可运行示例覆盖 Z 语法（类型/运算/控制流/类/异常/标准库/泛型/注解/Lambda）、SQL 全命令、Z + SQL 混用与实测边界 |
 | [示例清单](../examples/README.md) | 按能力分类的示例、运行命令与 v1 兼容示例说明 |
 | [Web 演示台](WEB-DEMO.md) | HTML/JS 演示台功能与 REST API 列表 |
 | [Z 语言推荐文章](RECOMMEND-ARTICLE.md) | 可发布的完整推荐稿：程序即 SQL 数据、严格语义事务、三段实跑与横向对比 |
+| [CSDN 推文稿](CSDN-POST.md) | 内嵌 + Spring 实时改类演示、Groovy 与其他语言对比、适用场景与缺点边界 |
 
 ## 贡献者
 

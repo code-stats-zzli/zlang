@@ -1,0 +1,25 @@
+// 01 · 八种基础类型、变量、字面量、运算符与 checked 类型转换
+public static void main() {
+    byte b = 1;
+    short s = 2;
+    int i = b + s;             // 小类型自动提升为 int
+    long l = i + 3L;
+    float f = 1.5f;
+    double d = f + 2.0d;
+    char c = 'A';
+    boolean ok = true;
+    String text = "Z" + "SQL";
+    int inferred = 42;         // 显式类型声明（推荐）
+
+    print("byte=" + b + " short=" + s + " int=" + i + " long=" + l);
+    print("float=" + f + " double=" + d + " char=" + c + " bool=" + ok);
+    print("string=" + text + " value=" + inferred);
+
+    int sum = 10 + 3 * 2 - 4 / 2;
+    int mod = 10 % 3;
+    int ternary = (sum > 10) ? 1 : 0;
+    int bit = (6 & 3) | (1 << 2) ^ 1;
+    sum += 2;
+    print("sum=" + sum + " mod=" + mod + " ternary=" + ternary + " bit=" + bit);
+    print("cmp=" + (sum >= 12) + " logic=" + (ok && sum > 0 || false));
+}

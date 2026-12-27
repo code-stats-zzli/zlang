@@ -1,0 +1,32 @@
+// 05 · 函数重载、递归、静态块、synchronized、Lambda 与注解读取
+import std.util.function.Function;
+import std.reflect.Annotations;
+
+@interface Label { String value() default "none"; }
+
+@Label(value = "accumulator")
+class Accumulator {
+    private static int total = 0;
+    static { total = 10; }
+
+    public static int add(int a) {
+        total += a;
+        return total;
+    }
+
+    public static int add(int a, int b) { return add(a + b); }   // 重载
+    public static int sumTo(int n) { return n <= 1 ? 1 : n + sumTo(n - 1); } // 递归
+    public int current() {
+        synchronized (this) { return total; }                   // 同步块
+    }
+}
+
+public static void main() {
+    print("overload=" + Accumulator.add(2, 3));
+    print("static=" + new Accumulator().current());
+    print("recursion=" + Accumulator.sumTo(5));
+
+    Function<String, Integer> len = (String s) -> s.length();
+    print("lambda=" + len.apply("ZLang"));
+    print("annotation=" + Annotations.value("Accumulator", "Label", "value"));
+}
