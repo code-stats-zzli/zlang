@@ -1,0 +1,68 @@
+# Z 语言嵌入式 API：纯内存 / 指定路径持久化双模式
+
+> 面向 Java 宿主与 Web 服务：不启动进程、不依赖 Web 容器，直接把 Z 函数、类、对象与动态修改能力嵌入宿主 JVM。
+
+## 入口
+
+```java
+import z.embed.ZEmbed;
+import z.runtime.ZObject;
+
+// 模式一：纯内存，零文件写入，进程结束即释放
+ZEmbed mem = ZEmbed.inMemory();
+
+// 模式二：指定路径持久化，类定义/对象/WAL/快照落盘，重启可恢复
+ZEmbed disk = ZEmbed.persistent(Paths.get("data/zruntime"));
+```
+
+两种模式共享同一套 `ZEmbed` API 与 `SqlEngine` 数据平面语义，仅存储后端不同。
+
+## 核心能力
+
+| 方法 | 说明 |
+|---|---|
+| `load(String source)` | 加载 Z 顶层函数与类，进入同一对象表 |
+| `invoke(String fn, Object... args)` | 调用顶层 Z 函数 |
+| `newObject(String cls, Object... args)` | 创建 Z 对象并返回真实 `ZObject` 句柄给宿主持有 |
+| `call(ZObject, String method, Object... args)` | 对已持有对象调用实例方法 |
+| `callStatic` / `get` / `set` | 静态方法调用与字段读写 |
+| `bind(String name, Object value)` / `eval(String stmt)` | 把宿主对象绑定进 Z 会话并执行语句 |
+| `redefine(String cls, String source)` | 动态替换类定义；**已持有对象不重建**，按最新类分派 |
+| `sql(String sql)` | 数据平面 SQL：`CREATE/ALTER/DROP CLASS`、`INSERT/UPDATE/DELETE`、`CALL/RUN`、`BEGIN/COMMIT/ROLLBACK` |
+| `get(long oid)` / `oid(ZObject)` | 按 OID 找回对象（事务提交后可刷新旧句柄） |
+| `collect()` / `close()` | 触发 GC / 持久化模式写整状态快照 |
+
+## Web 持有对象与动态改类
+
+```java
+// Web Session 中跨请求持有同一个 ZObject
+Map<String, ZObject> session = new HashMap<>();
+ZObject counter = embed.newObject("Counter", 10);
+session.put("counter", counter);
+
+// 运行时改类：同一对象句柄立即获得新方法
+embed.redefine("Counter",
+    "public class Counter {\n"
+    + "  public int value;\n"
+    + "  public Counter(int v) { this.value = v; }\n"
+    + "  public int times(int k) { return this.value * k; }\n"
+    + "}");
+int result = (int) embed.call(session.get("counter"), "times", 3); // 30
+```
+
+实现基础：`ZEngine.withStore(out, () -> sql.store())` 让源码解释器与数据平面共享同一 `ObjectTable`；`redefine` 先由 `SqlEngine` 用 `Parser + Sema` 校验（持久化模式同步写 WAL），再通过 `repl().syncClasses` 原子替换解释器和 Sema 会话中的类定义，因此对象身份与字段值保持不变。
+
+## 事务语义
+
+- 非事务 DDL/DML 直接作用于活动对象表，持有的 `ZObject` 引用始终有效。
+- `BEGIN` 会建立对象表副本；`COMMIT` 后活动对象表替换，旧句柄应按 `oid` 通过 `embed.get(oid)` 刷新；`ROLLBACK` 丢弃副本，活动对象与句柄不变。
+
+## 完整可运行示例
+
+[`examples/embed/ZEmbedDemo.java`](../examples/embed/ZEmbedDemo.java) 演示两种模式、Web 会话持有对象、改类后调用新方法、SQL 事务回滚、GC 保活与重启恢复：
+
+```bash
+./mvnw -pl zlang-core package -DskipTests
+javac -cp zlang-core/target/z.jar -d target/embed-demo examples/embed/ZEmbedDemo.java
+java -Dsun.stdout.encoding=UTF-8 -cp "zlang-core/target/z.jar;target/embed-demo" ZEmbedDemo
+```
