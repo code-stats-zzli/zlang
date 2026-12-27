@@ -56,6 +56,33 @@ public final class ZEmbedDemo {
         demo("模式一：纯内存（inMemory）", ZEmbed.inMemory(), null);
         demo("模式二：指定路径持久化（persistent）", ZEmbed.persistent(dataDir), dataDir);
         if (dataDir != null) reopenDemo(dataDir);
+        multiInstanceDemo();
+    }
+
+    /** 多套并存：ZEmbed 不是全局单例，每个实例拥有独立的类表、对象表、函数与持久化目录。 */
+    private static void multiInstanceDemo() throws IOException {
+        System.out.println("\n========== 多套并存（按租户 / Session 各持一套） ==========");
+        try (ZEmbed tenantA = ZEmbed.inMemory(); ZEmbed tenantB = ZEmbed.inMemory()) {
+            tenantA.load("public static int twice(int x) { return x * 2; }");
+            tenantB.load("public static int twice(int x) { return x * 3; }");
+            tenantA.redefine("Counter", COUNTER_V1);
+            tenantB.redefine("Counter",
+                    "public class Counter {\n"
+                    + "  public int value;\n"
+                    + "  public Counter(int v) { this.value = v; }\n"
+                    + "  public int times(int k) { return this.value * k; }\n"
+                    + "}");
+            ZObject a = tenantA.newObject("Counter", 10);
+            ZObject b = tenantB.newObject("Counter", 100);
+            System.out.println("同名函数: A=" + tenantA.invoke("twice", 21)
+                    + ", B=" + tenantB.invoke("twice", 21));
+            System.out.println("同名类/同 OID: A bump()=" + tenantA.call(a, "bump")
+                    + ", B times(2)=" + tenantB.call(b, "times", 2)
+                    + ", 同一句柄? " + (a == b));
+            tenantA.redefine("Counter", COUNTER_V2);
+            System.out.println("A 单独改类后 label()=" + tenantA.call(a, "label")
+                    + "；B 仍无 label，调用将抛 IllegalStateException");
+        }
     }
 
     /** 用 Map 模拟 Web Session：服务端跨请求持有同一个 ZObject 真实句柄。 */

@@ -17,6 +17,27 @@ ZEmbed disk = ZEmbed.persistent(Paths.get("data/zruntime"));
 
 两种模式共享同一套 `ZEmbed` API 与 `SqlEngine` 数据平面语义，仅存储后端不同。
 
+## 多套并存（非全局单例）
+
+`ZEmbed` 是**实例级**运行时，不是全局单例。每个实例各自拥有独立的 `SqlEngine`（Catalog、ObjectStore、WAL、Snapshot）、`ZEngine`（Sema.Session、Interpreter、ObjectHeap、NativeRegistry），因此可以按租户、Web Session 或业务域同时创建多套，互不干扰：
+
+```java
+Map<String, ZEmbed> runtimes = new HashMap<>();
+runtimes.put("tenant-a", ZEmbed.persistent(Paths.get("data/tenant-a")));
+runtimes.put("tenant-b", ZEmbed.persistent(Paths.get("data/tenant-b")));
+runtimes.put("ephemeral", ZEmbed.inMemory());
+
+// 同名类、同名函数、同名 OID 在各套之间完全隔离
+runtimes.get("tenant-a").redefine("Counter", sourceA);
+runtimes.get("tenant-b").redefine("Counter", sourceB);
+ZObject oa = runtimes.get("tenant-a").newObject("Counter", 10);
+ZObject ob = runtimes.get("tenant-b").newObject("Counter", 100);
+```
+
+- 同名类可定义不同字段与方法；A 的 `redefine` 不影响 B 已持有的对象。
+- 两套实例各自从 OID `@1` 开始，`ZObject` 句柄不可跨实例混用。
+- 持久化模式须为每套指定不同目录；同一目录同一时刻只应打开一套，避免 WAL 竞争。
+
 ## 核心能力
 
 | 方法 | 说明 |
@@ -59,7 +80,7 @@ int result = (int) embed.call(session.get("counter"), "times", 3); // 30
 
 ## 完整可运行示例
 
-[`examples/embed/ZEmbedDemo.java`](../examples/embed/ZEmbedDemo.java) 演示两种模式、Web 会话持有对象、改类后调用新方法、SQL 事务回滚、GC 保活与重启恢复：
+[`examples/embed/ZEmbedDemo.java`](../examples/embed/ZEmbedDemo.java) 演示两种模式、多套实例并存、Web 会话持有对象、改类后调用新方法、SQL 事务回滚、GC 保活与重启恢复：
 
 ```bash
 ./mvnw -pl zlang-core package -DskipTests
