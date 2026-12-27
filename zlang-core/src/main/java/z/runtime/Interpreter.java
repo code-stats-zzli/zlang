@@ -417,9 +417,9 @@ public final class Interpreter {
         if (cls == null) throw new IllegalStateException("未定义类: " + object.className);
         ensureInitialized(cls.name);
         Ast.MethodDecl m = selectMethod(cls, name, args, false);
-        // 沿父类解析到类库签名方法（只有签名、无源码体）时，交由类库虚拟机执行。
-        if ((m == null || m.body == null) && bridge != null) return bridge.callMethod(object, name, args);
         if (m == null) throw new IllegalStateException(cls.name + " 没有匹配的方法 " + name);
+        // 沿父类解析到类库签名方法（只有签名、无源码体）时，交由类库虚拟机执行。
+        if (m.body == null && bridge != null) return bridge.callMethod(object, name, args);
         return call(m, object, args);
     }
 
