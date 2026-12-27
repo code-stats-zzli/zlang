@@ -57,4 +57,16 @@ class ZEngineObjectHandleTest {
         engine.setField(box, "n", 9);
         assertEquals(9, engine.invoke("read", box));
     }
+
+    @Test
+    void javaStringArgumentsAreAdaptedToZString() {
+        ZEngine engine = ZEngine.create();
+        engine.loadSource(
+                "public class Greeter { public String hello(String name) { return \"hello \" + name; } }\n"
+                + "public static String greet(String name) { return \"hi \" + name; }\n"
+                + "public static void main() {}");
+        ZObject greeter = engine.newObject("Greeter");
+        assertEquals("hello Java", String.valueOf(engine.callMethod(greeter, "hello", "Java")));
+        assertEquals("hi Java", String.valueOf(engine.invoke("greet", "Java")));
+    }
 }

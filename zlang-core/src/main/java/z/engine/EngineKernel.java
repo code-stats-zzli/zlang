@@ -16,6 +16,7 @@ import z.runtime.ObjectHeap;
 import z.runtime.ObjectTable;
 import z.runtime.StaticStore;
 import z.runtime.ZObject;
+import z.runtime.ZString;
 import z.vm.Vm;
 
 import java.nio.file.Path;
@@ -373,12 +374,24 @@ final class EngineKernel {
         });
     }
 
+    /** 宿主传入的 Java String 归一化为共享对象表中的 ZString，以匹配 Z 的 String 参数类型。 */
+    private List<Object> adaptArgs(Object... args) {
+        List<Object> argv = new ArrayList<>();
+        ObjectTable table = storeSupplier == null ? null : storeSupplier.get();
+        for (Object a : args) {
+            if (a instanceof String) {
+                argv.add(table == null ? new ZString(0, (String) a) : table.intern((String) a));
+            } else {
+                argv.add(a);
+            }
+        }
+        return argv;
+    }
+
     Object invoke(String name, Object... args) {
         return gate.read(() -> {
             requireLoaded();
-            List<Object> argv = new ArrayList<>();
-            for (Object a : args) argv.add(a);
-            return interpreter.callFunction(name, argv);
+            return interpreter.callFunction(name, adaptArgs(args));
         });
     }
 
@@ -386,7 +399,7 @@ final class EngineKernel {
     ZObject newObject(String className, Object... args) {
         return gate.read(() -> {
             requireLoaded();
-            return interpreter.newObject(className, Arrays.asList(args));
+            return interpreter.newObject(className, adaptArgs(args));
         });
     }
 
@@ -394,7 +407,7 @@ final class EngineKernel {
     Object callMethod(ZObject object, String method, Object... args) {
         return gate.read(() -> {
             requireLoaded();
-            return interpreter.callMethod(object, method, Arrays.asList(args));
+            return interpreter.callMethod(object, method, adaptArgs(args));
         });
     }
 
@@ -402,7 +415,7 @@ final class EngineKernel {
     Object callStatic(String className, String method, Object... args) {
         return gate.read(() -> {
             requireLoaded();
-            return interpreter.callStatic(className, method, Arrays.asList(args));
+            return interpreter.callStatic(className, method, adaptArgs(args));
         });
     }
 
