@@ -24,19 +24,26 @@ public final class RuntimeDirectory {
     public final CommandLog log;
     public final Snapshot snapshot;
     private final Path meta;
+    private final boolean persist;
 
     public RuntimeDirectory(Path root) {
+        this(root, true);
+    }
+
+    /** persist=false 时目录仅作逻辑标识，catalog/data/WAL/snapshot 全在内存，不写任何文件。 */
+    public RuntimeDirectory(Path root, boolean persist) {
         this.root = root;
+        this.persist = persist;
         this.catalogDir = root.resolve("catalog");
         this.dataDir = root.resolve("data");
-        this.log = new CommandLog(root);
-        this.snapshot = new Snapshot(root);
+        this.log = new CommandLog(root, persist);
+        this.snapshot = new Snapshot(root, persist);
         this.meta = root.resolve("meta.properties");
     }
 
     /** 清空运行目录（用于 --fresh 从干净状态开始），保留根目录本身。 */
     public void clear() throws IOException {
-        if (!Files.exists(root)) return;
+        if (!persist || !Files.exists(root)) return;
         if (root.toAbsolutePath().normalize().getNameCount() == 0) {
             throw new IOException("拒绝清空文件系统根目录");
         }
@@ -49,12 +56,14 @@ public final class RuntimeDirectory {
     }
 
     public void initialize() throws IOException {
+        if (!persist) return;
         Files.createDirectories(catalogDir);
         Files.createDirectories(dataDir);
         if (!Files.isRegularFile(meta)) writeMeta(1);
     }
 
     private void writeMeta(long seq) throws IOException {
+        if (!persist) return;
         Properties props = new Properties();
         props.setProperty("format", FORMAT_VERSION);
         props.setProperty("lastSeq", String.valueOf(seq));
@@ -70,6 +79,10 @@ public final class RuntimeDirectory {
 
     /** 打开并恢复：优先快照，再重放日志中 seq 之后的命令（重放由调用方执行，这里返回待重放命令）。 */
     public Restored open() throws IOException {
+        if (!persist) {
+            return new Restored(new Catalog(), new ObjectStore(),
+                    java.util.Collections.emptyList(), 0);
+        }
         initialize();
         Snapshot.Data snap = snapshot.read();
         Catalog catalog = snap == null ? new Catalog() : snap.catalog;
@@ -80,6 +93,7 @@ public final class RuntimeDirectory {
 
     /** 把当前状态落盘：类定义逐个写 catalog/*.zclass，对象写 data/*.zdata，并更新 meta。 */
     public void persist(Catalog catalog, ObjectStore store, long logSeq) throws IOException {
+        if (!persist) return;
         initialize();
         for (ClassDef def : catalog.all()) {
             Files.write(catalogDir.resolve(def.name + ".zclass"),

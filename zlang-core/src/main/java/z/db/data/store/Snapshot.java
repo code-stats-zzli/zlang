@@ -12,9 +12,16 @@ public final class Snapshot {
     public static final String FILE = "snapshot.zsnap";
 
     private final Path file;
+    private final boolean persist;
 
     public Snapshot(Path directory) {
+        this(directory, true);
+    }
+
+    /** persist=false 时快照读写均为空操作。 */
+    public Snapshot(Path directory, boolean persist) {
         this.file = directory.resolve(FILE);
+        this.persist = persist;
     }
 
     public Path file() {
@@ -22,10 +29,11 @@ public final class Snapshot {
     }
 
     public boolean exists() {
-        return Files.isRegularFile(file);
+        return persist && Files.isRegularFile(file);
     }
 
     public void write(Catalog catalog, ObjectStore store, long logSeq) throws IOException {
+        if (!persist) return;
         Files.createDirectories(file.getParent());
         Map<String, Object> root = new LinkedHashMap<>();
         root.put("logSeq", logSeq);

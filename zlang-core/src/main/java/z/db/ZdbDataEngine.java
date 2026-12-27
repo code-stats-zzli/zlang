@@ -53,6 +53,11 @@ public final class ZdbDataEngine implements Closeable {
         return open(runtimeDir);
     }
 
+    /** 纯内存统一引擎：关系表与对象数据面板均不落盘。 */
+    public static ZdbDataEngine openInMemory() throws IOException {
+        return new ZdbDataEngine(ZdbEngine.openInMemory(), SqlEngine.openInMemory());
+    }
+
     /** 对象数据面板引擎（CREATE CLASS / INSERT / CALL / RUN / 事务 / 持久化）。 */
     public SqlEngine data() {
         return dataEngine;

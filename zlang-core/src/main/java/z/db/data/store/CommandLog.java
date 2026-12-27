@@ -15,9 +15,17 @@ public final class CommandLog {
     public static final String FILE = "commands.log";
 
     private final Path file;
+    private final boolean persist;
+    private final List<Entry> memory = new ArrayList<>();
 
     public CommandLog(Path directory) {
+        this(directory, true);
+    }
+
+    /** persist=false 时 WAL 仅保存在内存列表，不接触文件系统。 */
+    public CommandLog(Path directory, boolean persist) {
         this.file = directory.resolve(FILE);
+        this.persist = persist;
     }
 
     public Path file() {
@@ -25,13 +33,18 @@ public final class CommandLog {
     }
 
     public synchronized long append(String normalized, long schemaVersion) throws IOException {
-        Files.createDirectories(file.getParent());
         long seq = lastSeq() + 1;
+        String ts = java.time.Instant.now().toString();
+        if (!persist) {
+            memory.add(new Entry(seq, schemaVersion, normalized, ts));
+            return seq;
+        }
+        Files.createDirectories(file.getParent());
         Map<String, Object> entry = new LinkedHashMap<>();
         entry.put("seq", seq);
         entry.put("schemaVersion", schemaVersion);
         entry.put("normalized", normalized);
-        entry.put("ts", java.time.Instant.now().toString());
+        entry.put("ts", ts);
         String line = Json.stringify(entry) + "\n";
         Files.write(file, line.getBytes(StandardCharsets.UTF_8), StandardOpenOption.CREATE,
                 StandardOpenOption.APPEND);
@@ -45,6 +58,10 @@ public final class CommandLog {
 
     public synchronized List<Entry> readAll() {
         List<Entry> entries = new ArrayList<>();
+        if (!persist) {
+            entries.addAll(memory);
+            return entries;
+        }
         if (!Files.isRegularFile(file)) return entries;
         try {
             for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
@@ -71,11 +88,17 @@ public final class CommandLog {
         public final long seq;
         public final long schemaVersion;
         public final String normalized;
+        public final String ts;
 
         public Entry(long seq, long schemaVersion, String normalized) {
+            this(seq, schemaVersion, normalized, "");
+        }
+
+        public Entry(long seq, long schemaVersion, String normalized, String ts) {
             this.seq = seq;
             this.schemaVersion = schemaVersion;
             this.normalized = normalized;
+            this.ts = ts;
         }
     }
 }

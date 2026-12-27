@@ -77,6 +77,19 @@ public final class SqlEngine {
         return open(directory, null);
     }
 
+    /** 纯内存打开：类定义、对象、WAL 与快照全部保存在 JVM 内存，不创建任何文件。 */
+    public static SqlEngine openInMemory(Consumer<String> out) throws IOException {
+        SqlEngine engine = new SqlEngine(new RuntimeDirectory(Paths.get("."), false), out);
+        engine.catalog = new Catalog();
+        engine.store = new ObjectStore();
+        engine.logSeq = 0;
+        return engine;
+    }
+
+    public static SqlEngine openInMemory() throws IOException {
+        return openInMemory(null);
+    }
+
     public Catalog catalog() { return activeCatalog(); }
     public ObjectStore store() { return activeStore(); }
     public long logSeq() { return logSeq; }
