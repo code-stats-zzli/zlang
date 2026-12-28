@@ -12,6 +12,34 @@
 ![Z 测试](https://img.shields.io/badge/Z%20tests-61%20passed-brightgreen)
 ![License](https://img.shields.io/badge/License-Apache--2.0-blue)
 
+## 当前版本（v0.9.1-beta）：定位与能力
+
+**定位**：Z 语言（事务型静态语言，TSL）公开测试版，**当前由 Java 8 实现内核与运行时**。它不是「Java 的脚本规则引擎」，而是一门可独立运行、可嵌入宿主、可在运行中安全演化的静态类型语言内核。当前版本聚焦把「静态校验 + 事务化在线改类 + 嵌入式运行」这条主链路做通、做实、可验证。
+
+| 维度 | 当前版本已实现 |
+| --- | --- |
+| 语言内核 | 8 种基础类型、类 / 接口 / 继承 / 泛型 / 受检异常 / Lambda / 注解；`Parser + Sema` 静态类型检查；214 个 Z 源码标准类内嵌于单个 `z.jar`（零第三方依赖） |
+| 双执行路径 | 源码直跑（`Interpreter`）与编译执行（`Compiler → ZBC3 v9 → Vm`）共享同一 `ObjectTable`，结果一致 |
+| 事务型静态语言（TSL） | 类定义、方法体源码与对象堆同处 SQL 数据平面；`BEGIN/COMMIT/ROLLBACK` 严格快照事务 + WAL + 快照恢复；`COMMIT` 前全量静态校验，失败一键回滚，老对象 OID 与字段值不变、服务不重启 |
+| 嵌入式与 Spring | `ZEmbed` 统一 `inMemory()` / `persistent(Path)`，支持多套独立实例；启动 SQL 初始化类与固定 `@1` 对象，HTTP 接口拿到带类信息的对象后手动调用，SQL 改类后同一对象直接执行新代码 |
+| 数据平面与 Web | Z + SQL 一体终端、运行态源码树、堆关系图；`zdb` 内存关系表与 JDBC 桥接；Spring Boot Web 演示台「内嵌」页签 10 步一键演示 |
+| 安全与验证 | `NativeRegistry` 173 个 `extern` 白名单，`--fs-root` / `--net` / `--process` 显式授权；268 个 JUnit + 61 个 Z 用例通过 |
+
+**当前边界**：`v0.9.1-beta` 多数对外 API 仍为 `experimental`（见 [API 稳定性政策](docs/API-STABILITY.md)）；SQL 不支持 `JOIN` / 子查询 / `ORDER BY` / 聚合；无动态代理、FFI 与完整 Java 反射；同一持久化目录不可并发打开两套 `ZEmbed`（见 [当前状态与边界](docs/PROJECT-STRUCTURE.md#当前状态与边界)）。
+
+## 版本与语言规划
+
+**实现语言不设限**：Z 是一门独立语言，语法、类型系统与事务语义不绑定任何实现语言。当前选择 Java 8，是为了直接嵌入 Java / Spring 宿主、快速验证内核设计；**这是当前版本的工程选择，不是 Z 的语言边界**。
+
+| 阶段 | 版本 / 目标 | 重点 |
+| --- | --- | --- |
+| 当前 | `v0.9.1-beta`（Java 实现） | 跑通 TSL 主链路：静态校验、事务化在线改类、双执行路径、嵌入式与 Web 演示台 |
+| 近期 | `v1.0`（Java 实现收敛） | 稳定核心 API（`ZEngine` / `ZEmbed` / ZBC3 v9 / SQL 数据平面）、收敛已知边界，形成可长期维护的正式版 |
+| 中期 | 多语言实现探索 | 把语言规范与实现进一步解耦，按场景选择宿主与实现语言，不限制于 Java |
+| 远景 | **通用语言 + C 实现内核与标准库** | 用 C 实现内核与标准库，提供原生级运行与独立发行形态，使 Z 成为不依赖 JVM、面向通用场景的编程语言 |
+
+> 上表是规划方向，不是已交付能力；当前可运行、可验证的产物仍为 `v0.9.1-beta` 的 Java 实现。
+
 ## 30 秒跑起来
 
 从 [Releases](https://gitee.com/zhouzuoli/zlang/releases) 下载 `dev.zlang-zlang-core-0.9.1-beta.jar` 或 `dev.zlang-zlang-web-demo-0.9.1-beta.jar`：
@@ -28,6 +56,8 @@ java -jar dev.zlang-zlang-web-demo-0.9.1-beta.jar
 
 | 想看什么 | 去哪里 |
 | --- | --- |
+| 当前版本定位与能力 | [v0.9.1-beta：定位与能力](#当前版本v091-beta定位与能力) |
+| 版本与语言规划（含 C 内核远景） | [版本与语言规划](#版本与语言规划) |
 | 核心演示：Spring 内嵌实时改类 | [首要演示：内嵌 + Spring 实时改类](#首要演示内嵌--spring-实时改类接口不重启即运行新代码) |
 | Z 语法与 SQL 怎么写 | [Z 语法与 SQL 完整手册](docs/Z-SYNTAX-SQL-COOKBOOK.md) · [8 个可运行示例](examples/cookbook/) |
 | 原理与类结构 | [原理与完整类结构架构](docs/PRINCIPLE-AND-CLASS-ARCHITECTURE.md) · [语言内核与架构](#语言内核与架构) |
