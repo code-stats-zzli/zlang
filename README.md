@@ -2,7 +2,7 @@
 
 ## 作者介绍
 
-**zhouzuoli（Gitee：zzli0）**，Z 语言创始人、「事务型静态语言（TSL，Transactional Static Language）」首创概念提出者，MUCP（Model Unified Connection Protocol，模型统一连接协议）协议与 WWAIC（Whole-Week AI Engineering，全周项目 AI 工程）概念提出者，不依赖 Tomcat / Spring / MyBatis 的 Java Web 开发平台 CodeStats 作者。
+**zhouzuoli（Gitee：zzli）**，Z 语言创始人、「事务型静态语言（TSL，Transactional Static Language）」首创概念提出者，MUCP（Model Unified Connection Protocol，模型统一连接协议）协议与 WWAIC（Whole-Week AI Engineering，全周项目 AI 工程）概念提出者，不依赖 Tomcat / Spring / MyBatis 的 Java Web 开发平台 CodeStats 作者。
 
 > **它能干什么**：把 Java 风格静态类型语言的类定义与方法体放进 SQL 数据平面。运行中一条 SQL 就能改类、新增方法，提交前经完整静态类型校验，失败一键回滚；已持有的对象不重建，在线服务不重启。可独立运行，也可通过 `ZEmbed` 嵌入 Java / Spring。Java 8 实现，零第三方依赖，214 个 Z 源码标准类内嵌于单个 `z.jar`。
 
