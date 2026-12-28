@@ -343,7 +343,7 @@ lambda=5
 annotation=accumulator
 ```
 
-要点：顶层函数与类方法均可重载、递归；`static {}` 初始化块；`synchronized (lock) {}` 语句块（同步锁语义见 [LANGUAGE-INTERNALS.md](LANGUAGE-INTERNALS.md#12-多线程与锁的执行机制)）；Lambda `(T x) -> expr` 对接 `std.util.function.*`（Java 8 全部 43 个函数式接口）；`std.reflect.Annotations` 在运行时读取类/方法/字段注解。
+要点：顶层函数与类方法均可重载、递归；`static {}` 初始化块；`synchronized (lock) {}` 语句块（完整锁示例与两线程竞争实测见 [`06-locks-and-threads.z`](../examples/cookbook/06-locks-and-threads.z) 与 [锁示例与完整类执行流程原理](Z-LOCK-AND-EXECUTION-PRINCIPLE.md)）；Lambda `(T x) -> expr` 对接 `std.util.function.*`（Java 8 全部 43 个函数式接口）；`std.reflect.Annotations` 在运行时读取类/方法/字段注解。
 
 ### 2.6 Z 语言语法速查表
 

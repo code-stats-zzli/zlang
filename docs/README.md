@@ -20,6 +20,7 @@
 
 | 文档 | 内容 |
 |---|---|
+| [锁示例与完整类执行流程原理](Z-LOCK-AND-EXECUTION-PRINCIPLE.md) | 可实测的 synchronized/Mutex/双线程竞争示例、Block/Stmt/Expr 节点全集、new 与父类查找、线程与锁对象存放、SQL 改类回流 |
 | [完整类持有树结构图](Z-CLASS-HOLDING-TREE.md) | 竖向树展开：入口类字段持有、Catalog→AST→类型表→执行类表、按 oid 分派执行、SQL 改类回流与两个汇聚点 |
 | [Z 语言原理与完整类结构架构](PRINCIPLE-AND-CLASS-ARCHITECTURE.md) | 从程序/SQL 输入到执行与事务落地的分层架构图、三条端到端链路、逐层类结构树与真实字段清单、类关系与五个关键机制 |
 | [能力与实现原理完整文档](LANGUAGE-INTERNALS.md) | 能力全景、执行流程、词法与全部语法解析、AST 节点、语义检查、AST 解释、字节码与 VM、SQL 热更新、多线程与锁、GC |

@@ -64,8 +64,8 @@ java -jar dev.zlang-zlang-web-demo-0.9.1-beta.jar
 | 当前版本定位与能力 | [v0.9.1-beta：定位与能力](#当前版本v091-beta定位与能力) |
 | 版本与语言规划（含 C 内核远景） | [版本与语言规划](#版本与语言规划) |
 | 核心演示：Spring 内嵌实时改类 | [首要演示：内嵌 + Spring 实时改类](#首要演示内嵌--spring-实时改类接口不重启即运行新代码) |
-| Z 语法与 SQL 怎么写 | [Z 语法与 SQL 完整手册](docs/Z-SYNTAX-SQL-COOKBOOK.md) · [8 个可运行示例](examples/cookbook/) |
-| 原理与类结构 | [完整类持有树结构图](docs/Z-CLASS-HOLDING-TREE.md) · [原理与完整类结构架构](docs/PRINCIPLE-AND-CLASS-ARCHITECTURE.md) · [语言内核与架构](#语言内核与架构) |
+| Z 语法与 SQL 怎么写 | [Z 语法与 SQL 完整手册](docs/Z-SYNTAX-SQL-COOKBOOK.md) · [9 个可运行示例](examples/cookbook/) |
+| 原理与类结构 | [锁示例与完整类执行流程原理](docs/Z-LOCK-AND-EXECUTION-PRINCIPLE.md) · [完整类持有树结构图](docs/Z-CLASS-HOLDING-TREE.md) · [原理与完整类结构架构](docs/PRINCIPLE-AND-CLASS-ARCHITECTURE.md) · [语言内核与架构](#语言内核与架构) |
 | 为什么发明 Z / 首创口径 | [为什么发明 Z 语言](#为什么发明-z-语言) · [定位与首创（TSL）](#定位与首创tsl) |
 | Java / Spring 集成 | [嵌入式 API](docs/EMBEDDED-API.md) · [ZEmbedDemo.java](examples/embed/ZEmbedDemo.java) |
 | 纯 Z 源码 Web 框架 | [zlib](#zlib纯-z-源码实现的-spring-式服务框架改任意服务动态运行) |

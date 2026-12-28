@@ -1,0 +1,61 @@
+// 06 · 线程与锁：synchronized 可重入、双线程竞争同一对象锁、跨线程 tryLock
+import std.concurrent.AtomicInt;
+import std.concurrent.Mutex;
+import std.concurrent.Thread;
+
+public class SharedCounter {
+    public static AtomicInt total = new AtomicInt(0);
+
+    public static void inc100() {
+        for (int i = 0; i < 100; i++) {
+            // 两个线程争的是同一个 SharedCounter.total 对象的 monitor
+            synchronized (SharedCounter.total) {
+                SharedCounter.total.incrementAndGet();
+            }
+        }
+    }
+}
+
+public class BusyHolder {
+    public static Mutex lock = Mutex.of();
+    public static AtomicInt acquired = new AtomicInt(0);
+
+    public static void hold() {
+        synchronized (BusyHolder.lock) {
+            BusyHolder.acquired.set(1);
+            Thread.sleep(200);
+        }
+    }
+}
+
+public static void main() {
+    // 1) 可重入：synchronized (mu) 与 mu.lock() 用的是同一个 ZObject.monitor
+    Mutex mu = Mutex.of();
+    synchronized (mu) {
+        mu.lock();
+        print("reentrant_tryLock=" + mu.tryLock());
+        mu.unlock();
+        mu.unlock();
+    }
+
+    // 2) 两个线程竞争同一把锁：A 持有、B 在 AQS 队列等待，join 后总数应为 200
+    SharedCounter.total.set(0);
+    Thread a = new Thread("SharedCounter.inc100");
+    Thread b = new Thread("SharedCounter.inc100");
+    a.start();
+    b.start();
+    a.join();
+    b.join();
+    print("two_threads=" + SharedCounter.total.get());
+
+    // 3) 跨线程 tryLock：子线程持有 BusyHolder.lock 期间，主线程非阻塞获取失败
+    Thread holder = new Thread("BusyHolder.hold");
+    holder.start();
+    while (BusyHolder.acquired.get() == 0) {
+        Thread.yield();
+    }
+    print("busy_tryLock=" + BusyHolder.lock.tryLock());
+    holder.join();
+    print("after_join_tryLock=" + BusyHolder.lock.tryLock());
+    BusyHolder.lock.unlock();
+}
