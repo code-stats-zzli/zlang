@@ -1,14 +1,14 @@
-# Z 语言：第一门事务型语言（TSL，Transactional Static Language）—— 数据库事务级实时改类，Spring 内嵌与纯 Z Web 框架双实战
+# Z 语言：第一门事务型静态语言（TSL，Transactional Static Language）—— 数据库事务级实时改类，Spring 内嵌与纯 Z Web 框架双实战
 
-> **标签**：`#Z语言` `#事务型语言` `#TSL` `#数据库事务` `#静态类型检查` `#热更新` `#Spring` `#嵌入式` `#Groovy` `#zlib`
+> **标签**：`#Z语言` `#事务型静态语言` `#TSL` `#数据库事务` `#静态类型检查` `#热更新` `#Spring` `#嵌入式` `#Groovy` `#zlib`
 >
-> **摘要**：运行时改代码不难，难的是「改完还能通过静态证明、改坏了能一键退回、老对象不用重建」。本文基于已发布的 **Z 语言（事务型语言，TSL）v0.9.1-beta**（Apache-2.0），介绍世界第一门「事务型语言（TSL，Transactional Static Language）」：把数据库级严格事务与静态类型检查一并合入语言内核。用**两个真实运行案例**证明它不是纸上概念——一是 Spring Boot 中内嵌使用、固定 `@1` 对象经 SQL 改类后不重启即执行新代码；二是 [`zlib`](https://gitee.com/zhouzuoli/zlib) 用纯 Z 源码写出的 Spring 式 Web 框架与完整演示台。并拆解实现原理、横向对比 Groovy / Java 热替换 / Python `eval` / 存储过程，给出适用场景与缺点边界。
+> **摘要**：运行时改代码不难，难的是「改完还能通过静态证明、改坏了能一键退回、老对象不用重建」。本文基于已发布的 **Z 语言（事务型静态语言，TSL）v0.9.1-beta**（Apache-2.0），介绍世界第一门「事务型静态语言（TSL，Transactional Static Language）」：把数据库级严格事务与静态类型检查一并合入语言内核。用**两个真实运行案例**证明它不是纸上概念——一是 Spring Boot 中内嵌使用、固定 `@1` 对象经 SQL 改类后不重启即执行新代码；二是 [`zlib`](https://gitee.com/zhouzuoli/zlib) 用纯 Z 源码写出的 Spring 式 Web 框架与完整演示台。并拆解实现原理、横向对比 Groovy / Java 热替换 / Python `eval` / 存储过程，给出适用场景与缺点边界。
 
 ---
 
 ## 作者介绍
 
-**zhouzuoli（Gitee：zzli0）**，Z 语言创始人、世界第一门「事务型语言（TSL，Transactional Static Language）」首创概念提出者，MUCP（Model Unified Connection Protocol，模型统一连接协议）协议与 WWAIC（Whole-Week AI Engineering，全周项目 AI 工程）概念提出者，不依赖 Tomcat / Spring / MyBatis 的 Java Web 开发平台 CodeStats 作者。
+**zhouzuoli（Gitee：zzli0）**，Z 语言创始人、世界第一门「事务型静态语言（TSL，Transactional Static Language）」首创概念提出者，MUCP（Model Unified Connection Protocol，模型统一连接协议）协议与 WWAIC（Whole-Week AI Engineering，全周项目 AI 工程）概念提出者，不依赖 Tomcat / Spring / MyBatis 的 Java Web 开发平台 CodeStats 作者。
 
 ---
 
@@ -28,18 +28,18 @@
 
 而数据库事务恰好提供了这套模型：精确声明改什么，`BEGIN / COMMIT / ROLLBACK` 保证要么全成、要么全不成，版本与命令日志让每次变更可追溯、可重放。
 
-**Z 语言（事务型语言，TSL，Transactional Static Language）就是为回答这个疑问而发明的**：把类与方法放进 SQL 数据平面，让**代码变更与对象变更共享同一套静态校验、同一事务、同一版本日志**。这不是给语言外挂一个热更新功能，而是语言内核设计上的一次选择。
+**Z 语言（事务型静态语言，TSL，Transactional Static Language）就是为回答这个疑问而发明的**：把类与方法放进 SQL 数据平面，让**代码变更与对象变更共享同一套静态校验、同一事务、同一版本日志**。这不是给语言外挂一个热更新功能，而是语言内核设计上的一次选择。
 
-> **它是干啥的？** 一句话：**Z 语言（事务型语言，TSL）**是一门可独立运行、也可嵌入 Java / Spring 的事务型语言，让运行中的类能像改一条数据库记录那样被安全地在线改写——提交前静态证明正确，改坏了事务一键回滚，已持有对象不重建，在线服务不重启。
+> **它是干啥的？** 一句话：**Z 语言（事务型静态语言，TSL）**是一门可独立运行、也可嵌入 Java / Spring 的事务型静态语言，让运行中的类能像改一条数据库记录那样被安全地在线改写——提交前静态证明正确，改坏了事务一键回滚，已持有对象不重建，在线服务不重启。
 
-**首创口径要说准**：「程序即数据」并非 Z 首创；**Z 语言（事务型语言，TSL，Transactional Static Language）**首创的是**把「数据库级严格事务 + 静态类型检查 + 运行中实时改类」三者收敛为语言内核的原生能力**，即世界第一门事务型语言（TSL）。
+**首创口径要说准**：「程序即数据」并非 Z 首创；**Z 语言（事务型静态语言，TSL，Transactional Static Language）**首创的是**把「数据库级严格事务 + 静态类型检查 + 运行中实时改类」三者收敛为语言内核的原生能力**，即世界第一门事务型静态语言（TSL）。
 
 | 语言 / 机制 | 静态类型检查 | 运行中改类 / 方法 | 代码与对象同事务 | 改坏一键回滚 |
 | --- | --- | --- | --- | --- |
 | Java / C# / Go | 是 | 需字节码热替换 Agent，非语言原生 | 否 | 否 |
 | Groovy / Python / Lisp | 否（动态 / 元编程） | 是（ClassLoader / `eval` / MOP） | 否，旧对象需迁移或重建 | 否 |
 | 数据库存储过程 | 否（弱类型逻辑） | 是（DDL） | 通常 DDL 自动提交，代码与对象堆分离 | 通常不支持 |
-| **Z（事务型语言，TSL）** | **是** | **是（SQL 实时改类，立即生效）** | **是（严格快照事务 + WAL）** | **是（类版本与对象一起回退）** |
+| **Z（事务型静态语言，TSL）** | **是** | **是（SQL 实时改类，立即生效）** | **是（严格快照事务 + WAL）** | **是（类版本与对象一起回退）** |
 
 **三件事在同一内核闭合**：① 事务保证「改错了能完整退回」；② 静态类型检查保证「改之前就能证明正确」；③ SQL 数据平面保证「改完老对象继续执行、服务不中断」。
 
@@ -47,7 +47,7 @@
 
 ## 二、Z 语言是什么：v0.9.1-beta 开箱即用的事务型内核
 
-先说清楚：**Z 语言（事务型语言，TSL，Transactional Static Language）首先是一门事务型语言**——以数据库级严格事务为内核组织代码的在线演化，而非某个框架的热部署插件，也不是 JSON 规则解释器；它同时具备静态类型检查与类 Java 语法。
+先说清楚：**Z 语言（事务型静态语言，TSL，Transactional Static Language）首先是一门事务型静态语言**——以数据库级严格事务为内核组织代码的在线演化，而非某个框架的热部署插件，也不是 JSON 规则解释器；它同时具备静态类型检查与类 Java 语法。
 
 - **语法**：类 Java 风格，支持 `byte/short/int/long/float/double/char/boolean` 八种基础类型，类、字段、构造器、方法重载、继承、接口、泛型、Lambda、受检异常、`synchronized`、`enum`、注解、`try-with-resources`、自动装箱拆箱。
 - **单一内核、三条路径一致**：编译执行（`.z` → `.zbc` → 栈式 VM）、源码直跑（解析 + 类型检查 + AST 解释）、SQL 实时改类（DDL 渲染成 Z 源码 → 同一 `Parser + Sema`）共享同一 AST、类型系统与对象堆，不会出现两套规则漂移；解释与字节码双模式一致性由测试保证。
@@ -275,7 +275,7 @@ POST /embed/object/call  {"oid":1,"method":"times","args":[21]}
 
 ## 四、真实案例二：zlib —— 纯 Z 语言实现的 Spring 式 Web 框架
 
-如果只有「Spring 里嵌 Z」，很容易被误解成「又一个 Java 规则引擎」。第二个证明 [`zlib`](https://gitee.com/zhouzuoli/zlib) 要回答的是另一个问题：**Z 语言（事务型语言，TSL）能不能自己写出完整的后端服务，并且让服务本身在线改写运行？**
+如果只有「Spring 里嵌 Z」，很容易被误解成「又一个 Java 规则引擎」。第二个证明 [`zlib`](https://gitee.com/zhouzuoli/zlib) 要回答的是另一个问题：**Z 语言（事务型静态语言，TSL）能不能自己写出完整的后端服务，并且让服务本身在线改写运行？**
 
 ![zlib Web 演示台](https://gitee.com/zhouzuoli/zlib/raw/master/docs/zlib-web-demo.png)
 
@@ -430,7 +430,7 @@ Groovy 是 JVM 上非常成熟的动态脚本方案，做规则脚本、Jenkins 
 | **长连接 / 会话态服务** | Web Session 持有同一 `ZObject`，改类后无需重建会话对象 | 外部按 `oid + class` 持有句柄，调用时按最新类版本分派 |
 | **教学与语言原型** | 单 jar、源码直跑、SQL 终端与 Web 演示台开箱即用 | 直接运行 `z.jar --shell` 或 Web 演示台观察类、对象、事务与 WAL |
 
-**Z 语言（事务型语言，TSL）**是问题意识明确的探索性项目，不是要取代 Java 或 Groovy 的通用语言。当前 `v0.9.1-beta` 的边界需要提前说清楚：
+**Z 语言（事务型静态语言，TSL）**是问题意识明确的探索性项目，不是要取代 Java 或 Groovy 的通用语言。当前 `v0.9.1-beta` 的边界需要提前说清楚：
 
 1. **生态与工具链远不如成熟语言**：IDE 支持、调试器、构建生态、第三方库数量与 Java/Groovy 不在同一量级；标准库虽已有 214 个类，覆盖面仍在补齐。
 2. **性能定位不是高吞吐计算**：解释执行与自研 VM 不具备 JVM JIT / HotSpot 的长期优化积累，适合策略、规则、编排类逻辑。
@@ -466,7 +466,7 @@ java -jar zlang-web/target/dev.zlang-zlang-web-demo-0.9.1-beta.jar
 
 验证状态：`./mvnw clean verify -pl zlang-core` 232/232 通过；web 模块 36/36（1 skipped）通过；双 jar 实测与 `/embed/*` 全链路 10 步全 OK；`zlib` 可一键启动并完整复刻 26 个 `/api/*` 接口。
 
-**推荐**：如果你正在做「规则要热生效、状态要连续、错误要可退回」的系统——在线策略、长会话服务、插件平台、Agent 自迭代，或者想研究一门把数据库事务、静态类型检查与 SQL 数据平面合入内核的语言，**推荐认真试一试 Z 语言（事务型语言，TSL）**：先看 `zlang-web` 的「内嵌」页签跑通 10 步实时改类，再跑 `zlib` 看纯 Z 源码如何撑起一个 Spring 式 Web 框架。它未必适合所有项目，但「事务型语言（TSL，Transactional Static Language）」这条路线，值得停下来看一眼。
+**推荐**：如果你正在做「规则要热生效、状态要连续、错误要可退回」的系统——在线策略、长会话服务、插件平台、Agent 自迭代，或者想研究一门把数据库事务、静态类型检查与 SQL 数据平面合入内核的语言，**推荐认真试一试 Z 语言（事务型静态语言，TSL）**：先看 `zlang-web` 的「内嵌」页签跑通 10 步实时改类，再跑 `zlib` 看纯 Z 源码如何撑起一个 Spring 式 Web 框架。它未必适合所有项目，但「事务型静态语言（TSL，Transactional Static Language）」这条路线，值得停下来看一眼。
 
 ---
 
