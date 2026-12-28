@@ -1,5 +1,9 @@
 # Z 语言（事务型静态语言，TSL）· 可静态校验、可回滚的在线改类内核
 
+## 作者介绍
+
+**zhouzuoli（Gitee：zzli0）**，Z 语言创始人、「事务型静态语言（TSL，Transactional Static Language）」首创概念提出者，MUCP（Model Unified Connection Protocol，模型统一连接协议）协议与 WWAIC（Whole-Week AI Engineering，全周项目 AI 工程）概念提出者，不依赖 Tomcat / Spring / MyBatis 的 Java Web 开发平台 CodeStats 作者。
+
 > **它能干什么**：把 Java 风格静态类型语言的类定义与方法体放进 SQL 数据平面。运行中一条 SQL 就能改类、新增方法，提交前经完整静态类型校验，失败一键回滚；已持有的对象不重建，在线服务不重启。可独立运行，也可通过 `ZEmbed` 嵌入 Java / Spring。Java 8 实现，零第三方依赖，214 个 Z 源码标准类内嵌于单个 `z.jar`。
 
 ![Release](https://img.shields.io/badge/Release-v0.9.1--beta-blue)
@@ -66,7 +70,7 @@ java -jar dev.zlang-zlang-web-demo-0.9.1-beta.jar
 | Java / Spring 集成 | [嵌入式 API](docs/EMBEDDED-API.md) · [ZEmbedDemo.java](examples/embed/ZEmbedDemo.java) |
 | 纯 Z 源码 Web 框架 | [zlib](#zlib纯-z-源码实现的-spring-式服务框架改任意服务动态运行) |
 | 发版与产物 | [v0.9.1-beta](#发版与产物v091-beta) |
-| 作者与关联项目 | [作者介绍](#作者介绍) |
+| 作者与关联项目 | [作者与关联项目](#作者与关联项目) |
 | 给 AI 的索引 | [llms.txt](llms.txt)（简短索引，含全仓 raw 地址） |
 
 ---
@@ -619,11 +623,9 @@ java -jar zlang-core/target/dev.zlang-zlang-core-0.9.1-beta.jar --sql --dir .zru
 - **改的是任意服务，而非局部规则**：控制器、Bean、业务逻辑、DAO 乃至框架组件本身都是 Z 类，因此都可通过 SQL 事务实时改类方法、对新请求立即生效，无需重编译与重启；校验失败一键回滚。
 - **一键启动**：Windows 双击 `run.bat`、IDEA 运行配置 `Zlib Web Demo` 或 `bash run.sh`，访问 `http://127.0.0.1:28080`（需 `--net --process --fs-root .` 显式授权）。
 
-## 作者介绍
+## 作者与关联项目
 
-**zhouzuoli（Gitee 昵称 zzli0）** · 主页：https://gitee.com/zhouzuoli
-
-以下概念、协议与项目均为作者本人提出或开发，仓库均在该 Gitee 账号下：
+以下概念、协议与项目均为作者本人提出或开发，仓库均在 Gitee 账号 https://gitee.com/zhouzuoli 下：
 
 | 类型 | 名称 | 简介 | 仓库 |
 | --- | --- | --- | --- |
