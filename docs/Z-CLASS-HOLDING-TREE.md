@@ -350,3 +350,127 @@ f.object instanceof Ast.Super
 ### 5.5 与在线改类的关系
 
 `ZObject` 只保存 `oid / className / fields / interfaces / monitor`，**不保存 `MethodDecl` 引用**。因此 `new` 出来的对象与 SQL `INSERT` 的对象共享同一 `ObjectTable` 与 OID 空间；改类后 `syncCatalogClasses()` 只替换 `Sema.Session` 与 `Interpreter.classes / directParents`，下次 `callMethod` 按同一个 `className` 查到新 `ClassDecl`，`selectMethod` 沿新类链找到新方法体，老对象 `oid` 与 `fields` 原样不动。
+
+---
+
+## 6）Block / Stmt / Expr 树、方法体 AST 节点全集与线程/锁执行
+
+### 6.1 三个概念分别是什么
+
+`Ast.java` 只有两个抽象基类：`Ast.Stmt`（`token`）与 `Ast.Expr`（`token`）。**`Block` 不是第三类 AST，而是 `Stmt` 的子类**（`List<Stmt> statements`），代表 `{ ... }` 词法作用域。
+
+```text
+MethodDecl.body : Ast.Block                    ← 方法体入口
+  └─ statements : List<Ast.Stmt>               ← Stmt 树（语句：改变状态/流程，不返回值）
+       ├─ VarDecl.initializer : Ast.Expr       ← Expr 树（表达式：求值并返回 Object）
+       ├─ ExprStmt.expr       : Ast.Expr
+       ├─ If.condition / While.condition / ... : Ast.Expr
+       └─ Block（嵌套作用域，建子 Env）
+```
+
+- **Stmt 树**：由 `Interpreter.exec(Ast.Stmt, Env)` 分派（`Ast.java` 中 18 个 Stmt 子类）；用于声明、分支、循环、异常、同步、返回，控制流通过 `ReturnSignal` / `BreakSignal` / `ContinueSignal` / `ZThrowSignal` 抛出。
+- **Expr 树**：由 `Interpreter.eval(Ast.Expr, Env)` 分派（18 个 Expr 子类），返回 `Object`；通过 `Stmt` 挂到方法体上，可任意嵌套。
+- **Block**：`exec` 时 `Env blockEnv = new Env(env)`，逐条 `exec(s, blockEnv)`，退出即丢弃局部作用域。
+
+### 6.2 方法体与顶层 AST 节点全集（`Ast.java` 共 44 个具体节点）
+
+| 分类 | 节点（真实类名） | 关键字段 / 作用 |
+| --- | --- | --- |
+| 顶层结构（8，非方法体） | `Program` | `packageName`, `imports`, `classes`, `functions`, `externs` |
+| | `Annotation` | `name`, `args`, `values` |
+| | `ExternDecl` | `name`, `paramTypes`, `returnType` —— **程序顶层声明**，编译期由 `Sema.checkExtern` 对 `NativeRegistry` 校验签名，**不是方法体语句** |
+| | `ClassDecl` | `qualifiedName`, `superClass`, `interfaces`, `fields`, `methods`, `constructors`, `isAbstract/isFinal/isInterface` |
+| | `FieldDecl` | `name`, `type`, `initializer`, `isStatic`, `isFinal` |
+| | `Param` | `name`, `type`, `isVarargs` |
+| | `MethodDecl` | `name`, `params`, `returnType`, `body: Block`, `isStatic`, `isAbstract`, `annotations` |
+| | `ConstructorDecl` | `params`, `body: Block` |
+| Stmt（18） | `Block` | `List<Stmt> statements` |
+| | `VarDecl` | `name`, `type`, `initializer`, `isFinal` |
+| | `ExprStmt` | `expr` |
+| | `If` | `condition`, `thenBranch`, `elseBranch` |
+| | `While` | `condition`, `body` |
+| | `For` | `init`, `condition`, `update`, `body` |
+| | `DoWhile` | `body`, `condition` |
+| | `ForEach` | `name`, `elemType`, `source`, `body`, `arraySource`（Sema 标注数组或 Iterable） |
+| | `Break` / `Continue` | 抛 `BreakSignal` / `ContinueSignal` |
+| | `Return` | `value`，抛 `ReturnSignal` |
+| | `Throw` | `value`，抛 `ZThrowSignal(eval(value))` |
+| | `Try` | `body`, `catches: List<Catch>`, `finallyBlock` |
+| | `Catch` | `types`, `resolvedNames`, `name`, `body`（`Try` 的子节点） |
+| | `Assert` | `condition`, `message`（`Assertions.enabled()` 时实例化 `std.lang.AssertionError`） |
+| | `Synchronized` | `lock`, `body` |
+| | `SuperCall` / `ThisCall` | `args`，构造器首句的父/本类构造委托 |
+| Expr（18） | `Literal` | `value`, `type` |
+| | `Var` | `name`, `staticImportOwner` |
+| | `This` / `Super` | `this` / `super.method(...)` 的目标 |
+| | `Binary` / `Unary` | `left`, `op`, `right` / `op`, `operand` |
+| | `Assign` | `target`, `op`, `value` |
+| | `Call` | `callee`, `args`, `typeArgs`, `varargsPack/varargsElemType/varargsFixed`, `staticImportOwner` |
+| | `FieldAccess` | `object`, `name`, `arrayLength` |
+| | `New` | `className`, `args`, `typeArgs`, `diamond`, `enclosingInstance`, `anonymousBody` |
+| | `Cast` | `type`, `value` |
+| | `Ternary` | `condition`, `thenExpr`, `elseExpr` |
+| | `Postfix` | `target`, `op`（`++`/`--`） |
+| | `ArrayNew` | `elementType`, `size` |
+| | `ArrayInit` | `elementType`, `elements` |
+| | `Index` | `target`, `index` |
+| | `ArrayLength` | `target` |
+| | `Lambda` | `params`, `body`, `block`, `interfaceName`, `samName`, `captured`, `samParamTypes`, `functionName` |
+
+### 6.3 五条执行分派与真实节点名对照
+
+```text
+exec(Stmt) / eval(Expr) 递归驱动整棵树
+├─ Ast.Call（不是 CallExpr）
+│   ├─ evalCall 首查 NativeRegistry.contains(nativeName)
+│   │    └─ Entry.fn.invoke(args, new Context(out, table(), annotations, natives))
+│   │       ※ ExternDecl 只负责在加载期声明签名并通过 Sema.checkExtern 校验
+│   └─ 否则分层分派：print / 顶层函数 / 静态导入 / callMethod / super.f() / 接口默认 / lambda
+├─ Ast.New（不是 NewExpr）
+│   └─ eval(args) → Interpreter.newObject → heap.alloc 或 table().allocateOid()
+│      → table().put(ZObject) → runConstructor（父→字段→体）
+├─ Ast.FieldAccess（不是 FieldExpr）
+│   ├─ 静态字段：staticFieldOwner → ensureInitialized → staticStore.get/set
+│   └─ 实例字段：object.fields.get(name) / put(name, value)（按名 Map）
+├─ Ast.Return / Ast.Throw
+│   └─ ReturnSignal / ZThrowSignal；Try 按 thrown.isInstanceOf(target) 匹配 Catch，finally 总执行
+│      ※ 底层 RuntimeException 经 wrapRuntimeFailure 包装成 Z 异常对象，catch(Exception) 可捕获
+└─ Ast.Assert / Ast.Synchronized / Ast.ForEach …
+    └─ 均在同一 exec 的分派链中；ByteCode 编译器逐个对应生成指令
+```
+
+### 6.4 新线程与锁怎么执行
+
+**新线程**（`stdlib/std/concurrent/Thread.z` → `NativeRegistry` → `ZThreads`）：
+
+```text
+Z 代码：new std.concurrent.Thread("ClassName.staticMethod").start()
+  ↓ Thread.start() → extern concurrent.threadStart(String target)
+  ↓ NativeRegistry.Entry.fn → ThreadLauncher.start(target)
+  ↓ ZThreads.start(target)
+      ├─ id = nextId.getAndIncrement()（AtomicLong）
+      ├─ new Thread(() -> gate.read(() -> {
+      │      Interpreter child = new Interpreter(program, out, heap, instanceCount,
+      │              storeSupplier, natives, bridgeSupplier.get(), staticStore);
+      │      child.callTarget(target);          ← 无参顶层函数或 ClassName.staticMethod
+      │      catch ZThrowSignal/RuntimeException → 输出到 out，不传播主线程
+      │      finally heap.removeRootSource(child.rootSource());
+      │  }), "z-thread-" + id)
+      ├─ threads.put(id, thread); thread.start(); return id;
+```
+
+- **独立的是调用帧**：每个 Z 线程新建 `Interpreter`，因此 `activeEnvs`（`ArrayDeque<Env>`）、`call` 栈互不干扰；`Vm` 路径对应 `ThreadLocal<Deque<Frame>> activeFrames`。
+- **共享的是状态**：`program`、`ObjectHeap / ObjectTable`、`StaticStore`、`Monitors`、`NativeRegistry`、`ExecutionGate`。`ZThreads` 构造时通过 `NativeRegistry.withThreads(this, base)` 注入 `threadStart / threadJoin / threadAlive / threadActiveCount / sleep / yield / mutex*`。
+- **join / alive**：`concurrent.threadJoin(id)` → `thread.join()`；`threadAlive` / `threadActiveCount` 查 `ConcurrentHashMap<Long, Thread>`。
+
+**锁（三层）**：
+
+| 层 | 持有者 / 实现 | 语义 |
+| --- | --- | --- |
+| 语言级 `synchronized` | `Ast.Synchronized` → `Monitors.enter/exit(lock)`；`Monitors.lockOf` 取 `ZObject.monitor` 或 `ZArray.monitor`（都是公平 `ReentrantLock(true)`） | 按对象身份绑定、同线程可重入；`finally` 保证退出释放；非当前线程解锁抛 `IllegalMonitorStateException` |
+| 编译/VM 级 | `Compiler` 生成 `MONITOR_ENTER` / `MONITOR_EXIT`；`Vm.Frame.monitors: List<MonitorScope>` | 记录锁作用域，`break/continue/return/异常` 跳出时 `releaseMonitors` / `releaseAllMonitors` 按栈释放，避免异常路径死锁 |
+| 标准库互斥 | `std.concurrent.Mutex` → `concurrent.mutexLock/mutexUnlock/mutexTryLock` | 直接复用 `ZObject.monitor.tryLock()`，与 `synchronized` 同一把锁 |
+| 宿主执行门 | `ExecutionGate`（`ReentrantReadWriteLock(true)`）：`read / write / atSafepoint` | 多读者并发、单写者独占；`EngineKernel` 执行与 Z 线程入口都在 `gate.read`，加载/改类/GC 在 `gate.write`（GC 安全点） |
+| 类初始化锁 | `StaticStore.initLock(className)` + `synchronized` | 首次访问类时先父后子初始化，`<clinit>` 只执行一次 |
+
+**一句话**：新线程 = 独立 `Interpreter` 调用帧 + 共享对象表/静态存储/监视器 + `gate.read` 并发读；锁 = 对象身份绑定的可重入 `ReentrantLock`，源码直跑靠 `Monitors.enter/exit` 的 `try/finally`，VM 靠 `MONITOR_ENTER/EXIT` 与 `Frame.monitors` 栈清理，宿主级再叠一层 `ExecutionGate` 读写门。
