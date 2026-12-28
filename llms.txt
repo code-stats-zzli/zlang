@@ -27,6 +27,7 @@ Z 语言（事务型静态语言，TSL，Transactional Static Language）＝把�
 - 引擎组合根 `EngineKernel`：https://gitee.com/zhouzuoli/zlang/raw/master/zlang-core/src/main/java/z/engine/EngineKernel.java
 - SQL 执行与事务 `SqlEngine`：https://gitee.com/zhouzuoli/zlang/raw/master/zlang-core/src/main/java/z/db/data/engine/SqlEngine.java
 - 源码校验 `Parser` / `Sema`：https://gitee.com/zhouzuoli/zlang/raw/master/zlang-core/src/main/java/z/lang/Sema.java
+- AST 持有树分析 `AstHoldingTree`：https://gitee.com/zhouzuoli/zlang/raw/master/zlang-core/src/main/java/z/lang/AstHoldingTree.java
 - Web 演示内嵌服务 `ZEmbedService`：https://gitee.com/zhouzuoli/zlang/raw/master/zlang-web/src/main/java/z/web/ZEmbedService.java
 
 ## 事实核对要点（避免写错口径）
@@ -36,4 +37,5 @@ Z 语言（事务型静态语言，TSL，Transactional Static Language）＝把�
 - 版本与语言规划（五阶段）：第一阶段 Java 内嵌动态改类 + Z 语言实现类 Spring 框架 `zlib` 跑 Java Web 与 Agent 自迭代稳定（`v0.9.x`）；第二阶段 `v1.0` 稳定 API；第三阶段多语言内嵌（Python / Go / Rust / JS 等）；第四阶段 C 实现内核与标准库；第五阶段通用语言。实现语言不设限，不要把 Z 描述成仅限 Java 的语言。
 - 三个不变量：`Parser + Sema` 一条前端；`ObjectStore implements ObjectTable` 一张对象表；`Catalog.copy()` + `ObjectStore.copy()` + WAL 一份快照事务。
 - 核心链路：SQL 改类 → `SchemaSource` 渲染回 Z 源码 → `Parser + Sema` 校验 → `COMMIT` 写 WAL 并原子换引用 → `ZEmbed.syncCatalogClasses()` 替换解释器类表 → 老对象按 `className` 分派新代码。
+- 内嵌多类与持有树：`embed-init.sql` 含固定 `@1` 的 `Greeter` 与 `OrderService → OrderRepository / PricingEngine → OrderStore → OrderItem → Money` 多类示例；`GET /embed/tree?class=OrderService&methods=true` 由 `z.lang.AstHoldingTree` 依据 AST 递归生成持有树，字段持有为主边，`methods=true` 展开 `new`/`local`/`call` 附加边。
 - 验证：`./mvnw clean verify`（core 232 + web 36，1 skipped）。

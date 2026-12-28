@@ -8,6 +8,7 @@ import z.runtime.ZObject;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -66,6 +67,29 @@ class ZEmbedTest {
         assertFalse(embed.persistent());
         assertFalse(Files.exists(Path.of("catalog", "Counter.zclass")));
         assertFalse(Files.exists(Path.of("commands.log")));
+    }
+
+    @Test
+    void holdingTreeReflectsAstAndLiveChanges() throws Exception {
+        try (ZEmbed embed = ZEmbed.inMemory()) {
+            embed.sql("CREATE OR REPLACE CLASS Part (code int DEFAULT 0);"
+                    + "CREATE OR REPLACE CLASS Box (part Part, label String);");
+            Map<String, Object> tree = embed.holdingTree("Box", 6, false);
+            assertEquals("Box", tree.get("class"));
+            Map<?, ?> partEdge = ((List<?>) tree.get("children")).stream()
+                    .map(o -> (Map<?, ?>) o)
+                    .filter(e -> "Part".equals(e.get("type")))
+                    .findFirst().orElse(null);
+            assertNotNull(partEdge, "字段持有应产生 Part 边");
+            assertEquals("field", partEdge.get("via"));
+            assertEquals("part", partEdge.get("label"));
+
+            embed.sql("ALTER CLASS Box ADD FIELD spare Part;");
+            Map<String, Object> next = embed.holdingTree("Box", 6, false);
+            long edges = ((List<?>) next.get("children")).stream()
+                    .filter(o -> "Part".equals(((Map<?, ?>) o).get("type"))).count();
+            assertEquals(2, edges, "SQL 改类后持有树应反映新增字段");
+        }
     }
 
     private static void runScenario(ZEmbed embed) {

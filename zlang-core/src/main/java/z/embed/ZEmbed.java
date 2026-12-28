@@ -6,6 +6,7 @@ import z.db.data.engine.SqlResult;
 import z.db.data.sql.SqlStatements;
 import z.db.data.store.ClassDef;
 import z.engine.ZEngine;
+import z.lang.AstHoldingTree;
 import z.lang.Parser;
 import z.lang.ast.Ast;
 import z.runtime.ZObject;
@@ -14,6 +15,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
@@ -136,6 +138,14 @@ public final class ZEmbed implements AutoCloseable {
         }
         if (ddlChanged) syncCatalogClasses();
         return results;
+    }
+
+    /** 依据内核已装入的 AST 获取指定类的完整持有树（字段持有为主，可选展开方法实现）。 */
+    public Map<String, Object> holdingTree(String className, int maxDepth, boolean includeMethods) {
+        AstHoldingTree.Options opt = new AstHoldingTree.Options();
+        opt.maxDepth = maxDepth;
+        opt.includeMethods = includeMethods;
+        return AstHoldingTree.build(className, engine.loadedClassDeclarations(), opt);
     }
 
     /** 按 OID 从当前对象表找回对象（事务提交后可用它刷新旧句柄）。 */

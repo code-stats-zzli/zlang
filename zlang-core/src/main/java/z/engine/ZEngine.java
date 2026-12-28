@@ -333,6 +333,15 @@ public final class ZEngine {
         return names;
     }
 
+    /** 当前程序已装入的 AST 类声明（Catalog 与源码类 + 类库签名），供持有树等静态结构分析。 */
+    public List<z.lang.ast.Ast.ClassDecl> loadedClassDeclarations() {
+        z.lang.ast.Ast.Program p = kernel.program();
+        List<z.lang.ast.Ast.ClassDecl> out = new ArrayList<>();
+        if (p != null) out.addAll(p.classes);
+        out.addAll(library.signatures());
+        return out;
+    }
+
     /** 当前程序里的顶层函数名，供宿主展示运行态。 */
     public List<String> loadedFunctions() {
         z.lang.ast.Ast.Program p = kernel.program();

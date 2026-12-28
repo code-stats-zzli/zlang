@@ -83,6 +83,36 @@ class ZEmbedControllerTest {
     }
 
     @Test
+    void holdingTreeFromAstWithFieldAndMethodEdges() throws Exception {
+        JsonNode base = json.readTree(mvc.perform(get("/embed/tree?class=OrderService&depth=6"))
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(base.get("ok").asBoolean());
+        assertEquals("OrderService", base.get("tree").get("class").asText());
+        assertTrue(hasEdge(base.get("tree").get("children"), "field", "OrderRepository"), "字段持有为主边");
+        assertTrue(hasEdge(base.get("tree").get("children"), "field", "PricingEngine"), "字段持有为主边");
+
+        JsonNode expanded = json.readTree(mvc.perform(get("/embed/tree?class=OrderService&depth=6&methods=true"))
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(expanded.get("ok").asBoolean());
+        assertTrue(expanded.get("tree").has("methods"), "展开方法实现时应返回方法摘要");
+        assertTrue(hasEdge(expanded.get("tree").get("children"), "new", "OrderItem"), "方法体 new 应成为附加边");
+        assertTrue(hasEdge(expanded.get("tree").get("children"), "call", "OrderRepository"), "字段调用应成为附加边");
+
+        JsonNode missing = json.readTree(mvc.perform(get("/embed/tree?class=NoSuchClass"))
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        assertFalse(missing.get("ok").asBoolean());
+    }
+
+    private static boolean hasEdge(JsonNode children, String via, String type) {
+        if (children == null) return false;
+        for (JsonNode e : children) {
+            if (via.equals(e.path("via").asText()) && type.equals(e.path("type").asText())) return true;
+            if (hasEdge(e.get("node") == null ? null : e.get("node").get("children"), via, type)) return true;
+        }
+        return false;
+    }
+
+    @Test
     void persistentModeRestoresFixedObject(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
         ZEmbedService first = new ZEmbedService("persistent", dir.toString(),
                 "classpath:embed-init.sql", "Greeter");

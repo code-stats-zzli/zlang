@@ -41,6 +41,23 @@ public class ZEmbedController {
         }
     }
 
+    /** 依据 AST 获得指定类的完整类持有结构树：字段持有为主，methods=true 展开方法实现。 */
+    @GetMapping("/tree")
+    public Map<String, Object> tree(@RequestParam(value = "class", required = false) String className,
+                                    @RequestParam(value = "depth", defaultValue = "6") int depth,
+                                    @RequestParam(value = "methods", defaultValue = "false") boolean methods) {
+        try {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("ok", true);
+            m.put("depth", depth);
+            m.put("methods", methods);
+            m.put("tree", service.holdingTree(className, depth, methods));
+            return m;
+        } catch (Exception e) {
+            return fail(e);
+        }
+    }
+
     /** 拿到服务内嵌的固定 Z 对象：带 class、oid 与字段，供外部持有并手动调用。 */
     @GetMapping("/object")
     public Map<String, Object> object() {

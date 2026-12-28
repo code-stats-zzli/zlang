@@ -98,6 +98,7 @@ java -Dsun.stdout.encoding=UTF-8 -cp "zlang-core/target/z.jar;target/embed-demo"
 - `GET /embed/object` 返回固定对象的 `oid`、`class` 与 `fields`；
 - `POST /embed/object/call` 按 `oid` 对该对象手动调用方法；
 - `POST /embed/sql` 实时 `CREATE OR REPLACE CLASS` / `ALTER CLASS` 改类，同一固定对象立即按新类分派；
+- `GET /embed/tree?class=OrderService&depth=6&methods=true` 依据内核已装入的 AST 递归生成指定类的完整持有结构树（字段持有为主边，`methods=true` 展开方法体里的 `new` / 局部变量 / 字段调用附加边，带环检测与深度截断）；
 - `POST /embed/load` 与 `service.embed()` 提供 API / Java 手动调用入口（初始化与改类以 SQL 为主）。
 
 配置（`application.properties`）：`z.embed.mode=memory|persistent`、`z.embed.dir=<路径>`、`z.embed.init-sql=classpath:embed-init.sql`、`z.embed.fixed-class=Greeter`。
@@ -128,5 +129,18 @@ curl -s -X POST http://127.0.0.1:8080/embed/object/call -H "Content-Type: applic
 ```
 
 Java 侧同样可直接手动调同一运行时：`service.embed().invoke("fn", ...)`、`service.embed().newObject("Greeter")`、`service.callObject(1L, "hello", new Object[]{"Java"})`，与 SQL 改动共享同一 `ObjectTable`。
+
+### 多类持有结构树（AST）
+
+`embed-init.sql` 除固定 `Greeter` 外，还初始化一组多类持有示例：`OrderService → OrderRepository / PricingEngine → OrderStore → OrderItem → Money`。`GET /embed/tree` 返回 `{ok, depth, methods, tree}`，每个节点含 `class / depth / fields / methods / children`，每条边含 `via`（`field` 主边；`new` / `local` / `call` 方法实现附加边；`extends` / `implements` 可选继承边）、`label`、`type`、`cycle`、`truncated`、`resolved`、`builtin` 与递归 `node`。
+
+```bash
+# 默认只看字段持有（组合优先）
+curl -s 'http://127.0.0.1:8080/embed/tree?class=OrderService&depth=6'
+# 展开方法实现：submit() 里的 new OrderItem 与 this.repository.save() 成为附加边
+curl -s 'http://127.0.0.1:8080/embed/tree?class=OrderService&depth=6&methods=true'
+```
+
+Java 侧对应 `ZEmbed.holdingTree(className, maxDepth, includeMethods)`，底层是纯 AST 分析器 `z.lang.AstHoldingTree`（只依赖 `z.lang` / `z.lang.ast`）。Web「内嵌」页签的「⑥ 多类持有结构树（AST）」卡片直接调用该接口渲染竖向树图。
 
 Web 演示台顶层「内嵌」页签（`js/embed-tab.js`）把上述接口做成可交互页面示例：左侧展示默认 Z 源码与固定对象，中间可手动调用并按预设 SQL 改类，右侧「▶ 一键演示完整流程」按真实 HTTP 顺序跑完「初始化默认脚本 → 读取源码与固定对象 → 默认调用 `v1: hello Z` → SQL 改类 → 同一 `@1` 调用 `v2: 你好 Z` 与新增 `times(21)=42`」，逐步显示请求与响应。

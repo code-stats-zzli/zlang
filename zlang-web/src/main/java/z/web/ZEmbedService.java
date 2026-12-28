@@ -117,6 +117,12 @@ public class ZEmbedService {
         return m;
     }
 
+    /** 依据 AST 构造指定类的完整持有结构树（字段持有为主，methods=true 展开方法实现附加边）。 */
+    public synchronized Map<String, Object> holdingTree(String className, int maxDepth, boolean includeMethods) {
+        String name = className == null || className.trim().isEmpty() ? fixedClass : className.trim();
+        return embed.holdingTree(name, maxDepth, includeMethods);
+    }
+
     /** API 方式加载 Z 脚本（辅助入口；初始化与改类以 SQL 为主）。 */
     public synchronized void load(String source) {
         embed.load(source);

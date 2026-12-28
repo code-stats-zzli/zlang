@@ -415,8 +415,21 @@
             <h3>⑤ 示例流程（真实请求 / 响应）</h3>
             <button id="embedClearLogBtn" class="btn ghost mini">清空</button>
           </div>
-          <div class="embed-hint">一键演示顺序：默认脚本 → 固定对象 → 默认调用 → SQL 改类 → 新源码 → 同一对象调用新方法</div>
+          <div class="embed-hint">一键演示顺序：默认脚本 → 固定对象 → 默认调用 → SQL 改类 → 新源码 → 同一对象调用新方法 → AST 持有树</div>
           <div id="embedFlow" class="embed-flow embed-fill"><div class="muted empty">点击「▶ 一键演示完整流程」查看每一步真实接口调用与结果变化。</div></div>
+        </section>
+        <section class="embed-card">
+          <div class="col-head">
+            <h3>⑥ 多类持有结构树（AST）</h3>
+            <span class="badge">GET /embed/tree</span>
+          </div>
+          <div class="embed-hint">字段持有为主边，勾选后展开方法实现里的 new / 调用附加边；完全由 AST 递归生成</div>
+          <div class="embed-form">
+            <label>根类 <input id="embedTreeClass" class="embed-input" type="text" value="OrderService" spellcheck="false" /></label>
+            <label class="embed-check"><input id="embedTreeMethods" type="checkbox" checked /> 展开方法实现</label>
+            <button id="embedTreeBtn" class="btn primary mini">生成树</button>
+          </div>
+          <pre id="embedTree" class="embed-code embed-fill">加载中…</pre>
         </section>
       </div>
     </div>

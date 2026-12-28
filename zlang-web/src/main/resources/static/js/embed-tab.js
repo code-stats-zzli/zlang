@@ -64,6 +64,41 @@
     App.$('embedCallResult').textContent = show(res);
   }
 
+  function renderTreeText(node) {
+    var lines = [];
+    function visit(n, prefix, isRoot) {
+      if (!n) return;
+      var fields = (n.fields || []).length;
+      var children = n.children || [];
+      lines.push((isRoot ? '' : prefix) + n.class
+        + '  [depth ' + n.depth + ', fields ' + fields + ', edges ' + children.length + ']');
+      for (var i = 0; i < children.length; i++) {
+        var e = children[i];
+        var last = i === children.length - 1;
+        var branch = (isRoot ? '' : prefix) + (last ? '└─ ' : '├─ ');
+        var detail = e.via + ' ' + e.label + ' → ' + e.type;
+        if (e.method) detail += ' (' + e.method + ')';
+        if (e.cycle) detail += ' [cycle]';
+        else if (e.truncated) detail += ' [depth limit]';
+        else if (e.builtin) detail += ' [builtin]';
+        lines.push(branch + detail);
+        if (e.node) visit(e.node, prefix + (last ? '   ' : '│  '), false);
+      }
+    }
+    visit(node, '', true);
+    return lines.join('\n');
+  }
+
+  function loadTree(className, methods) {
+    var cls = (className || 'OrderService').trim() || 'OrderService';
+    var path = '/embed/tree?class=' + encodeURIComponent(cls)
+      + '&depth=6&methods=' + (methods ? 'true' : 'false');
+    return request(path).then(function (res) {
+      App.$('embedTree').textContent = res.ok ? renderTreeText(res.tree) : show(res);
+      return res;
+    });
+  }
+
   function refresh() {
     return request('/embed/info').then(function (info) {
       renderInfo(info);
@@ -176,6 +211,10 @@
         App.$('embedCallArgs').value = '[21]';
         renderCall(res);
       });
+    step('11. 依据 AST 生成多类持有结构树', 'GET', '/embed/tree?class=OrderService&methods=true', null,
+      function (res) {
+        if (res && res.ok) App.$('embedTree').textContent = renderTreeText(res.tree);
+      });
 
     chain.catch(function (e) {
       logStep('流程中断', '', '', null, { ok: false, error: String(e) });
@@ -200,6 +239,12 @@
         });
       };
       App.$('embedClearLogBtn').onclick = clearFlow;
+      App.$('embedTreeBtn').onclick = function () {
+        loadTree(App.$('embedTreeClass').value, App.$('embedTreeMethods').checked);
+      };
+      App.$('embedTreeMethods').onchange = function () {
+        loadTree(App.$('embedTreeClass').value, App.$('embedTreeMethods').checked);
+      };
       document.querySelectorAll('[data-embedsql]').forEach(function (b) {
         b.onclick = function () {
           var key = b.getAttribute('data-embedsql');
@@ -207,9 +252,13 @@
         };
       });
       App.on('tab', function (name) {
-        if (name === 'embed') refresh();
+        if (name === 'embed') {
+          refresh();
+          loadTree(App.$('embedTreeClass').value, App.$('embedTreeMethods').checked);
+        }
       });
       refresh();
+      loadTree('OrderService', true);
     }
   });
 })();

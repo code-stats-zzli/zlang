@@ -474,3 +474,58 @@ Z 代码：new std.concurrent.Thread("ClassName.staticMethod").start()
 | 类初始化锁 | `StaticStore.initLock(className)` + `synchronized` | 首次访问类时先父后子初始化，`<clinit>` 只执行一次 |
 
 **一句话**：新线程 = 独立 `Interpreter` 调用帧 + 共享对象表/静态存储/监视器 + `gate.read` 并发读；锁 = 对象身份绑定的可重入 `ReentrantLock`，源码直跑靠 `Monitors.enter/exit` 的 `try/finally`，VM 靠 `MONITOR_ENTER/EXIT` 与 `Frame.monitors` 栈清理，宿主级再叠一层 `ExecutionGate` 读写门。
+
+## 7）依据 AST 获取指定类完整持有结构树（`/embed/tree`）
+
+前面几节是「人读源码梳理出的类持有树」；这一节是**运行时依据 AST 自动推导同一棵树**的实现，使内嵌 Web 示例能展示多类结构并随 SQL 改类同步变化。
+
+### 7.1 分层落点（严格按模块边界）
+
+```text
+z.lang.AstHoldingTree                 ─ 纯 AST 遍历器（只依赖 z.lang / z.lang.ast）
+  ├─ Options{maxDepth, includeMethods, includeInherited}
+  ├─ build(rootClass, Collection<Ast.ClassDecl>, Options) → Map<String,Object>
+  ├─ referenceTypes(ZType)            ─ 提取 REF/ARRAY/WILDCARD/泛型实参中的引用类名
+  └─ Scanner                          ─ 遍历全部 18 Stmt + 18 Expr 收集 new/local/call 附加边
+        ▲
+z.engine.ZEngine.loadedClassDeclarations()  ─ 暴露内核已装入 Ast.Program.classes + 类库签名
+        ▲
+z.embed.ZEmbed.holdingTree(class, depth, methods) ─ 嵌入门面，默认 depth=6
+        ▲
+z.web.ZEmbedService.holdingTree(...)  ─ 宿主编排
+        ▲
+GET /embed/tree?class=...&depth=...&methods=...  ─ HTTP 边界，只做参数转换
+```
+
+### 7.2 口径：字段持有为主，方法实现可展开
+
+| 边 `via` | 来源 | 是否默认 |
+| --- | --- | --- |
+| `field` | `Ast.ClassDecl.fields` → `FieldDecl.type` 的引用类型（含数组元素、泛型实参、通配符上界） | **默认开启，优先展开** |
+| `new` | 方法体 / 构造器里的 `Ast.New.className` | `methods=true` |
+| `local` | `Ast.VarDecl.type`、`ForEach.elemType`、`Catch.types`、`Cast`、`ArrayNew/ArrayInit` | `methods=true` |
+| `call` | `Ast.Call` 的 `FieldAccess` 链解析到当前类字段或局部变量类型（如 `this.repository.save()` → `OrderRepository`） | `methods=true` |
+| `extends` / `implements` | `ClassDecl.superClass` / `interfaces` | `includeInherited=true` |
+
+每个节点返回 `class / depth / superClass / interfaces / fields / children`（`methods=true` 时追加 `methods` 摘要）；每条边返回 `via / label / type / method / cycle / truncated / resolved / builtin / node`。同一递归路径再次遇到目标类标 `cycle=true` 停止展开，深度达到 `maxDepth` 标 `truncated=true`，`String` 标 `builtin=true` 作为叶子。
+
+### 7.3 内嵌 Web 多类示例
+
+`zlang-web/src/main/resources/embed-init.sql` 在固定 `Greeter`（`@1`）之外初始化 6 个类：
+
+```text
+OrderService
+├─ [field] repository → OrderRepository
+│  └─ [field] store → OrderStore
+│     └─ [call] save:store() (method: save) → OrderStore
+├─ [field] pricing → PricingEngine
+├─ [new] submit:new OrderItem (method: submit) → OrderItem
+│  └─ [field] price → Money
+└─ [call] submit:repository() (method: submit) → OrderRepository
+```
+
+Web「内嵌」页签「⑥ 多类持有结构树（AST）」卡片与一键演示第 11 步直接请求 `/embed/tree?class=OrderService&methods=true` 并渲染竖向树图；SQL 改类后经 `ZEmbed.sql → syncCatalogClasses → replSyncClasses` 更新 `Ast.Program`，下一次查询自动反映新字段与新方法体。
+
+### 7.4 配套 SQL 探针修复
+
+`ALTER CLASS ... ADD/REPLACE METHOD` 原探针只含当前类，导致方法体无法引用其他 SQL 类。`SqlEngine.probeExternalClasses(exclude)` 现把当前 Catalog 其余类与 `externalSignatures` 作为 `externalClasses` 传给 `Sema.check(probe, external, NativeRegistry.standard())`，与 `validateAll` 的全量校验口径一致；因此 `OrderRepository.save` 调用 `OrderStore.put` 可通过静态校验。另 `embed-init.sql` 对多类使用 `CREATE OR REPLACE CLASS ... FROM SOURCE` 一次性定义字段与方法，保证持久化重开重复执行初始化脚本幂等。

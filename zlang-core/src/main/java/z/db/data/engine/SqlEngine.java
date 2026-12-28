@@ -374,7 +374,7 @@ public final class SqlEngine {
                 }
                 probeSrc.append("  ").append(cmd.methodSource).append("\n}\n");
                 Ast.Program probe = Parser.parse(probeSrc + "public static void main() {}");
-                SemaCheck.check(probe);
+                SemaCheck.check(probe, probeExternalClasses(def.name));
                 ClassDef rebuilt = buildFromSource(def.name, probeSrc.toString());
                 ClassDef.MethodDef md = rebuilt.methods.get(rebuilt.methods.size() - 1);
                 for (ClassDef.MethodDef exist : next.methods) {
@@ -412,7 +412,7 @@ public final class SqlEngine {
                 }
                 probeSrc.append("  ").append(cmd.methodSource).append("\n}\n");
                 Ast.Program probe = Parser.parse(probeSrc + "public static void main() {}");
-                SemaCheck.check(probe);
+                SemaCheck.check(probe, probeExternalClasses(def.name));
                 ClassDef rebuilt = buildFromSource(def.name, probeSrc.toString());
                 ClassDef.MethodDef md = null;
                 for (ClassDef.MethodDef candidate : rebuilt.methods) {
@@ -847,8 +847,22 @@ public final class SqlEngine {
         return def.copy();
     }
 
+    /** 为 ALTER 方法探针补充当前 Catalog 其余类与依赖签名，使方法体可引用其他 SQL 类。 */
+    private List<Ast.ClassDecl> probeExternalClasses(String exclude) {
+        List<ClassDef> others = new ArrayList<>();
+        for (ClassDef d : activeCatalog().all()) {
+            if (!d.name.equals(exclude)) others.add(d);
+        }
+        List<Ast.ClassDecl> out = new ArrayList<>(externalSignatures);
+        if (!others.isEmpty()) out.addAll(Parser.parse(SchemaSource.renderProgram(others)).classes);
+        return out;
+    }
+
     /** 校验 Sema 的轻量包装（避免在 console 包直接暴露静态调用细节）。 */
     private static final class SemaCheck {
         static void check(Ast.Program program) { z.lang.Sema.check(program); }
+        static void check(Ast.Program program, List<Ast.ClassDecl> external) {
+            z.lang.Sema.check(program, external, z.runtime.NativeRegistry.standard());
+        }
     }
 }
