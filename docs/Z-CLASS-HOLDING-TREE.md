@@ -249,3 +249,104 @@ ZEmbed（持有 SqlEngine + ZEngine）
 ```
 
 ※ 全图只有两个汇聚点：**`Parser + Sema`**（源码与 SQL DDL 共用一条前端）与 **`ObjectTable` / `ObjectStore`**（SQL 对象与 `new` 对象共用一张表、一份快照事务）。
+
+---
+
+## 5）`new` 的加载顺序、父类存哪里、如何找到父类函数
+
+### 5.1 先分清「类加载」与「`new` 实例化」
+
+父类信息**不是 `new` 时才解析的**，而是在程序加载阶段就固化进各类表：
+
+```text
+EngineKernel.loadSources(units, names) / ZEmbed.installEngine()
+  ↓ Parser.parse(source)
+Ast.Program ├─ Ast.ClassDecl{ superClass, interfaces, fields, methods, constructors }
+  ↓ Sema.check(program, ...)                         ← 静态继承校验
+  ├─ Sema.Session.classes: Map<String, ClassDecl>
+  ├─ Sema.Session.parentMap: Map<String, List<String>>（直接父类型名）
+  ├─ canonicalizeParents() 回写 AST 的 superClass / interfaces 为全限定名
+  └─ checkClass()：父类未定义 / 继承接口 / 继承 final / 循环继承 均在此报错
+  ↓ 分支 A（解释执行）：Interpreter 构造
+  ├─ 先装 Sema.builtinClasses()（不覆盖 library 同名类）
+  ├─ 再装 program.classes → Interpreter.classes
+  ├─ directParents.putAll(bridge.libraryParents())   ← 类库继承链
+  └─ 对每个类：resolveClassName(raw) → Interpreter.directParents
+  ↓ 分支 B（编译执行）：Compiler.compile
+  └─ Bytecode.ClassCode{ superClass, interfaces } → Vm.resolvedClasses / Vm.resolvedParents
+```
+
+### 5.2 父类到底存哪里（逐层落点）
+
+| 层 | 持有者 / 字段 | 存的内容 | 来源 |
+| --- | --- | --- | --- |
+| 源码 AST | `Ast.ClassDecl.superClass`（`String`）、`Ast.ClassDecl.interfaces`（`List<String>`） | **直接父类名与接口名**；`Sema.canonicalizeParents()` 之后是全限定名 | Z 源码、`stdlib`、依赖类库 |
+| 语义检查 | `Sema.Session.classes`、`Sema.Session.parentMap` | 类声明表 + 直接父类型名；用于继承校验、方法解析、传递闭包 | 同上 |
+| 解释执行 | `Interpreter.classes`、`Interpreter.directParents` | `className → ClassDecl`；`className → 直接父类型全名列表`；`parentOf(cls)` 通过 `resolveClassName(cls.superClass)` → `classes.get(full)` 找父类声明 | 同上 + `bridge.libraryParents()` |
+| 编译 / VM | `Bytecode.ClassCode.superClass` / `interfaces`；`Vm.resolvedClasses`、`Vm.resolvedParents` | 字节码形式的继承链 | 同上 |
+| 对象实例 | `ZObject.className`、`ZObject.interfaces` | **不是父类对象**：只存类型身份与父类型传递闭包（`TypeHierarchy.collect` 结果），供 `isInstanceOf` / `catch` / 多态判定 | `new` 或 `SQL INSERT` |
+| SQL 数据平面 | `Catalog.classes: Map<String, ClassDef>` | **关键边界：`ClassDef` 没有 `extends` 字段**，`SchemaSource.renderClass(def)` 固定渲染 `public class <name> { ... }`，因此 SQL 类本身不承载继承关系 | `CREATE/ALTER CLASS` |
+
+> 也就是说：继承属于**源码类 / 标准库 / 依赖类库**；SQL 事务化改类改的是 `ClassDef` 的字段与方法体，不改继承链。`ZEmbed.syncCatalogClasses()` 通过 `SchemaSource.renderClass` 同步到 `Sema.Session.replaceClasses` 与 `Interpreter.installDeclarations`，同步的仍是 `directParents = []` 的平铺类。
+
+### 5.3 `new Foo(args)` 的精确执行顺序（解释路径）
+
+```text
+eval(Ast.New) → 先逐个 eval(args)
+  ↓ Interpreter.newObject(name, args)
+① classDecl(name)：先查 Interpreter.classes；未命中则 resolveLibraryClass → bridge.newObject
+② 抽象类检查：cls.isAbstract → 抛异常
+③ ensureInitialized(full)：静态初始化，且【先父后子】
+     ├─ 若 cls.superClass != null → ensureInitialized(parent)（递归）
+     ├─ staticStore.define：本类 static 字段零值
+     └─ 执行本类 <clinit>（若有）
+④ TypeHierarchy.collect(directParents, full) → 父类型传递闭包
+⑤ 分配对象：heap.alloc(full, parents) 或 table().allocateOid()
+     └─ 生成唯一 ZObject(oid, className, interfaces=parents)，登记到 ObjectTable
+⑥ runConstructor(cls, object, args)：【父构造器 → 本类字段 → 本类构造器体】
+     ├─ this(...) 委托：先在同类中重定向到目标构造器
+     ├─ 无显式 super(...) → runConstructor(parent, object, [])（隐式无参）
+     ├─ 有显式 super(...) → eval 参数后 runConstructor(parent, object, superArgs)
+     ├─ 父构造器递归执行时 initFields(parent, object, ...) → 写父类实例字段
+     ├─ initFields(cls, object, ...) → 写本类实例字段（含 initializer 求值）
+     └─ execCtorBody(cls, ctor, ...) → 执行本类构造器体
+⑦ 返回同一个 ZObject（全程只分配一次 oid，不生成父对象）
+```
+
+- **父类字段放哪**：扁平化放在**同一个 `ZObject.fields`**（`Map<String, Object>`）里，键是字段名，没有嵌套父对象；读取时 `Ast.FieldAccess` 直接 `object.fields.get(f.name)`。
+- **编译/VM 路径**：`NEW` → `Vm.newObject` → `ensureInitialized` → `TypeHierarchy.collect(resolvedParents, cls.name)` → 建 `ZObject` → 按 `lineage`（父→子顺序）把**所有祖先字段**先填零值 → `invoke(ctor)`；`CALL_SUPER` 执行父构造器，`INVOKE_SUPER` 执行父方法。
+
+### 5.4 如何找到父类函数
+
+**静态期**：`Sema.findMethodInClass(cls, ...)` 沿 `superClass` 链收集候选方法（含接口 default 方法），再按名字、参数个数、类型与重载 rank 选最佳；`super.f()` 从 `owner.superClass` 起查；继承错误与未定义方法在 `COMMIT` 前就被拦下。
+
+**运行期（解释器）**：
+
+```text
+ZEmbed.call / evalCall / Interpreter.callMethod(object, name, args)
+  ├─ cls = classDecl(object.className)          ← 按运行时对象的 className 查最新类表
+  ├─ ensureInitialized(cls.name)
+  └─ selectMethod(cls, name, args, false)
+       ├─ for (p = cls; p != null; p = parentOf(p))   ← 沿继承链向上收集
+       │    ├─ candidates.addAll(p.methods)            ← 子类方法先入列
+       │    └─ 收集 p.interfaces 的 default 方法
+       ├─ 按 name + 参数运行时类型 + 变参 + rank 选最优 MethodDecl
+       ├─ 选中 m.body == null（类库签名）→ bridge.callMethod 交给 VM 执行
+       └─ call(m, object, args)                        ← self 始终是同一个 ZObject
+```
+
+**`super.f(args)` 的特殊规则**（`Interpreter.evalCall`）：
+
+```text
+f.object instanceof Ast.Super
+  ├─ lexicalClass = env.get("$class")          ← 词法所属类，不是运行时对象类
+  ├─ parent = parentOf(classDecl(lexicalClass))
+  ├─ m = selectMethod(parent, f.name, args, false)
+  └─ call(m, self, parent.qualifiedName(), ...) ← 避免重写链递归
+```
+
+**运行期（VM）**：`INVOKE_VIRTUAL` → `Vm.findMethod(cls, name, args, false)` 沿 `p.superClass` 收集候选（含接口 default 方法）后按参数类型与 rank 选最优；`INVOKE_SUPER` 从 `frame.locals.get("$class")` 的 `lexical.superClass` 起沿链查找，与解释器语义一致。
+
+### 5.5 与在线改类的关系
+
+`ZObject` 只保存 `oid / className / fields / interfaces / monitor`，**不保存 `MethodDecl` 引用**。因此 `new` 出来的对象与 SQL `INSERT` 的对象共享同一 `ObjectTable` 与 OID 空间；改类后 `syncCatalogClasses()` 只替换 `Sema.Session` 与 `Interpreter.classes / directParents`，下次 `callMethod` 按同一个 `className` 查到新 `ClassDecl`，`selectMethod` 沿新类链找到新方法体，老对象 `oid` 与 `fields` 原样不动。
