@@ -41,13 +41,28 @@ public final class Java8ToZAst {
         public final Ast.Program program;
         public final List<String> diagnostics;
         public final List<String> unsupported;
+        public final List<String> externDowngrades;
         public final String mainClass;
 
-        Result(Ast.Program program, List<String> diagnostics, List<String> unsupported, String mainClass) {
+        Result(Ast.Program program, List<String> diagnostics, List<String> unsupported,
+               List<String> externDowngrades, String mainClass) {
             this.program = program;
             this.diagnostics = Collections.unmodifiableList(diagnostics);
             this.unsupported = Collections.unmodifiableList(unsupported);
+            this.externDowngrades = Collections.unmodifiableList(externDowngrades);
             this.mainClass = mainClass;
+        }
+
+        /** 兼容/不支持清单（供 CLI 与 Web 展示）。 */
+        public Map<String, Object> coverage() {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("mainClass", mainClass);
+            m.put("classes", program.classes.size());
+            m.put("diagnostics", diagnostics);
+            m.put("unsupported", unsupported);
+            m.put("externDowngrades", externDowngrades);
+            m.put("transactionSafe", externDowngrades.isEmpty());
+            return m;
         }
     }
 
@@ -58,6 +73,8 @@ public final class Java8ToZAst {
     public static Result fromClasses(List<BytecodeDecoder.ClassFile> files) {
         List<String> diagnostics = new ArrayList<>();
         List<String> unsupported = new ArrayList<>();
+        List<String> externDowngrades = new ArrayList<>();
+        List<Ast.ExternDecl> externs = new ArrayList<>();
         List<Ast.ClassDecl> classes = new ArrayList<>();
         String mainClass = null;
         for (BytecodeDecoder.ClassFile cf : files) {
@@ -71,7 +88,7 @@ public final class Java8ToZAst {
                 unsupported.add("class 版本高于 Java 8: " + cf.className + " major=" + cf.major);
                 continue;
             }
-            classes.add(convertClass(cf, mapped, diagnostics, unsupported));
+            classes.add(convertClass(cf, mapped, diagnostics, unsupported, externs, externDowngrades));
             if (mainClass == null && hasMain(cf)) mainClass = mapped;
         }
         List<Ast.MethodDecl> functions = new ArrayList<>();
@@ -103,8 +120,8 @@ public final class Java8ToZAst {
             }
         }
         Ast.Program program = new Ast.Program("", new ArrayList<String>(), classes,
-                functions, new ArrayList<Ast.ExternDecl>());
-        return new Result(program, diagnostics, unsupported, mainClass);
+                functions, externs);
+        return new Result(program, diagnostics, unsupported, externDowngrades, mainClass);
     }
 
     private static boolean hasMain(BytecodeDecoder.ClassFile cf) {
@@ -116,13 +133,15 @@ public final class Java8ToZAst {
     }
 
     private static Ast.ClassDecl convertClass(BytecodeDecoder.ClassFile cf, String mapped,
-                                              List<String> diagnostics, List<String> unsupported) {
+                                              List<String> diagnostics, List<String> unsupported,
+                                              List<Ast.ExternDecl> externs,
+                                              List<String> externDowngrades) {
         String shortName = mapped.contains(".") ? mapped.substring(mapped.lastIndexOf('.') + 1) : mapped;
         Map<String, Ast.Expr> clinitInit = new LinkedHashMap<>();
         for (BytecodeDecoder.Method cm : cf.methods) {
             if (!"<clinit>".equals(cm.name) || cm.code == null) continue;
             Ast.Block cb = new MethodDecompiler(cf, cm, new ArrayList<Ast.Param>(), true,
-                    diagnostics, unsupported).decompile();
+                    diagnostics, unsupported, externs, externDowngrades).decompile();
             for (Ast.Stmt s : cb.statements) {
                 if (s instanceof Ast.VarDecl || s instanceof Ast.Return) continue;
                 if (s instanceof Ast.ExprStmt) {
@@ -173,14 +192,16 @@ public final class Java8ToZAst {
                     unsupported.add(cf.className + ".<init> 无方法体");
                     continue;
                 }
-                Ast.Block body = new MethodDecompiler(cf, m, params, false, diagnostics, unsupported).decompile();
+                Ast.Block body = new MethodDecompiler(cf, m, params, false, diagnostics,
+                        unsupported, externs, externDowngrades).decompile();
                 ctors.add(new Ast.ConstructorDecl(params, body, null, new ArrayList<String>(m.exceptions)));
             } else if ("<clinit>".equals(m.name)) {
                 // 已在上方转为静态字段初始值
             } else {
                 ZType ret = StdlibMapper.descriptorToReturn(m.descriptor);
                 Ast.Block body = m.code == null ? null
-                        : new MethodDecompiler(cf, m, params, isStatic, diagnostics, unsupported).decompile();
+                        : new MethodDecompiler(cf, m, params, isStatic, diagnostics,
+                                unsupported, externs, externDowngrades).decompile();
                 methods.add(new Ast.MethodDecl(m.name, ret, params, body, isStatic, isPrivate, null,
                         false, null, new ArrayList<String>(m.exceptions),
                         (m.access & ACC_FINAL) != 0, (m.access & ACC_ABSTRACT) != 0,
@@ -259,6 +280,8 @@ public final class Java8ToZAst {
         private final boolean isStatic;
         private final List<String> diagnostics;
         private final List<String> unsupported;
+        private final List<Ast.ExternDecl> externs;
+        private final List<String> externDowngrades;
         private final List<Insn> insns = new ArrayList<>();
         private final Map<Integer, Integer> pcToIndex = new HashMap<>();
         private final Map<Integer, ZType> slotTypes = new LinkedHashMap<>();
@@ -266,22 +289,31 @@ public final class Java8ToZAst {
         private final Set<Integer> paramSlots = new LinkedHashSet<>();
         private final Set<Integer> loopHeaders = new LinkedHashSet<>();
         private final Map<Integer, LoopInfo> loops = new LinkedHashMap<>();
+        private final Map<Integer, TryRange> tries = new LinkedHashMap<>();
+        private final Map<Integer, String> catchParamPc = new HashMap<>();
+        private int synthCount = 0;
 
         MethodDecompiler(BytecodeDecoder.ClassFile cf, BytecodeDecoder.Method method,
                          List<Ast.Param> params, boolean isStatic,
-                         List<String> diagnostics, List<String> unsupported) {
+                         List<String> diagnostics, List<String> unsupported,
+                         List<Ast.ExternDecl> externs, List<String> externDowngrades) {
             this.cf = cf;
             this.method = method;
             this.params = params;
             this.isStatic = isStatic;
             this.diagnostics = diagnostics;
             this.unsupported = unsupported;
+            this.externs = externs;
+            this.externDowngrades = externDowngrades;
         }
 
         Ast.Block decompile() {
             decodeInsns();
             inferSlots();
             detectLoops();
+            detectTries();
+            List<Ast.Stmt> parsed = insns.isEmpty()
+                    ? new ArrayList<Ast.Stmt>() : parseRegion(0, insns.size(), null, null);
             List<Ast.Stmt> body = new ArrayList<>();
             for (Map.Entry<Integer, ZType> e : slotTypes.entrySet()) {
                 int slot = e.getKey();
@@ -290,13 +322,10 @@ public final class Java8ToZAst {
                 body.add(new Ast.VarDecl(tok(TokenType.IDENT, slotNames.get(slot)),
                         slotNames.get(slot), e.getValue(), defaultValue(e.getValue()), false));
             }
-            if (!insns.isEmpty()) {
-                List<Ast.Stmt> parsed = parseRegion(0, insns.size(), null, null);
-                body.addAll(parsed);
-            }
-            if (method.code != null && !method.code.handlers.isEmpty()) {
-                diagnostics.add(cf.className + "." + method.name + " 含异常表 " + method.code.handlers.size()
-                        + " 项（try/catch 结构化将在后续阶段补齐）");
+            body.addAll(parsed);
+            if (method.code != null && method.code.handlers.size() > tries.size()) {
+                diagnostics.add(cf.className + "." + method.name + " 异常表 "
+                        + method.code.handlers.size() + " 项，已结构化 " + tries.size() + " 项");
             }
             return new Ast.Block(null, body);
         }
@@ -577,6 +606,66 @@ public final class Java8ToZAst {
             }
         }
 
+        /** 从异常表提取单 catch（无 finally）的 try/catch 结构化区间。 */
+        private void detectTries() {
+            if (method.code == null || method.code.handlers.isEmpty()) return;
+            int endIdx = insns.size();
+            for (BytecodeDecoder.Handler h : method.code.handlers) {
+                if (h.catchType == 0) {
+                    diagnostics.add(cf.className + "." + method.name + " finally 块暂未转换");
+                    continue;
+                }
+                int startIdx = pcIndex(h.start);
+                int bodyEndIdx = pcIndex(h.end);
+                int catchIdx = pcIndex(h.handler);
+                if (startIdx < 0 || bodyEndIdx <= startIdx || catchIdx < 0) continue;
+                int mergeIdx = -1;
+                int catchEndIdx = endIdx;
+                for (int i = catchIdx; i < endIdx; i++) {
+                    Insn in = insns.get(i);
+                    if (in.op == 0xA7 || in.op == 0xC8) {
+                        int mi = pcIndex(in.target);
+                        if (mi >= bodyEndIdx && mi > i) {
+                            mergeIdx = mi;
+                            catchEndIdx = i;
+                            break;
+                        }
+                    }
+                    if ((in.op >= 0xAC && in.op <= 0xB1) || in.op == 0xBF) {
+                        catchEndIdx = i + 1;
+                        break;
+                    }
+                }
+                if (mergeIdx < 0) {
+                    for (int i = bodyEndIdx - 1; i >= startIdx; i--) {
+                        Insn in = insns.get(i);
+                        if (in.op == 0xA7 || in.op == 0xC8) {
+                            int mi = pcIndex(in.target);
+                            if (mi >= bodyEndIdx) { mergeIdx = mi; break; }
+                        }
+                    }
+                    if (mergeIdx < 0) mergeIdx = catchEndIdx;
+                }
+                String rawType = cf.className(h.catchType);
+                String mappedType = StdlibMapper.mapClass(rawType);
+                if (mappedType == null) {
+                    unsupported.add("不支持的 catch 异常类型: " + rawType);
+                    continue;
+                }
+                String name = "_j8ex" + catchIdx;
+                for (int i = catchIdx; i < catchEndIdx; i++) {
+                    Insn in = insns.get(i);
+                    if (in.op == 0x4B || (in.op >= 0x3A && in.op <= 0x3A)
+                            || (in.op >= 0x4C && in.op <= 0x4E)) {
+                        catchParamPc.put(in.pc, name);
+                        break;
+                    }
+                }
+                tries.put(h.start, new TryRange(h.start, startIdx, bodyEndIdx,
+                        catchIdx, catchEndIdx, mergeIdx, ZType.ref(mappedType), name));
+            }
+        }
+
         private List<Ast.Stmt> parseRegion(int startIdx, int endIdx, LoopCtx loopCtx, List<Ast.Expr> stack) {
             List<Ast.Stmt> out = new ArrayList<>();
             if (stack == null) stack = new ArrayList<>();
@@ -593,6 +682,24 @@ public final class Java8ToZAst {
                             new Ast.Literal(tok(TokenType.TRUE, "true"), Boolean.TRUE, ZType.BOOLEAN),
                             new Ast.Block(null, body)));
                     idx = loop.exitIdx;
+                    continue;
+                }
+
+                TryRange tr = tries.get(pc);
+                if (tr != null && tr.mergeIdx <= endIdx) {
+                    List<Ast.Stmt> body = parseRegion(tr.startIdx, tr.bodyEndIdx, loopCtx, stack);
+                    if (!stack.isEmpty() && tr.bodyEndIdx < endIdx) {
+                        Insn after = insns.get(tr.bodyEndIdx);
+                        if (after.op >= 0xAC && after.op <= 0xB0) {
+                            body.add(new Ast.Return(tok(TokenType.RETURN, "return"), pop(stack)));
+                        }
+                    }
+                    List<Ast.Stmt> catchBody = parseRegion(tr.catchIdx, tr.catchEndIdx, loopCtx, stack);
+                    Ast.Catch c = new Ast.Catch(tok(TokenType.CATCH, "catch"), tr.type, tr.name,
+                            new Ast.Block(null, catchBody));
+                    out.add(new Ast.Try(tok(TokenType.TRY, "try"), new Ast.Block(null, body),
+                            Collections.singletonList(c), null));
+                    idx = tr.mergeIdx;
                     continue;
                 }
 
@@ -772,7 +879,9 @@ public final class Java8ToZAst {
             }
             if (op >= 0x36 && op <= 0x3A || op >= 0x3B && op <= 0x4E) {
                 int s = slotOfStore(op, insn.a);
-                Ast.Expr value = pop(stack);
+                String catchName = catchParamPc.get(insn.pc);
+                Ast.Expr value = catchName != null
+                        ? new Ast.Var(tok(TokenType.IDENT, catchName), catchName) : pop(stack);
                 return new Ast.ExprStmt(t, new Ast.Assign(slotExpr(s), tok(TokenType.ASSIGN, "="), value));
             }
             if (op == 0x84) {
@@ -797,7 +906,19 @@ public final class Java8ToZAst {
             if (op == 0x57) { pop(stack); return null; }
             if (op == 0x58) { pop(stack); return null; }
             if (op == 0x59) {
-                if (!stack.isEmpty()) stack.add(stack.get(stack.size() - 1));
+                if (!stack.isEmpty()) {
+                    Ast.Expr top = stack.get(stack.size() - 1);
+                    if (top instanceof Ast.ArrayNew) {
+                        int slot = method.code.maxLocals + synthCount++;
+                        slotTypes.put(slot, ZType.array(((Ast.ArrayNew) top).elementType));
+                        slotNames.put(slot, "_synth" + slot);
+                        Ast.Expr ref = slotExpr(slot);
+                        stack.set(stack.size() - 1, ref);
+                        stack.add(ref);
+                        return new Ast.ExprStmt(t, new Ast.Assign(ref, tok(TokenType.ASSIGN, "="), top));
+                    }
+                    stack.add(top);
+                }
                 return null;
             }
             if (op >= 0x5A && op <= 0x5F) {
@@ -863,6 +984,27 @@ public final class Java8ToZAst {
                 String name = StdlibMapper.mapMethod(ref[0], ref[1], ref[2]);
                 boolean isStatic = op == 0xB8;
                 boolean isCtor = "<init>".equals(ref[1]);
+                if (owner == null && isStatic && !isCtor) {
+                    String nativeName = StdlibMapper.externFor(ref[0], ref[1], ref[2]);
+                    if (nativeName != null && z.runtime.NativeRegistry.standard().find(nativeName) != null) {
+                        int dot = nativeName.indexOf('.');
+                        List<Ast.Param> ep = new ArrayList<>();
+                        List<ZType> pt = StdlibMapper.descriptorToParams(ref[2]);
+                        for (int i = 0; i < pt.size(); i++) ep.add(new Ast.Param("p" + i, pt.get(i)));
+                        ZType ret = StdlibMapper.descriptorToReturn(ref[2]);
+                        boolean exists = false;
+                        for (Ast.ExternDecl e : externs) if (e.fullName().equals(nativeName)) exists = true;
+                        if (!exists) {
+                            externs.add(new Ast.ExternDecl(nativeName.substring(0, dot),
+                                    nativeName.substring(dot + 1), ret, ep, t));
+                        }
+                        externDowngrades.add(ref[0] + "." + ref[1] + " -> extern " + nativeName
+                                + "（经宿主白名单，不可事务回滚）");
+                        stack.add(new Ast.Call(
+                                new Ast.Var(tok(TokenType.IDENT, nativeName), nativeName), t, args));
+                        return null;
+                    }
+                }
                 if (owner == null) {
                     unsupported.add("不支持的方法所属类: " + ref[0] + "." + ref[1]);
                     if (!isStatic && !isCtor) pop(stack);
@@ -873,7 +1015,7 @@ public final class Java8ToZAst {
                 if (isCtor && !stack.isEmpty() && stack.get(stack.size() - 1) instanceof Ast.New) {
                     Ast.New nw = (Ast.New) stack.remove(stack.size() - 1);
                     nw.args.addAll(args);
-                    stack.add(nw);
+                    // dup 压入的同一引用被 <init> 消费；栈上保留的另一个引用即构造结果
                     return null;
                 }
                 if (isCtor && ("java.lang.Object".equals(ref[0]) || "std.lang.Object".equals(owner))) {
@@ -1167,6 +1309,29 @@ public final class Java8ToZAst {
             this.loopEndIdx = loopEndIdx;
             this.exitIdx = exitIdx;
             this.exitPc = exitPc;
+        }
+    }
+
+    private static final class TryRange {
+        final int startPc;
+        final int startIdx;
+        final int bodyEndIdx;
+        final int catchIdx;
+        final int catchEndIdx;
+        final int mergeIdx;
+        final ZType type;
+        final String name;
+
+        TryRange(int startPc, int startIdx, int bodyEndIdx, int catchIdx, int catchEndIdx,
+                 int mergeIdx, ZType type, String name) {
+            this.startPc = startPc;
+            this.startIdx = startIdx;
+            this.bodyEndIdx = bodyEndIdx;
+            this.catchIdx = catchIdx;
+            this.catchEndIdx = catchEndIdx;
+            this.mergeIdx = mergeIdx;
+            this.type = type;
+            this.name = name;
         }
     }
 

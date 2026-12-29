@@ -331,6 +331,8 @@ public final class Launcher {
                         + "，不支持=" + result.unsupported.size());
                 for (String d : result.diagnostics) System.out.println("  诊断: " + d);
                 for (String u : result.unsupported) System.out.println("  不支持: " + u);
+                for (String x : result.externDowngrades) System.out.println("  extern 降级: " + x);
+                System.out.println("  事务安全: " + result.coverage().get("transactionSafe"));
             }
             engine.runMain();
         } catch (Exception e) {

@@ -46,7 +46,6 @@ public final class StdlibMapper {
         CLASS_MAP.put("java.lang.AssertionError", "AssertionError");
         CLASS_MAP.put("java.lang.Error", "Error");
         CLASS_MAP.put("java.lang.ClassCastException", "std.lang.ClassCastException");
-        CLASS_MAP.put("java.lang.Math", "std.math.Math");
 
         // java.io / java.util → std.io / std.util
         CLASS_MAP.put("java.io.PrintStream", "std.io.PrintStream");
@@ -190,5 +189,31 @@ public final class StdlibMapper {
     /** 返回受支持的 java.* 映射清单（用于兼容报告）。 */
     public static Map<String, String> supportedClasses() {
         return java.util.Collections.unmodifiableMap(CLASS_MAP);
+    }
+
+    /**
+     * 将未纳入 Z 标准类的 java.* 静态方法降级为原生白名单 extern。
+     * 返回 null 表示无对应白名单；所有返回值必须再经 NativeRegistry.find 校验。
+     */
+    public static String externFor(String owner, String name, String descriptor) {
+        if (owner == null || name == null) return null;
+        if ("java.lang.Math".equals(owner)) {
+            if ("abs".equals(name) && "(I)I".equals(descriptor)) return "math.abs";
+            if ("min".equals(name) && "(II)I".equals(descriptor)) return "math.min";
+            if ("max".equals(name) && "(II)I".equals(descriptor)) return "math.max";
+            if ("sqrt".equals(name) && "(D)D".equals(descriptor)) return "math.sqrt";
+            if ("pow".equals(name) && "(DD)D".equals(descriptor)) return "math.pow";
+            if ("sin".equals(name) && "(D)D".equals(descriptor)) return "math.sin";
+            if ("cos".equals(name) && "(D)D".equals(descriptor)) return "math.cos";
+            if ("tan".equals(name) && "(D)D".equals(descriptor)) return "math.tan";
+            if ("log".equals(name) && "(D)D".equals(descriptor)) return "math.log";
+            if ("exp".equals(name) && "(D)D".equals(descriptor)) return "math.exp";
+            if ("random".equals(name) && "()D".equals(descriptor)) return "math.random";
+        }
+        if ("java.lang.System".equals(owner)) {
+            if ("currentTimeMillis".equals(name) && "()J".equals(descriptor)) return "time.millis";
+            if ("nanoTime".equals(name) && "()J".equals(descriptor)) return "time.nanos";
+        }
+        return null;
     }
 }

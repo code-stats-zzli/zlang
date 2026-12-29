@@ -42,6 +42,22 @@ public class Java8ToZAstTest {
     }
 
     @Test
+    public void coversTryCatchArrayAndExternDowngrade() throws Exception {
+        java.nio.file.Path jar = demoJar().getParent().resolve("j8-coverage.jar");
+        Java8ToZAst.Result result = Java8ToZAst.fromJar(jar);
+        assertTrue("诊断: " + result.diagnostics, result.diagnostics.isEmpty());
+        assertTrue("不支持: " + result.unsupported, result.unsupported.isEmpty());
+        assertEquals(1, result.externDowngrades.size());
+        assertEquals(Boolean.FALSE, result.coverage().get("transactionSafe"));
+
+        List<String> out = new ArrayList<>();
+        ZEngine engine = ZEngine.withStandardLibrary(out::add);
+        engine.loadJar(jar);
+        engine.runMain();
+        assertEquals("abs:7,catch:-1,sum:6", String.join("\n", out).trim());
+    }
+
+    @Test
     public void reclassifiesImportedClassInsideTransactionAndRollsBack() throws Exception {
         List<String> out = new ArrayList<>();
         try (ZEmbed embed = ZEmbed.inMemory(out::add)) {
