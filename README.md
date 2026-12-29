@@ -27,7 +27,7 @@
 | 事务型静态语言（TSL） | 类定义、方法体源码与对象堆同处 SQL 数据平面；`BEGIN/COMMIT/ROLLBACK` 严格快照事务 + WAL + 快照恢复；`COMMIT` 前全量静态校验，失败一键回滚，老对象 OID 与字段值不变、服务不重启 |
 | 嵌入式与 Spring | `ZEmbed` 统一 `inMemory()` / `persistent(Path)`，支持多套独立实例；启动 SQL 初始化类与固定 `@1` 对象，HTTP 接口拿到带类信息的对象后手动调用，SQL 改类后同一对象直接执行新代码 |
 | 数据平面与 Web | Z + SQL 一体终端、运行态源码树、堆关系图；`zdb` 内存关系表与 JDBC 桥接；Spring Boot Web 演示台「内嵌」页签 11 步一键演示 + AST 多类持有树 |
-| Java 8 双向互操作（TSL-J8，分支 `feat/tsl-java8`） | `--jar` 检查、`--run-jar` 用 Z 指令执行 Java 8 jar、`--export-java` 导出 Java 8 源码；`ZEmbed.loadJar` / `POST /embed/jar` 导入后纳入同一 `Catalog + ObjectStore`，可 SQL 事务实时改类与回滚（[设计说明](docs/TSL-J8-DESIGN.md)） |
+| Java 8 及以下双向互操作（TSL-J8，分支 `feat/tsl-java8`） | `--jar` 检查、`--run-jar` 用 Z 指令执行 Java 8 及以下 jar（major ≤ 52）、`--export-java` 导出 Java 8 源码；`ZEmbed.loadJar` / `POST /embed/jar` 导入后纳入同一 `Catalog + ObjectStore`，可 SQL 事务实时改类与回滚（[设计说明](docs/TSL-J8-DESIGN.md)） |
 | 安全与验证 | `NativeRegistry` 173 个 `extern` 白名单，`--fs-root` / `--net` / `--process` 显式授权；283 个 JUnit + 61 个 Z 用例通过 |
 
 **当前边界**：`v0.9.1-beta` 多数对外 API 仍为 `experimental`（见 [API 稳定性政策](docs/API-STABILITY.md)）；SQL 不支持 `JOIN` / 子查询 / `ORDER BY` / 聚合；无动态代理、FFI 与完整 Java 反射；同一持久化目录不可并发打开两套 `ZEmbed`（见 [当前状态与边界](docs/PROJECT-STRUCTURE.md#当前状态与边界)）。

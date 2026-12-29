@@ -246,7 +246,7 @@
     if (res && !res.ok) {
       out.classList.add('jar-import-error');
       out.textContent = '导入失败：' + (res.error || '未知错误')
-        + '\n\n该 jar 未进入运行时，已加载的业务类保持不变。\n提示：仅支持 Java 8（major=52）字节码与已映射的 java.lang / java.util 子集。';
+        + '\n\n该 jar 未进入运行时，已加载的业务类保持不变。\n提示：仅支持 Java 8 及以下（major ≤ 52）字节码与已映射的 java.lang / java.util 子集。';
       App.$('jarImportBadge').textContent = '导入失败 · 已拒绝';
       return Promise.resolve(res);
     }

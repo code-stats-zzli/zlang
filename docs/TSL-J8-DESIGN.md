@@ -4,10 +4,10 @@
 
 ## 一、定位
 
-**TSL-J8** 让 Java 8 `.jar` 成为 Z 语言的第三类输入（与 `.z` 源码、`.zbc` 字节码并列）：
+**TSL-J8** 让 Java 8 及以下（major ≤ 52）的 `.jar` 成为 Z 语言的第三类输入（与 `.z` 源码、`.zbc` 字节码并列）：
 
 ```text
-Java 8 jar ──字节码解码──▶ Java 8 指令流 ──反编译──▶ Z AST（唯一 IR）
+Java 8 及以下 jar ──字节码解码──▶ 字节码指令流 ──反编译──▶ Z AST（唯一 IR）
                                                         │
                     ┌───────────────────────────────────┼───────────────────────────────────┐
                     ▼                                   ▼                                   ▼
@@ -33,7 +33,7 @@ Java 8 jar ──字节码解码──▶ Java 8 指令流 ──反编译──
 
 | 类 | 行数 | 职责 |
 |---|---:|---|
-| `JarImporter` | 254 | 校验 major=52（Java 8）、读 Manifest `Main-Class`、定位 `public static void main(String[])`、`readClasses(Path/byte[])` |
+| `JarImporter` | 254 | 校验 major ≤ 52（Java 8 及以下）、读 Manifest `Main-Class`、定位 `public static void main(String[])`、`readClasses(Path/byte[])` |
 | `BytecodeDecoder` | 315 | 解析 class 文件常量池、字段、方法、`Code` 指令流、异常表、`LocalVariableTable`、`Signature` |
 | `StdlibMapper` | 219 | `java.* → Z 内置类型 / std.*` 映射（60+ 类）、描述符转换、`extern` 白名单降级 |
 | `Java8ToZAst` | 1390 | JVM 指令流结构化反编译为 Z AST；循环、if/else、三元、try/catch、静态初始化 `<clinit>` 还原；产出 `Result.coverage()` 兼容清单 |
@@ -41,7 +41,7 @@ Java 8 jar ──字节码解码──▶ Java 8 指令流 ──反编译──
 
 ## 四、字节码 → Z AST 映射
 
-| Java 8 字节码 | Z AST / 语义 | 备注 |
+| Java 8 及以下字节码 | Z AST / 语义 | 备注 |
 |---|---|---|
 | `iconst / bipush / sipush / ldc / ldc_w / ldc2_w` | `Ast.Literal` | 常量池归一化 |
 | `iload / aload / istore / astore / iinc` | `Ast.Var` / `Ast.Assign` | 槽位宽度表处理 `long/double` 占 2 槽；优先取 `LocalVariableTable` 名字 |
@@ -59,7 +59,7 @@ Java 8 jar ──字节码解码──▶ Java 8 指令流 ──反编译──
 
 **降级策略**：`java.lang.Math` 等未纳入 Z 标准类的静态方法经 `StdlibMapper.externFor` 映射到白名单 `extern`（如 `math.abs`、`time.millis`），再通过 `NativeRegistry.find` 校验；降级发生时 `coverage().transactionSafe = false`，明确提示这部分调用不受 Z 事务回滚保护。
 
-**明确不支持**：反射（`java.lang.reflect.*`）、动态代理、JNI/Unsafe、任意 `invokedynamic` bootstrap、运行时生成字节码、未映射的 `java.*` 标准类。导入时一律输出 `unsupported` 清单，不静默忽略。
+**明确不支持**：高于 Java 8 的 class 版本（major > 52）、反射（`java.lang.reflect.*`）、动态代理、JNI/Unsafe、任意 `invokedynamic` bootstrap、运行时生成字节码、未映射的 `java.*` 标准类。导入时一律输出 `unsupported` 清单，不静默忽略。
 
 ## 五、入口与实测
 
@@ -72,7 +72,7 @@ java -jar zlang-core/target/z.jar --jar examples/j8/j8-demo.jar --main j8demo.J8
 # P1：Z 源码 → Java 8 源码（可被 javac -source 8 -target 8 编译且与 Z 原版输出一致）
 java -jar zlang-core/target/z.jar --export-java examples/v2/main.z -o target/j8-export
 
-# P2/P3：Java 8 jar → Z AST → Z 指令执行（--verbose 输出兼容清单）
+# P2/P3：Java 8 及以下 jar → Z AST → Z 指令执行（--verbose 输出兼容清单）
 java -jar zlang-core/target/z.jar --run-jar examples/j8/j8-demo.jar --verbose
 # 输出：J8:15（与 java -jar examples/j8/j8-demo.jar 完全一致）
 
@@ -113,7 +113,7 @@ try (ZEmbed embed = ZEmbed.inMemory()) {
 
 **分层归属**：jar 导入与动态更新类能力全部在核心 `zlang-core`（`Java8ToZAst`/`BytecodeDecoder`/`StdlibMapper`、`ZEngine`/`Sema`/`ZBC3`、`SqlEngine` + `Catalog` + `ObjectStore` + WAL、`ZEmbed`）；内嵌 Spring `zlang-web` 仅承担 HTTP 参数校验、JSON 封装、Bean 生命周期、固定对象 @1 与 jar 上传白名单，不参与编译、校验和事务执行。
 
-独立「导入 Jar」页签（「内嵌」页签第 ⑦ 张卡片可跳转）与「内嵌」页签采用同款卡片层级：左栏两张同级卡片「① 导入 Java 8 jar」「② SQL 新增类 / 修改类 · 加载 Z 源码」，右栏两张同级卡片「③ 所有类 · 持有目录树 + 源码」「④ 业务 API 请求（正常业务调用 · 看改类结果）」，第三栏「⑤ 真实请求 / 响应流程」。无下拉切换，导入与 SQL 同层、树与业务 API 同层；**导入 jar、SQL 与类树都是内嵌改类的支撑手段，业务 API 始终是正常业务请求**：`GET /embed/business/order?level=2` 在改类前返回 `SHOP[2] CNY SUB:250 DIS:25 TOTAL:225`，事务内改写 jar 中的 `ShopRule` 后同一业务请求变为 `SHOP[2] USD SUB:250 DIS:125 TOTAL:125`，`ROLLBACK` 后恢复；新增 `ShopTax` 后 `GET /embed/business/invoice?level=2` 返回 `TAX:10 | CNY SUB:250 DIS:25 TOTAL:225`。一键完整演示按「导入 → 业务请求 → 改类 → 业务请求看结果 → 回滚 → 业务请求恢复 → 新增类 → 发票业务请求 → 不兼容 jar 导入报错 → 业务请求仍正常」14 步执行。
+独立「导入 Jar」页签（「内嵌」页签第 ⑦ 张卡片可跳转）与「内嵌」页签采用同款卡片层级：左栏两张同级卡片「① 导入 Java 8 及以下 jar」「② SQL 新增类 / 修改类 · 加载 Z 源码」，右栏两张同级卡片「③ 所有类 · 持有目录树 + 源码」「④ 业务 API 请求（正常业务调用 · 看改类结果）」，第三栏「⑤ 真实请求 / 响应流程」。无下拉切换，导入与 SQL 同层、树与业务 API 同层；**导入 jar、SQL 与类树都是内嵌改类的支撑手段，业务 API 始终是正常业务请求**：`GET /embed/business/order?level=2` 在改类前返回 `SHOP[2] CNY SUB:250 DIS:25 TOTAL:225`，事务内改写 jar 中的 `ShopRule` 后同一业务请求变为 `SHOP[2] USD SUB:250 DIS:125 TOTAL:125`，`ROLLBACK` 后恢复；新增 `ShopTax` 后 `GET /embed/business/invoice?level=2` 返回 `TAX:10 | CNY SUB:250 DIS:25 TOTAL:225`。一键完整演示按「导入 → 业务请求 → 改类 → 业务请求看结果 → 回滚 → 业务请求恢复 → 新增类 → 发票业务请求 → 不兼容 jar 导入报错 → 业务请求仍正常」14 步执行。
 
 **不兼容 jar 拒绝安装**：`Java8ToZAst.Result.requireCompatible()` 在 `ZEmbed.installJarResult` 与 `ZEngine.loadJar` 入口检查 `unsupported`；非空时抛出含全部原因的 `IllegalArgumentException`，`POST /embed/jar` 返回 `ok=false` 与明确 `error`（`导入失败：jar 含不兼容内容…`），且在任何 Catalog / REPL 替换之前中断，保证已加载类与事务状态不变。示例 `examples/j8/j8-incompatible.jar`（源码 `testdata/j8incompatible/`）同时覆盖 Java 11 major=55 与 Java 8 lambda（invokedynamic opcode=186）。
 
@@ -125,7 +125,7 @@ try (ZEmbed embed = ZEmbed.inMemory()) {
 |---|---|---|
 | 单元测试 | `JarImporterTest`、`JavaSourceEmitterTest`、`Java8ToZAstTest`（版本校验、导出编译、jar 执行、覆盖 jar、重复导入幂等、事务改类回滚、不兼容 jar 拒绝安装） | 全量 `./mvnw verify` 通过，0 失败 0 错误 |
 | Web 接口 | `ZEmbedControllerTest.importsJava8JarByBase64AndRunsByZInstructions`、`importsMultiClassJarAndSupportsNewAndModifiedClasses`、`listsAllClassesWithOriginAndStaticMethods`、`rejectsIncompatibleJarWithClearErrorAndKeepsLoadedClasses`、`businessApiReflectsEmbeddedClassModificationAndRollback` | 单类与多类 jar 导入 → 全部类清单 → Z 指令执行 → SQL 新增类 → 事务改类 → 业务 API 结果变化与 ROLLBACK 恢复全链路通过；不兼容 jar 返回明确错误且不影响已加载类 |
-| 示例 jar | `examples/j8/j8-demo.jar`、`examples/j8/j8-coverage.jar`、`examples/j8/j8-shop.jar`（5 类）、`examples/j8/j8-incompatible.jar`（不兼容示例） | 兼容 jar 为 JDK 8 打包（major=52），`java -jar` 与 Z 指令输出逐字一致；不兼容 jar 含 major=55 与 invokedynamic |
+| 示例 jar | `examples/j8/j7-demo.jar`（Java 7，major=51）、`examples/j8/j8-demo.jar`、`examples/j8/j8-coverage.jar`、`examples/j8/j8-shop.jar`（5 类）、`examples/j8/j8-incompatible.jar`（不兼容示例） | 兼容 jar 为 Java 8 及以下打包（major ≤ 52），`java -jar` 与 Z 指令输出逐字一致；不兼容 jar 含 major=55 与 invokedynamic |
 
 ## 七、阶段状态
 
@@ -137,4 +137,4 @@ try (ZEmbed embed = ZEmbed.inMemory()) {
 | P3 覆盖扩大与降级 | ✅ | try/catch、数组、`extern` 白名单降级、`coverage()` 兼容清单、覆盖测试 jar |
 | P4 产品化与文档 | ✅ | `/embed/jar`、独立「导入 Jar」页签（多类 jar / 新增类 / 修改类 / curl 示例）、`ZEmbed.loadJarBytes`、本文与 README / `llms.txt` 同步 |
 
-**边界**：TSL-J8 的定位是「可纳入 TSL 事务实时改写的 Java 8 可表达子集 + 双向源码转换」，不是替换 JVM 运行任意大型 Java 工程；no JIT，性能不是高吞吐计算定位。
+**边界**：TSL-J8 的定位是「可纳入 TSL 事务实时改写的 Java 8 及以下可表达子集 + 双向源码转换」，不是替换 JVM 运行任意大型 Java 工程；no JIT，性能不是高吞吐计算定位。

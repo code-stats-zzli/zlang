@@ -434,7 +434,7 @@
         </section>
         <section class="embed-card">
           <div class="col-head">
-            <h3>⑦ TSL-J8：导入 Java 8 jar</h3>
+            <h3>⑦ TSL-J8：导入 Java 8 及以下 jar</h3>
             <span class="badge">独立页签</span>
           </div>
           <div class="embed-hint">多类 jar 导入 → 新增类 → 修改类 → 事务回滚 → 接口请求示例，已移至独立「导入 Jar」页签</div>
@@ -466,15 +466,16 @@
       <div class="embed-col">
         <section class="embed-card">
           <div class="col-head">
-            <h3>① 导入 Java 8 jar</h3>
+            <h3>① 导入 Java 8 及以下 jar</h3>
             <span class="badge">POST /embed/jar</span>
           </div>
-          <div class="embed-hint">示例 jar 或本地上传；支持不兼容 jar 错误演示，导入失败给出明确原因且不影响已加载类</div>
+          <div class="embed-hint">支持 Java 8 及以下（major ≤ 52）；示例 jar 或本地上传，含不兼容 jar 错误演示且不影响已加载类</div>
           <div class="embed-form">
             <label>示例 jar
               <select id="jarSampleSelect" class="sel">
                 <option value="/j8-shop.jar">j8-shop.jar（5 类 · 商品/折扣/订单/服务/入口）</option>
-                <option value="/j8-demo.jar">j8-demo.jar（单类 · 基础演示）</option>
+                <option value="/j8-demo.jar">j8-demo.jar（Java 8 · 单类基础演示）</option>
+                <option value="/j7-demo.jar">j7-demo.jar（Java 7 · major=51 低版本验证）</option>
                 <option value="/j8-coverage.jar">j8-coverage.jar（try/catch · 数组 · extern）</option>
                 <option value="/j8-incompatible.jar">j8-incompatible.jar（不兼容示例 · 导入报错）</option>
               </select>

@@ -1,12 +1,12 @@
 # TSL-J8 示例（分支 `feat/tsl-java8`）
 
-目标：让 Java 8 jar 与 Z 源码共用同一条 Z AST / ZBC3 执行链路，并支持 TSL 事务实时改类与反向导出 Java 8 源码。完整设计见 [docs/TSL-J8-DESIGN.md](../../docs/TSL-J8-DESIGN.md)。
+目标：让 Java 8 及以下（major ≤ 52）的 jar 与 Z 源码共用同一条 Z AST / ZBC3 执行链路，并支持 TSL 事务实时改类与反向导出 Java 8 源码。完整设计见 [docs/TSL-J8-DESIGN.md](../../docs/TSL-J8-DESIGN.md)。
 
-## P0：Java 8 jar 入口检查
+## P0：Java 8 及以下 jar 入口检查
 
 ```bash
 java -jar zlang-core/target/z.jar --jar examples/j8/j8-demo.jar --main j8demo.J8Demo
-# class 版本 major=52 (Java 8)；Manifest Main-Class；列出类与 main 入口
+# class 版本 major ≤ 52（Java 8 及以下）；Manifest Main-Class；列出类与 main 入口
 ```
 
 `j8-demo.jar` 由 `testdata/J8Demo.java` 用 JDK 8 编译打包，无外部依赖，原版运行输出 `J8:15`：
@@ -27,9 +27,12 @@ java -cp target/j8-export-classes ZFunctions
 
 导出结果与 `z.SourceMain examples/v2/main.z` 的 12 行输出完全一致。
 
-## P2/P3：Java 8 jar → Z AST → Z 指令执行 + TSL 实时改类
+## P2/P3：Java 8 及以下 jar → Z AST → Z 指令执行 + TSL 实时改类
 
 ```bash
+# Java 7（major=51）同样支持，输出与 java -jar 一致（J8:15）
+java -jar zlang-core/target/z.jar --run-jar examples/j8/j7-demo.jar --verbose
+
 # 与 java -jar examples/j8/j8-demo.jar 输出逐字一致（J8:15）
 java -jar zlang-core/target/z.jar --run-jar examples/j8/j8-demo.jar --verbose
 
@@ -63,7 +66,7 @@ try (ZEmbed embed = ZEmbed.inMemory()) {
 
 页签与「内嵌」页签采用同款卡片层级，左右两栏各两张同级卡片，第三栏为共享真实请求/响应流程：
 
-- **左栏（同级）**：① 导入 Java 8 jar（`POST /embed/jar`，示例下拉 / 本地上传，含不兼容 jar 错误演示）② SQL 新增类 / 修改类 · 加载 Z 源码（`POST /embed/sql`、`POST /embed/load`，预设新增类 / 事务改类 / `ROLLBACK` / 调用入口 / 载入选中类源码）
+- **左栏（同级）**：① 导入 Java 8 及以下 jar（major ≤ 52，下拉含 `j7-demo.jar` Java 7 低版本示例）（`POST /embed/jar`，示例下拉 / 本地上传，含不兼容 jar 错误演示）② SQL 新增类 / 修改类 · 加载 Z 源码（`POST /embed/sql`、`POST /embed/load`，预设新增类 / 事务改类 / `ROLLBACK` / 调用入口 / 载入选中类源码）
 - **右栏（同级）**：③ 所有类 · 持有目录树 + 源码（`GET /embed/classes` 全类搜索与来源筛选，选中类联动 `GET /embed/tree` 字段优先 AST 持有树与 `GET /embed/source` 当前源码）④ **业务 API 请求**（正常业务调用 `GET /embed/business/order?level=2`、`GET /embed/business/invoice?level=2`，Spring 业务接口调用内嵌 jar 业务类；「修改 ShopRule → 再请求」与「回滚 → 再请求」直接展示改类前后业务结果对比，并自动生成业务场景 `curl` 示例）
 - **第三栏**：⑤ 逐步真实 HTTP 请求 / 响应日志（base64 自动折叠显示字节数，导入失败作为 ERR 步骤记录）
 
@@ -75,6 +78,6 @@ try (ZEmbed embed = ZEmbed.inMemory()) {
 
 ## 边界
 
-- 支持 Java 8 可表达子集：算术 / 位运算、字段与静态字段、for/while/if/else/三元、数组、构造器与继承、`try/catch`、基础 `java.lang / java.util` 映射与 String 拼接；
+- 支持 Java 8 及以下（major ≤ 52）可表达子集：算术 / 位运算、字段与静态字段、for/while/if/else/三元、数组、构造器与继承、`try/catch`、基础 `java.lang / java.util` 映射与 String 拼接；
 - 未纳入 Z 标准类的 `java.lang.Math` 等静态方法降级为白名单 `extern`，`coverage().transactionSafe=false` 明确标记该部分不受 Z 事务回滚保护；
-- 明确不支持反射、动态代理、JNI / Unsafe、任意 `invokedynamic` bootstrap、运行时生成字节码、高于 Java 8 的 class 版本与未映射的 `java.*` 标准类；导入时给出 `unsupported` 清单并直接拒绝安装（不破坏已加载运行时）。
+- 明确不支持高于 Java 8 的 class 版本（major > 52）、反射、动态代理、JNI / Unsafe、任意 `invokedynamic` bootstrap、运行时生成字节码与未映射的 `java.*` 标准类；导入时给出 `unsupported` 清单并直接拒绝安装（不破坏已加载运行时）。

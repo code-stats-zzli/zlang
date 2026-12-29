@@ -40,5 +40,5 @@ Z 语言（事务型静态语言，TSL，Transactional Static Language）＝把�
 - 三个不变量：`Parser + Sema` 一条前端；`ObjectStore implements ObjectTable` 一张对象表；`Catalog.copy()` + `ObjectStore.copy()` + WAL 一份快照事务。
 - 核心链路：SQL 改类 → `SchemaSource` 渲染回 Z 源码 → `Parser + Sema` 校验 → `COMMIT` 写 WAL 并原子换引用 → `ZEmbed.syncCatalogClasses()` 替换解释器类表 → 老对象按 `className` 分派新代码。
 - 内嵌多类与持有树：`embed-init.sql` 含固定 `@1` 的 `Greeter` 与 `OrderService → OrderRepository / PricingEngine → OrderStore → OrderItem → Money` 多类示例；`GET /embed/tree?class=OrderService&methods=true` 由 `z.lang.AstHoldingTree` 依据 AST 递归生成持有树，字段持有为主边，`methods=true` 展开 `new`/`local`/`call` 附加边。
-- TSL-J8（分支 `feat/tsl-java8`）：Java 8 jar → Z AST → `Sema` → Z 解释器 / ZBC3 执行，导入类进同一 `Catalog + ObjectStore`，可 SQL 事务实时改类与回滚；Z AST 可导出 Java 8 源码；入口 `--jar` / `--run-jar` / `--export-java`、`ZEmbed.loadJar` / `loadJarBytes`、`POST /embed/jar`；明确不支持反射、动态代理、JNI/Unsafe 与任意 `invokedynamic` bootstrap。
+- TSL-J8（分支 `feat/tsl-java8`）：Java 8 及以下 jar（major ≤ 52）→ Z AST → `Sema` → Z 解释器 / ZBC3 执行，导入类进同一 `Catalog + ObjectStore`，可 SQL 事务实时改类与回滚；Z AST 可导出 Java 8 源码；入口 `--jar` / `--run-jar` / `--export-java`、`ZEmbed.loadJar` / `loadJarBytes`、`POST /embed/jar`；明确不支持反射、动态代理、JNI/Unsafe 与任意 `invokedynamic` bootstrap。
 - 验证：`./mvnw clean verify`（core 245 + web 38，1 skipped；含 TSL-J8 全部用例）。
