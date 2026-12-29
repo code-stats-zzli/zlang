@@ -22,11 +22,10 @@
   ].join('\n');
 
   var SQL_ROLLBACK = 'ROLLBACK;';
-  var CALL_ENTRY = { 'class': 'ShopApp', 'method': 'summary', 'args': [2] };
-  var CALL_TOTAL = { 'class': 'ShopService', 'method': 'total', 'args': [2] };
-  var CALL_NEW = { 'class': 'ShopTax', 'method': 'invoice', 'args': [2] };
+  var BIZ_ORDER = '/embed/business/order?level=2';
+  var BIZ_INVOICE = '/embed/business/invoice?level=2';
 
-  var state = { classes: [], byName: {}, jarNames: [], selected: 'ShopOrder', source: '' };
+  var state = { classes: [], byName: {}, jarNames: [], selected: 'ShopOrder', source: '', lastResult: '' };
 
   function show(value) {
     return JSON.stringify(value, null, 2);
@@ -61,7 +60,7 @@
   function clearFlow() {
     var host = App.$('jarFlow');
     if (!host) return;
-    host.innerHTML = '<div class="muted empty">点击「▶ 一键完整演示」或右侧「执行修改 → 再请求」查看真实 HTTP 链路。</div>';
+    host.innerHTML = '<div class="muted empty">点击「▶ 一键完整演示」或右侧「修改 ShopRule → 再请求」查看真实 HTTP 链路。</div>';
     host.setAttribute('data-empty', '1');
   }
 
@@ -85,6 +84,11 @@
     div.innerHTML = html;
     host.appendChild(div);
     host.scrollTop = host.scrollHeight;
+  }
+
+  function bizPath() {
+    var level = App.$('jarBizLevel').value || '2';
+    return App.$('jarBizApi').value + encodeURIComponent(level);
   }
 
   /* ===== 右侧：全部类清单与选择 ===== */
@@ -132,73 +136,6 @@
     });
   }
 
-  function suggestArgs(sig) {
-    var open = String(sig).indexOf('('), close = String(sig).lastIndexOf(')');
-    if (open < 0 || close <= open) return [];
-    var params = String(sig).slice(open + 1, close).trim();
-    if (!params) return [];
-    return params.split(',').map(function (p) {
-      var t = p.trim().toLowerCase();
-      if (t.indexOf('string') >= 0) return 'Z';
-      if (t.indexOf('boolean') >= 0) return true;
-      return 2;
-    });
-  }
-
-  function preferredMethod(meta) {
-    var list = (meta && meta.staticMethods) || [];
-    if (!list.length) return '';
-    var prefer = ['summary(', 'total(', 'invoice(', 'discount('];
-    for (var i = 0; i < prefer.length; i++) {
-      for (var j = 0; j < list.length; j++) {
-        if (list[j].indexOf(prefer[i]) === 0) return list[j];
-      }
-    }
-    return list[0];
-  }
-
-  function updateCallMethods() {
-    var meta = state.byName[state.selected] || {};
-    var list = meta.staticMethods || [];
-    var sel = App.$('jarCallMethod');
-    sel.innerHTML = '';
-    if (!list.length) {
-      var opt = document.createElement('option');
-      opt.value = '';
-      opt.textContent = '（无静态方法，可先执行修改注入 zProbe）';
-      sel.appendChild(opt);
-      App.$('jarCallArgs').value = '[]';
-      return;
-    }
-    list.forEach(function (sig) {
-      var name = sig.substring(0, sig.indexOf('('));
-      var o = document.createElement('option');
-      o.value = name;
-      o.textContent = sig;
-      sel.appendChild(o);
-    });
-    var pick = preferredMethod(meta);
-    var pickName = pick.substring(0, pick.indexOf('('));
-    sel.value = pickName;
-    App.$('jarCallArgs').value = JSON.stringify(suggestArgs(pick));
-  }
-
-  function buildPatchSql(name, source) {
-    var src = (source || '').trim();
-    if (src.indexOf('class ' + name) < 0) {
-      src = 'public class ' + name + ' {\n}\n';
-    }
-    src = src.replace(/\s*public static String zProbe\(\)\s*\{[^}]*\}/g, '');
-    var idx = src.lastIndexOf('}');
-    if (idx < 0) {
-      src = 'public class ' + name + ' {\n}\n';
-      idx = src.lastIndexOf('}');
-    }
-    var patched = src.slice(0, idx)
-      + '  public static String zProbe() { return "PATCHED:' + name + '"; }\n}\n';
-    return 'BEGIN;\nCREATE OR REPLACE CLASS ' + name + ' FROM SOURCE $$\n' + patched + '$$;';
-  }
-
   function curlPost(path, obj) {
     if (path === '/embed/jar') {
       return 'curl -s -X POST $BASE/embed/jar -H "Content-Type: application/json" \\\n'
@@ -210,48 +147,37 @@
   }
 
   function updateCurlDoc() {
-    var cls = state.selected || 'ShopOrder';
-    var meta = state.byName[cls] || {};
-    var sig = preferredMethod(meta);
-    var method = sig ? sig.substring(0, sig.indexOf('(')) : 'zProbe';
-    var args = sig ? suggestArgs(sig) : [];
-    var call = { 'class': cls, 'method': method, 'args': args };
-    var probe = { 'class': cls, 'method': 'zProbe', 'args': [] };
-    var patchSql = buildPatchSql(cls, state.source);
+    var path = bizPath();
     var parts = [
-      '# 选中类 ' + cls + ' 的 API 请求示例（BASE=http://localhost:8080）',
+      '# Spring 业务使用场景：导入 jar → 内嵌改类 → 正常业务 API 看结果',
       'BASE=http://localhost:8080',
       'JAR_B64=$(base64 -w0 examples/j8/j8-shop.jar)',
       'BAD_JAR_B64=$(base64 -w0 examples/j8/j8-incompatible.jar)',
       '',
-      '# 0. 导入多类 Java 8 jar（字节码 → Z AST）',
+      '# 1. 导入业务 Java 8 jar（字节码 → Z AST，进入内嵌运行时）',
       curlPost('/embed/jar', { jarBase64: '$JAR_B64' }),
       '',
-      '# 0b. 不兼容 jar：返回 ok=false 与明确导入错误，不影响已加载类',
+      '# 2. 正常业务请求（改类前）',
+      "curl -s '$BASE" + path + "'",
+      '',
+      '# 3. 内嵌修改 jar 内的 ShopRule 类（事务内静态校验 + 原子替换）',
+      curlPost('/embed/sql', { sql: SQL_MODIFY_CLASS }),
+      '',
+      '# 4. 同一业务请求（改类后，结果立即变化）',
+      "curl -s '$BASE" + path + "'",
+      '',
+      '# 5. 回滚后再请求（恢复原业务逻辑）',
+      curlPost('/embed/sql', { sql: SQL_ROLLBACK }),
+      "curl -s '$BASE" + path + "'",
+      '',
+      '# 6. 运行中新增业务类 ShopTax，发票接口自动可用',
+      curlPost('/embed/sql', { sql: SQL_ADD_CLASS }),
+      "curl -s '$BASE" + BIZ_INVOICE + "'",
+      '',
+      '# 7. 不兼容 jar 导入错误演示（返回 ok=false，不影响已加载业务类）',
       'curl -s -X POST $BASE/embed/jar -H "Content-Type: application/json" \\\n'
         + '  -d "{\\"jarBase64\\":\\"$BAD_JAR_B64\\"}"',
-      '',
-      '# 1. 查看所有类 / 选中类 Z 源码',
-      "curl -s '$BASE/embed/classes'",
-      "curl -s '$BASE/embed/source?class=" + cls + "'",
-      '',
-      '# 2. 选中类持有目录树（字段为主，methods=true 展开方法实现）',
-      "curl -s '$BASE/embed/tree?class=" + cls + "&depth=6&methods=true'",
-      '',
-      '# 3. 用 Z 指令调用选中类静态方法',
-      curlPost('/embed/call', call),
-      '',
-      '# 4. 事务内修改选中类（注入 zProbe()）',
-      curlPost('/embed/sql', { sql: patchSql }),
-      '',
-      '# 5. 修改后再请求：调用 zProbe()、刷新源码与持有树',
-      curlPost('/embed/call', probe),
-      "curl -s '$BASE/embed/source?class=" + cls + "'",
-      "curl -s '$BASE/embed/tree?class=" + cls + "&depth=6&methods=true'",
-      '',
-      '# 6. 回滚后再请求，恢复修改前逻辑',
-      curlPost('/embed/sql', { sql: SQL_ROLLBACK }),
-      curlPost('/embed/call', probe)
+      "curl -s '$BASE" + BIZ_ORDER + "'"
     ];
     App.$('jarCurlDoc').textContent = parts.join('\n');
   }
@@ -290,17 +216,14 @@
       + ' · v' + (meta ? meta.version : 0) + ' · 字段 ' + (meta ? meta.fields : 0)
       + ' · 方法 ' + (meta ? meta.methods : 0);
     renderClassList();
-    updateCallMethods();
-    updateCurlDoc();
-    return Promise.all([loadSource(name), loadTree(name, App.$('jarTreeMethods').checked)])
-      .then(function (r) { updateCurlDoc(); return r; });
+    return Promise.all([loadSource(name), loadTree(name, App.$('jarTreeMethods').checked)]);
   }
 
   function refreshSelected() {
     return Promise.all([
       loadSource(state.selected),
       loadTree(state.selected, App.$('jarTreeMethods').checked)
-    ]).then(function () { updateCurlDoc(); });
+    ]);
   }
 
   function copyText(text) {
@@ -323,7 +246,7 @@
     if (res && !res.ok) {
       out.classList.add('jar-import-error');
       out.textContent = '导入失败：' + (res.error || '未知错误')
-        + '\n\n该 jar 未进入运行时，已加载的类保持不变。\n提示：仅支持 Java 8（major=52）字节码与已映射的 java.lang / java.util 子集。';
+        + '\n\n该 jar 未进入运行时，已加载的业务类保持不变。\n提示：仅支持 Java 8（major=52）字节码与已映射的 java.lang / java.util 子集。';
       App.$('jarImportBadge').textContent = '导入失败 · 已拒绝';
       return Promise.resolve(res);
     }
@@ -379,9 +302,9 @@
       logStep('执行 SQL', 'POST', '/embed/sql', req, res);
       if (!res.ok) return res;
       if (sql.indexOf('ShopTax') >= 0) {
-        return request('/embed/call', CALL_NEW).then(function (callRes) {
-          App.$('jarSqlResult').textContent += '\n\n' + show(callRes);
-          logStep('调用新增类 ShopTax.invoice(2)', 'POST', '/embed/call', CALL_NEW, callRes);
+        return request(BIZ_INVOICE).then(function (bizRes) {
+          App.$('jarSqlResult').textContent += '\n\n新增类业务请求（' + BIZ_INVOICE + '）:\n' + show(bizRes);
+          logStep('新增类后业务请求：发票', 'GET', BIZ_INVOICE, null, bizRes);
           return loadClasses().then(function () { return refreshSelected(); });
         });
       }
@@ -389,10 +312,12 @@
     });
   }
 
-  function callEntry() {
-    return request('/embed/call', CALL_ENTRY).then(function (res) {
-      App.$('jarSqlResult').textContent = show(res);
-      logStep('调用导入入口 ShopApp.summary(2)', 'POST', '/embed/call', CALL_ENTRY, res);
+  function callBizApi() {
+    var path = bizPath();
+    return request(path).then(function (res) {
+      state.lastResult = res.ok ? res.result : '';
+      App.$('jarApiResult').textContent = '业务请求 ' + path + '\n\n' + show(res);
+      logStep('调用业务 API', 'GET', path, null, res);
       return res;
     });
   }
@@ -425,94 +350,100 @@
     });
   }
 
-  /* ===== 右侧：执行 API 请求 ===== */
-  function runCall() {
-    var cls = state.selected;
-    var method = App.$('jarCallMethod').value;
-    var args;
-    try {
-      args = JSON.parse(App.$('jarCallArgs').value || '[]');
-    } catch (e) {
-      App.$('jarApiResult').textContent = show({ ok: false, error: '参数 JSON 非法: ' + e });
-      return Promise.resolve();
-    }
-    if (!method) {
-      App.$('jarApiResult').textContent = show({ ok: false, error: '该类没有静态方法，请先执行修改注入 zProbe()' });
-      return Promise.resolve();
-    }
-    var req = { 'class': cls, 'method': method, 'args': args };
-    return request('/embed/call', req).then(function (res) {
-      App.$('jarApiResult').textContent = show(res);
-      logStep('调用 ' + cls + '.' + method, 'POST', '/embed/call', req, res);
-      return res;
-    });
-  }
-
-  function runPatchAndVerify() {
+  /* ===== 右侧：正常业务 API 请求与改类前后对比 ===== */
+  function modifyAndVerify() {
     var btn = App.$('jarRunPatchBtn');
-    var cls = state.selected;
+    var path = bizPath();
     btn.disabled = true;
-    var chain = loadSource(cls).then(function (src) {
-      if (!src.ok) throw new Error('读取源码失败: ' + src.error);
-      var req = { sql: buildPatchSql(cls, state.source) };
-      return request('/embed/sql', req).then(function (res) {
-        logStep('事务内修改 ' + cls + '（注入 zProbe）', 'POST', '/embed/sql', req, res);
-        if (!res.ok) throw new Error('修改类失败: ' + res.error);
-        return res;
-      });
-    });
+    var before = state.lastResult;
+    var chain = Promise.resolve();
 
-    function step(title, method, path, body, onRes) {
+    if (!before) {
       chain = chain.then(function () {
-        return request(path, body).then(function (res) {
-          logStep(title, method, path, body, res);
-          if (onRes) onRes(res);
+        return request(path).then(function (res) {
+          logStep('改类前业务请求', 'GET', path, null, res);
+          if (!res.ok) throw new Error('业务请求失败，请先导入 j8-shop.jar: ' + res.error);
+          before = res.result;
+          state.lastResult = before;
           return res;
         });
       });
     }
-    var probe = { 'class': cls, 'method': 'zProbe', 'args': [] };
-    step('修改后请求：调用 ' + cls + '.zProbe()', 'POST', '/embed/call', probe, function (res) {
-      App.$('jarApiResult').textContent = show(res);
-    });
-    step('修改后请求：刷新 ' + cls + ' 源码', 'GET', '/embed/source?class=' + encodeURIComponent(cls), null, function (res) {
-      if (res.ok) App.$('jarSource').textContent = res.source;
-    });
-    step('修改后请求：刷新 ' + cls + ' 持有树', 'GET',
-      '/embed/tree?class=' + encodeURIComponent(cls) + '&depth=6&methods=true', null, function (res) {
-        if (res.ok && App.renderHoldingTree) App.$('jarTree').textContent = App.renderHoldingTree(res.tree);
+
+    chain = chain.then(function () {
+      var req = { sql: SQL_MODIFY_CLASS };
+      return request('/embed/sql', req).then(function (res) {
+        logStep('事务内修改 jar 内业务类 ShopRule', 'POST', '/embed/sql', req, res);
+        if (!res.ok || (res.results && res.results.some(function (r) { return !r.ok; }))) {
+          throw new Error('修改 ShopRule 失败: ' + show(res));
+        }
+        return res;
       });
-    return chain.then(function () { return loadClasses(cls); })
-      .catch(function (e) {
-        logStep('修改 → 再请求中断', '', '', null, { ok: false, error: String(e) });
-        App.$('jarApiResult').textContent = show({ ok: false, error: String(e) });
-      }).then(function () { btn.disabled = false; });
+    });
+
+    chain = chain.then(function () {
+      return request(path).then(function (res) {
+        logStep('改类后同一业务请求', 'GET', path, null, res);
+        if (!res.ok) throw new Error('改类后业务请求失败: ' + res.error);
+        state.lastResult = res.result;
+        App.$('jarApiResult').textContent = [
+          '业务 API 请求结果对比（' + path + '）',
+          '改类前: ' + before,
+          '改类后: ' + res.result,
+          '',
+          '改类后响应:',
+          show(res)
+        ].join('\n');
+        return res;
+      });
+    });
+
+    chain = chain.then(function () {
+      return loadClasses('ShopRule').then(function () { return refreshSelected(); });
+    }).catch(function (e) {
+      logStep('修改 → 业务请求中断', '', '', null, { ok: false, error: String(e) });
+      App.$('jarApiResult').textContent = show({ ok: false, error: String(e) });
+    }).then(function () { btn.disabled = false; });
+    return chain;
   }
 
-  function runRollbackAndVerify() {
+  function rollbackAndVerify() {
     var btn = App.$('jarRunRollbackBtn');
-    var cls = state.selected;
+    var path = bizPath();
     btn.disabled = true;
+    var before = state.lastResult;
     var chain = request('/embed/sql', { sql: SQL_ROLLBACK }).then(function (res) {
       logStep('事务回滚', 'POST', '/embed/sql', { sql: SQL_ROLLBACK }, res);
       if (!res.ok) throw new Error('回滚失败: ' + res.error);
       return res;
     });
-    var probe = { 'class': cls, 'method': 'zProbe', 'args': [] };
+
     chain = chain.then(function () {
-      return request('/embed/call', probe).then(function (res) {
-        logStep('回滚后请求：' + cls + '.zProbe()（应不存在）', 'POST', '/embed/call', probe, res);
-        App.$('jarApiResult').textContent = show({ ok: res.ok, result: res.result, error: res.error });
+      return request(path).then(function (res) {
+        logStep('回滚后同一业务请求', 'GET', path, null, res);
+        state.lastResult = res.ok ? res.result : '';
+        App.$('jarApiResult').textContent = [
+          '业务 API 请求结果对比（' + path + '）',
+          '回滚前: ' + before,
+          '回滚后: ' + (res.ok ? res.result : res.error),
+          '',
+          '回滚后响应:',
+          show(res)
+        ].join('\n');
+        return res;
       });
     });
-    chain = chain.then(function () { return refreshSelected(); });
-    chain = chain.then(function () { return loadClasses(cls); });
-    return chain.catch(function (e) {
-      logStep('回滚 → 再请求中断', '', '', null, { ok: false, error: String(e) });
+
+    chain = chain.then(function () {
+      return loadClasses('ShopRule').then(function () { return refreshSelected(); });
+    }).catch(function (e) {
+      logStep('回滚 → 业务请求中断', '', '', null, { ok: false, error: String(e) });
+      App.$('jarApiResult').textContent = show({ ok: false, error: String(e) });
     }).then(function () { btn.disabled = false; });
+    return chain;
   }
 
-  /* ===== 一键完整演示 ===== */
+  /* ===== 一键完整演示（围绕业务 API 结果变化） ===== */
   function runDemo() {
     var btn = App.$('jarRunDemoBtn');
     btn.disabled = true;
@@ -545,69 +476,59 @@
         var b64 = arrayBufferToBase64(buf);
         var display = { jarBase64: '<' + buf.byteLength + ' bytes / ' + b64.length + ' chars>' };
         return request('/embed/jar', { jarBase64: b64 }).then(function (res) {
-          logStep('1. 导入多类 Java 8 jar（字节码 → Z AST）', 'POST', '/embed/jar', display, res);
+          logStep('1. 导入业务 Java 8 jar（5 类进入内嵌运行时）', 'POST', '/embed/jar', display, res);
           if (!res.ok) throw new Error('导入失败: ' + res.error);
           return renderImport(res, '/j8-shop.jar');
         });
       });
     });
 
-    step('2. 查看所有类清单（jar / SQL / 标准库）', 'GET', '/embed/classes', null, function (res) {
+    step('2. 查看全部类清单（jar / SQL / 标准库）', 'GET', '/embed/classes', null, function (res) {
       if (res.ok) App.$('jarClassCount').textContent = '共 ' + res.total + ' 类 · jar ' + res.jar;
     });
-    step('3. 查看导入类 Z 源码', 'GET', '/embed/source?class=ShopApp', null, function (res) {
+    step('3. 查看业务类 ShopOrder 持有树', 'GET',
+      '/embed/tree?class=ShopOrder&depth=6&methods=true', null, function (res) {
+        if (res.ok && App.renderHoldingTree) App.$('jarTree').textContent = App.renderHoldingTree(res.tree);
+      });
+    step('4. 查看待修改业务类 ShopRule 的 Z 源码', 'GET', '/embed/source?class=ShopRule', null, function (res) {
       if (res.ok) App.$('jarSource').textContent = res.source;
     });
-    step('4. 用 Z 指令调用导入入口 ShopApp.summary(2)', 'POST', '/embed/call', CALL_ENTRY, function (res) {
+    step('5. 正常业务请求（改类前：订单小票）', 'GET', BIZ_ORDER, null, function (res) {
+      state.lastResult = res.ok ? res.result : '';
+      App.$('jarApiResult').textContent = '改类前业务请求（' + BIZ_ORDER + '）\n\n' + show(res);
+    });
+    step('6. 内嵌修改 jar 内的 ShopRule（事务内）', 'POST', '/embed/sql', { sql: SQL_MODIFY_CLASS }, function (res) {
       App.$('jarSqlResult').textContent = show(res);
     });
-    step('5. 调用导入业务类 ShopService.total(2)', 'POST', '/embed/call', CALL_TOTAL);
-    step('6. 依据 AST 生成 ShopOrder 持有树', 'GET',
-      '/embed/tree?class=ShopOrder&depth=6&methods=true', null, function (res) {
-        if (res.ok && App.renderHoldingTree) {
-          App.$('jarTree').textContent = App.renderHoldingTree(res.tree);
-          state.selected = 'ShopOrder';
-          App.$('jarSelectedClass').textContent = 'ShopOrder';
-          App.$('jarSelectedBadge').textContent = 'jar · v0 · 字段 2 · 方法 3';
-          renderClassList();
-          updateCallMethods();
-          updateCurlDoc();
-        }
-      });
-    step('7. SQL 新增类 ShopTax（不在 jar 内）', 'POST', '/embed/sql', { sql: SQL_ADD_CLASS }, function (res) {
+    step('7. 同一业务请求（改类后：币种与折扣变化）', 'GET', BIZ_ORDER, null, function (res) {
+      App.$('jarApiResult').textContent = '改类后业务请求（' + BIZ_ORDER + '）\n\n' + show(res);
+    });
+    step('8. 查看改类后 ShopRule 源码与版本', 'GET', '/embed/source?class=ShopRule', null, function (res) {
+      if (res.ok) App.$('jarSource').textContent = res.source;
+    });
+    step('9. 事务回滚', 'POST', '/embed/sql', { sql: SQL_ROLLBACK }, function (res) {
       App.$('jarSqlResult').textContent = show(res);
     });
-    step('8. 调用新增类 ShopTax.invoice(2)', 'POST', '/embed/call', CALL_NEW, function (res) {
+    step('10. 同一业务请求（回滚后恢复原结果）', 'GET', BIZ_ORDER, null, function (res) {
+      state.lastResult = res.ok ? res.result : '';
+      App.$('jarApiResult').textContent = '回滚后业务请求（' + BIZ_ORDER + '）\n\n' + show(res);
+    });
+    step('11. SQL 新增业务类 ShopTax', 'POST', '/embed/sql', { sql: SQL_ADD_CLASS }, function (res) {
       App.$('jarSqlResult').textContent = show(res);
     });
-    step('9. 事务内 SQL 修改导入类 ShopRule', 'POST', '/embed/sql', { sql: SQL_MODIFY_CLASS }, function (res) {
-      App.$('jarSqlResult').textContent = show(res);
-    });
-    step('10. 同一入口调用验证修改生效', 'POST', '/embed/call', CALL_ENTRY, function (res) {
-      App.$('jarSqlResult').textContent = show(res);
-    });
-    step('11. 新增类同步看到修改后的导入类', 'POST', '/embed/call', CALL_NEW, function (res) {
-      App.$('jarSqlResult').textContent = show(res);
-    });
-    step('12. 事务回滚', 'POST', '/embed/sql', { sql: SQL_ROLLBACK }, function (res) {
-      App.$('jarSqlResult').textContent = show(res);
-    });
-    step('13. 回滚后入口恢复原逻辑', 'POST', '/embed/call', CALL_ENTRY, function (res) {
-      App.$('jarSqlResult').textContent = show(res);
-    });
-    step('14. 新增类同步恢复（ShopTax 保留）', 'POST', '/embed/call', CALL_NEW, function (res) {
-      App.$('jarSqlResult').textContent = show(res);
+    step('12. 业务请求：发票接口调用新增类', 'GET', BIZ_INVOICE, null, function (res) {
+      App.$('jarApiResult').textContent = '新增类后业务请求（' + BIZ_INVOICE + '）\n\n' + show(res);
     });
 
-    chain = chain.then(function () { return importSample('/j8-incompatible.jar', '15. 不兼容 jar 导入（应返回明确错误，不影响已加载类）'); });
-    step('16. 验证不兼容 jar 被拒绝后原类仍可调用', 'POST', '/embed/call', CALL_ENTRY, function (res) {
-      App.$('jarSqlResult').textContent = '不兼容 jar 已拒绝，已加载类不受影响：\n' + show(res);
+    chain = chain.then(function () { return importSample('/j8-incompatible.jar', '13. 不兼容 jar 导入错误演示'); });
+    step('14. 不兼容 jar 被拒绝后业务请求仍正常', 'GET', BIZ_ORDER, null, function (res) {
+      App.$('jarApiResult').textContent = '不兼容 jar 已拒绝，业务请求不受影响：\n\n' + show(res);
     });
 
     chain.then(function () { return loadClasses('ShopOrder'); })
       .then(function () { return refreshSelected(); })
       .catch(function (e) {
-        logStep('导入流程中断', '', '', null, { ok: false, error: String(e) });
+        logStep('演示流程中断', '', '', null, { ok: false, error: String(e) });
       }).then(function () {
         btn.disabled = false;
         btn.textContent = '▶ 一键完整演示';
@@ -618,6 +539,7 @@
     init: function () {
       App.$('jarSql').value = SQL_ADD_CLASS;
       App.$('jarImportResult').classList.remove('jar-import-error');
+      updateCurlDoc();
 
       App.$('jarRunDemoBtn').onclick = runDemo;
       App.$('jarImportBtn').onclick = function () {
@@ -636,7 +558,7 @@
       App.$('jarSqlRunBtn').onclick = runSql;
       App.$('jarLoadSourceBtn').onclick = loadSourceAsSql;
       App.$('jarLoadZBtn').onclick = loadZSource;
-      App.$('jarCallBtn').onclick = callEntry;
+      App.$('jarCallBtn').onclick = callBizApi;
 
       App.$('jarClassList').onclick = function (e) {
         var row = e.target.closest ? e.target.closest('.jar-class-row') : null;
@@ -647,28 +569,20 @@
       App.$('jarRefreshClassesBtn').onclick = function () { loadClasses(); };
       App.$('jarTreeMethods').onchange = function () { loadTree(state.selected, this.checked); };
       App.$('jarRefreshSelectedBtn').onclick = refreshSelected;
-      App.$('jarRunCallBtn').onclick = runCall;
-      App.$('jarRunPatchBtn').onclick = runPatchAndVerify;
-      App.$('jarRunRollbackBtn').onclick = runRollbackAndVerify;
+      App.$('jarRunCallBtn').onclick = callBizApi;
+      App.$('jarRunPatchBtn').onclick = modifyAndVerify;
+      App.$('jarRunRollbackBtn').onclick = rollbackAndVerify;
       App.$('jarClearFlowBtn').onclick = clearFlow;
       App.$('jarCopyCurlBtn').onclick = function () { copyText(App.$('jarCurlDoc').textContent); };
       App.$('jarCopyCurlInlineBtn').onclick = function () { copyText(App.$('jarCurlDoc').textContent); };
-      App.$('jarCallMethod').onchange = function () {
-        var val = this.value;
-        var meta = state.byName[state.selected] || {};
-        var sig = (meta.staticMethods || []).filter(function (s) {
-          return s.substring(0, s.indexOf('(')) === val;
-        })[0];
-        App.$('jarCallArgs').value = JSON.stringify(sig ? suggestArgs(sig) : []);
-        updateCurlDoc();
-      };
+      App.$('jarBizApi').onchange = updateCurlDoc;
+      App.$('jarBizLevel').oninput = updateCurlDoc;
       document.querySelectorAll('[data-jarsql]').forEach(function (b) {
         b.onclick = function () {
           var key = b.getAttribute('data-jarsql');
           if (key === 'add') App.$('jarSql').value = SQL_ADD_CLASS;
           else if (key === 'modify') App.$('jarSql').value = SQL_MODIFY_CLASS;
           else if (key === 'rollback') App.$('jarSql').value = SQL_ROLLBACK;
-          else if (key === 'entry') App.$('jarSql').value = 'CALL @1.hello("Z");';
           else if (key === 'source') {
             loadSource(state.selected).then(function (res) {
               App.$('jarSql').value = res.ok ? state.source : show(res);

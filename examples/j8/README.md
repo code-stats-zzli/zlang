@@ -64,8 +64,10 @@ try (ZEmbed embed = ZEmbed.inMemory()) {
 页签与「内嵌」页签采用同款卡片层级，左右两栏各两张同级卡片，第三栏为共享真实请求/响应流程：
 
 - **左栏（同级）**：① 导入 Java 8 jar（`POST /embed/jar`，示例下拉 / 本地上传，含不兼容 jar 错误演示）② SQL 新增类 / 修改类 · 加载 Z 源码（`POST /embed/sql`、`POST /embed/load`，预设新增类 / 事务改类 / `ROLLBACK` / 调用入口 / 载入选中类源码）
-- **右栏（同级）**：③ 所有类 · 持有目录树 + 源码（`GET /embed/classes` 全类搜索与来源筛选，选中类联动 `GET /embed/tree` 字段优先 AST 持有树与 `GET /embed/source` 当前源码）④ 执行 API 请求（`POST /embed/call` + `POST /embed/sql`，自动生成针对选中类的 `curl` 示例，支持「执行修改 → 再请求」与「回滚 → 再请求」）
+- **右栏（同级）**：③ 所有类 · 持有目录树 + 源码（`GET /embed/classes` 全类搜索与来源筛选，选中类联动 `GET /embed/tree` 字段优先 AST 持有树与 `GET /embed/source` 当前源码）④ **业务 API 请求**（正常业务调用 `GET /embed/business/order?level=2`、`GET /embed/business/invoice?level=2`，Spring 业务接口调用内嵌 jar 业务类；「修改 ShopRule → 再请求」与「回滚 → 再请求」直接展示改类前后业务结果对比，并自动生成业务场景 `curl` 示例）
 - **第三栏**：⑤ 逐步真实 HTTP 请求 / 响应日志（base64 自动折叠显示字节数，导入失败作为 ERR 步骤记录）
+
+**业务调用场景**：导入 `j8-shop.jar` 后，正常业务请求 `GET /embed/business/order?level=2` 返回 `SHOP[2] CNY SUB:250 DIS:25 TOTAL:225`；在事务内用 `CREATE OR REPLACE CLASS ShopRule FROM SOURCE` 修改 jar 内的折扣规则类，同一业务请求立即返回 `SHOP[2] USD SUB:250 DIS:125 TOTAL:125`；`ROLLBACK` 后恢复原业务结果；新增 `ShopTax` 类后 `GET /embed/business/invoice?level=2` 立即返回 `TAX:10 | CNY SUB:250 DIS:25 TOTAL:225`。**导入 jar、SQL 与类树都是为内嵌改类提供支撑，业务 API 始终是正常业务请求，看的是业务结果变化。**
 
 **不兼容 jar 示例**：`examples/j8/j8-incompatible.jar`（源码见 `testdata/j8incompatible/`，含 Java 11 major=55 类与 Java 8 lambda → `invokedynamic` opcode=186）。核心 `Java8ToZAst.Result.requireCompatible()` 在 `ZEmbed.installJarResult` / `ZEngine.loadJar` 入口拒绝导入，`POST /embed/jar` 返回 `ok=false` 与明确 `error`（列出全部不兼容项），并且不清除已加载类；前一步导入的 `j8-shop.jar` 仍可正常调用。
 

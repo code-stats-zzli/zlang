@@ -497,7 +497,6 @@
             <button type="button" class="btn ghost mini" data-jarsql="add">新增类 ShopTax</button>
             <button type="button" class="btn ghost mini" data-jarsql="modify">事务改 ShopRule</button>
             <button type="button" class="btn ghost mini" data-jarsql="rollback">ROLLBACK</button>
-            <button type="button" class="btn ghost mini" data-jarsql="entry">调用入口</button>
             <button type="button" class="btn ghost mini" data-jarsql="source">载入选中类源码</button>
             <button type="button" class="btn ghost mini" data-jarsql="empty">清空</button>
           </div>
@@ -506,7 +505,7 @@
             <button id="jarSqlRunBtn" class="btn primary mini">执行 SQL</button>
             <button id="jarLoadSourceBtn" class="btn ghost mini">按源码改类</button>
             <button id="jarLoadZBtn" class="btn ghost mini">加载 Z 源码</button>
-            <button id="jarCallBtn" class="btn ghost mini">调用 ShopApp.summary</button>
+            <button id="jarCallBtn" class="btn ghost mini">调用业务 API</button>
           </div>
           <pre id="jarSqlResult" class="embed-result embed-fill">// SQL 执行与 Z 源码加载结果</pre>
         </section>
@@ -545,22 +544,27 @@
 
         <section class="embed-card">
           <div class="col-head">
-            <h3>④ 执行 API 请求（修改类 → 再请求）</h3>
+            <h3>④ 业务 API 请求（正常业务调用 · 看改类结果）</h3>
             <button id="jarCopyCurlInlineBtn" class="btn ghost mini">复制 curl</button>
           </div>
-          <div class="embed-hint">针对选中类自动生成真实 API 请求；事务内修改后立即请求验证，再回滚验证恢复</div>
+          <div class="embed-hint">Spring 业务接口调用内嵌 jar 业务类：导入 jar → 修改其中类 → 同一业务请求看结果变化 → 回滚恢复</div>
           <div class="embed-form">
-            <label>方法 <select id="jarCallMethod" class="sel mini"></select></label>
-            <label>参数 JSON <input id="jarCallArgs" class="embed-input mini-input" type="text" value="[2]" spellcheck="false" /></label>
-            <button id="jarRunCallBtn" class="btn ghost mini">调用 /embed/call</button>
+            <label>业务场景
+              <select id="jarBizApi" class="sel mini">
+                <option value="/embed/business/order?level=">订单小票 GET /embed/business/order</option>
+                <option value="/embed/business/invoice?level=">发票 GET /embed/business/invoice</option>
+              </select>
+            </label>
+            <label>level <input id="jarBizLevel" class="embed-input mini-input" type="number" value="2" min="0" max="99" /></label>
+            <button id="jarRunCallBtn" class="btn primary mini">调用业务 API</button>
           </div>
           <pre id="jarCurlDoc" class="embed-code embed-fill"></pre>
           <div class="embed-form">
-            <button id="jarRunPatchBtn" class="btn primary mini">执行修改 → 再请求</button>
+            <button id="jarRunPatchBtn" class="btn primary mini">修改 ShopRule → 再请求</button>
             <button id="jarRunRollbackBtn" class="btn ghost mini">回滚 → 再请求</button>
-            <span class="muted">注入 zProbe() 并刷新树与源码，再回滚恢复</span>
+            <span class="muted">改类前后同一业务请求结果对比</span>
           </div>
-          <pre id="jarApiResult" class="embed-result embed-fill">// 修改后请求与回滚验证结果</pre>
+          <pre id="jarApiResult" class="embed-result embed-fill">// 改类前 / 改类后 / 回滚后的业务请求结果</pre>
         </section>
       </div>
 
