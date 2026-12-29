@@ -28,6 +28,15 @@ public class ZEmbedController {
         return m;
     }
 
+    /** 当前运行时全部类清单（导入 jar 类、SQL 类、标准库类），供类浏览器选择。 */
+    @GetMapping("/classes")
+    public Map<String, Object> classes() {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("ok", true);
+        m.putAll(service.classes());
+        return m;
+    }
+
     /** 拿到内嵌类当前真实执行的 Z 源码（Catalog 渲染，SQL 改类后立即反映新版本）。 */
     @GetMapping("/source")
     public Map<String, Object> source(@RequestParam(value = "class", required = false) String className) {

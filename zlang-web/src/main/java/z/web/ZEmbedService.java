@@ -21,9 +21,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Spring 服务内嵌 Z 运行时：启动时用 SQL 初始化类与脚本，运行期通过 SQL 实时替换内嵌类。
@@ -140,6 +143,15 @@ public class ZEmbedService {
             m.put("source", JavaSourceEmitter.zClassSource(jarCls));
             return m;
         }
+        for (z.lang.ast.Ast.ClassDecl c : embed.zEngine().loadedClassDeclarations()) {
+            if (c.name.equals(name)) {
+                m.put("class", c.name);
+                m.put("version", 0);
+                m.put("signatureOnly", true);
+                m.put("source", JavaSourceEmitter.zClassSource(c));
+                return m;
+            }
+        }
         throw new IllegalArgumentException("内嵌类不存在: " + name);
     }
 
@@ -147,6 +159,90 @@ public class ZEmbedService {
     public synchronized Map<String, Object> holdingTree(String className, int maxDepth, boolean includeMethods) {
         String name = className == null || className.trim().isEmpty() ? fixedClass : className.trim();
         return embed.holdingTree(name, maxDepth, includeMethods);
+    }
+
+    /** 返回当前运行时全部类（导入 jar 类、SQL 类、标准库类）及来源、版本与静态方法摘要。 */
+    public synchronized Map<String, Object> classes() {
+        Set<String> jarNames = new HashSet<>();
+        for (z.lang.ast.Ast.ClassDecl c : embed.jarClasses()) jarNames.add(c.name);
+        Map<String, Map<String, Object>> byName = new LinkedHashMap<>();
+        for (ClassDef def : embed.sqlEngine().catalog().all()) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("name", def.name);
+            item.put("origin", originOf(def.name, def, jarNames));
+            item.put("version", def.version);
+            item.put("fields", def.fields.size());
+            item.put("methods", def.methods.size());
+            item.put("staticMethods", staticMethods(def));
+            byName.put(def.name, item);
+        }
+        for (z.lang.ast.Ast.ClassDecl c : embed.jarClasses()) {
+            if (byName.containsKey(c.name)) continue;
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("name", c.name);
+            item.put("origin", "jar");
+            item.put("version", 0);
+            item.put("fields", c.fields.size());
+            item.put("methods", c.methods.size());
+            item.put("staticMethods", staticMethods(c));
+            byName.put(c.name, item);
+        }
+        for (z.lang.ast.Ast.ClassDecl c : embed.zEngine().loadedClassDeclarations()) {
+            if (byName.containsKey(c.name)) continue;
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("name", c.name);
+            item.put("origin", "stdlib");
+            item.put("version", 0);
+            item.put("fields", c.fields.size());
+            item.put("methods", c.methods.size());
+            item.put("staticMethods", staticMethods(c));
+            byName.put(c.name, item);
+        }
+        List<Map<String, Object>> list = new ArrayList<>(byName.values());
+        list.sort(Comparator.comparingInt((Map<String, Object> m) -> originRank(String.valueOf(m.get("origin"))))
+                .thenComparing(m -> String.valueOf(m.get("name"))));
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("total", list.size());
+        out.put("jar", jarNames.size());
+        out.put("classes", list);
+        return out;
+    }
+
+    private static String originOf(String name, ClassDef def, Set<String> jarNames) {
+        if (jarNames.contains(name)) return "jar";
+        if (def.origin == ClassDef.Origin.USER && !def.readonly) return "sql";
+        return def.origin.name().toLowerCase(java.util.Locale.ROOT);
+    }
+
+    private static int originRank(String origin) {
+        if ("jar".equals(origin)) return 0;
+        if ("sql".equals(origin)) return 1;
+        return 2;
+    }
+
+    private static List<String> staticMethods(ClassDef def) {
+        List<String> out = new ArrayList<>();
+        for (ClassDef.MethodDef m : def.methods) {
+            String src = m.source == null ? "" : m.source.trim();
+            if (!src.startsWith("public static") || m.descriptor == null) continue;
+            int end = m.descriptor.indexOf(')');
+            if (end >= 0) out.add(m.name + m.descriptor.substring(0, end + 1));
+        }
+        return out;
+    }
+
+    private static List<String> staticMethods(z.lang.ast.Ast.ClassDecl cls) {
+        List<String> out = new ArrayList<>();
+        for (z.lang.ast.Ast.MethodDecl m : cls.methods) {
+            if (!m.isStatic || m.isPrivate) continue;
+            StringBuilder sb = new StringBuilder(m.name).append('(');
+            for (int i = 0; i < m.params.size(); i++) {
+                if (i > 0) sb.append(", ");
+                sb.append(m.params.get(i).type);
+            }
+            out.add(sb.append(')').toString());
+        }
+        return out;
     }
 
     /** API 方式加载 Z 脚本（辅助入口；初始化与改类以 SQL 为主）。 */

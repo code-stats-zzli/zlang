@@ -184,6 +184,32 @@ class ZEmbedControllerTest {
                 "{\"class\":\"ShopTax\",\"method\":\"invoice\",\"args\":[2]}").get("result").asText());
     }
 
+    @Test
+    void listsAllClassesWithOriginAndStaticMethods() throws Exception {
+        java.nio.file.Path jar = java.nio.file.Paths.get("../examples/j8/j8-shop.jar");
+        if (!java.nio.file.Files.isRegularFile(jar)) jar = java.nio.file.Paths.get("examples/j8/j8-shop.jar");
+        String b64 = java.util.Base64.getEncoder().encodeToString(java.nio.file.Files.readAllBytes(jar));
+        assertTrue(send("/embed/jar", "{\"jarBase64\":" + quote(b64) + "}").get("ok").asBoolean());
+
+        JsonNode all = json.readTree(mvc.perform(get("/embed/classes"))
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(all.get("ok").asBoolean());
+        assertEquals(all.get("classes").size(), all.get("total").asInt());
+        assertTrue(all.get("jar").asInt() >= 5);
+        JsonNode shopApp = findClass(all.get("classes"), "ShopApp");
+        assertNotNull(shopApp, "导入 jar 类应出现在全部类清单");
+        assertEquals("jar", shopApp.get("origin").asText());
+        assertTrue(shopApp.get("staticMethods").toString().contains("summary("));
+        assertNotNull(findClass(all.get("classes"), "Greeter"), "SQL 内嵌类应出现在全部类清单");
+        assertNotNull(findClass(all.get("classes"), "Time"), "标准库类应出现在全部类清单");
+        assertEquals("stdlib", findClass(all.get("classes"), "Time").get("origin").asText());
+    }
+
+    private static JsonNode findClass(JsonNode classes, String name) {
+        for (JsonNode c : classes) if (name.equals(c.path("name").asText())) return c;
+        return null;
+    }
+
     private static boolean hasEdge(JsonNode children, String via, String type) {
         if (children == null) return false;
         for (JsonNode e : children) {
