@@ -801,16 +801,21 @@ sw-tree.ws-tree .tree-empty { display: none; }
 }
 .embed-step-body { border: none; padding: 6px 8px; font-size: 11.5px; max-height: 180px; }
 
-/* ===== 导入 Jar（TSL-J8 独立页签 · 左右工作区） ===== */
-.jar-head {
-  display: flex; justify-content: space-between; align-items: center; gap: 14px;
-  margin-bottom: 12px; flex-wrap: wrap;
+/* ===== 导入 Jar（TSL-J8 聚合独立工作窗口） ===== */
+.jar-window {
+  border: 1px solid var(--border); border-radius: 12px;
+  background: var(--panel); padding: 14px;
+  display: flex; flex-direction: column; gap: 12px;
 }
-.jar-head h2 { margin: 0 0 4px; font-size: 18px; }
-.jar-head .muted { font-size: 12px; }
+.jar-window-head {
+  display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap;
+  padding-bottom: 10px; border-bottom: 1px solid var(--border);
+}
+.jar-window-head h2 { margin: 0 0 4px; font-size: 18px; }
+.jar-window-head .muted { font-size: 12px; }
 .jar-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .jar-layers {
-  display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px;
+  display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
 }
 .jar-layer {
   border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px;
@@ -821,27 +826,51 @@ sw-tree.ws-tree .tree-empty { display: none; }
 .jar-layer code { color: var(--accent-2); }
 .jar-layer-core b { color: var(--accent-2); }
 .jar-layer-spring b { color: var(--accent); }
-.jar-workspace {
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
-  gap: 14px; align-items: start;
+.jar-import-bar {
+  border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+  background: var(--panel-2); display: flex; flex-direction: column; gap: 8px;
 }
-.jar-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-.jar-card { min-height: 220px; }
-.jar-card .embed-fill { min-height: 96px; max-height: 220px; }
-.jar-sql { height: 118px; margin-bottom: 8px; }
+.jar-import-row { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
+.jar-import-row b { font-size: 12.5px; padding-bottom: 7px; }
+.jar-import-result {
+  background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+  padding: 6px 10px; margin: 0; overflow: auto; max-height: 74px;
+  font-family: "Cascadia Code", Consolas, monospace; font-size: 11.5px; color: var(--muted);
+}
 .jar-file-label {
   display: flex; flex-direction: column; gap: 4px;
   color: var(--muted); font-size: 11.5px;
 }
 .jar-file-label input[type="file"] {
   max-width: 210px; font-size: 11.5px; color: var(--muted);
-  background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 4px 6px;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 4px 6px;
+}
+.jar-workspace {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+  gap: 12px; align-items: start;
+}
+.jar-pane {
+  border: 1px solid var(--border); border-radius: 10px;
+  background: var(--panel-2); padding: 10px 12px; min-width: 0;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.jar-pane-head {
+  display: flex; justify-content: space-between; align-items: flex-end; gap: 8px; flex-wrap: wrap;
+  padding-bottom: 8px; border-bottom: 1px solid var(--border);
+}
+.jar-pane-head label { flex-direction: row; align-items: center; gap: 8px; }
+.jar-pane-body { display: flex; flex-direction: column; }
+.jar-pane-body[hidden] { display: none; }
+.jar-pane-body .embed-fill { min-height: 130px; max-height: 260px; }
+.jar-sql { height: 190px; }
+.jar-class-browser {
+  border: 1px solid var(--border); border-radius: 8px; padding: 8px;
+  background: var(--panel); display: flex; flex-direction: column; gap: 6px;
 }
 .jar-class-list {
   display: flex; flex-direction: column; gap: 3px;
-  max-height: 210px; overflow-y: auto; margin-top: 8px;
-  border: 1px solid var(--border); border-radius: 8px; padding: 5px;
-  background: var(--panel-2);
+  max-height: 180px; overflow-y: auto; padding: 5px;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2);
 }
 .jar-class-row {
   display: flex; align-items: center; gap: 8px; width: 100%;
@@ -859,17 +888,26 @@ sw-tree.ws-tree .tree-empty { display: none; }
 }
 .jar-origin.jar { color: var(--accent-2); border-color: var(--accent-2); }
 .jar-origin.sql { color: var(--accent); border-color: var(--accent); }
+.jar-selected-bar { display: flex; align-items: center; gap: 8px; font-size: 11.5px; }
 .jar-selected {
   font-family: "Cascadia Code", Consolas, monospace; font-size: 12.5px;
   color: var(--accent-2); font-weight: 600; padding: 3px 8px;
   background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px;
 }
 .jar-split { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.jar-split .embed-fill { min-height: 190px; max-height: 320px; }
-.jar-card-api .embed-fill { max-height: 260px; }
+.jar-split .embed-fill { min-height: 220px; max-height: 340px; }
+.jar-pane-body[data-right="api"] .embed-code { max-height: 280px; }
 .mini-input { max-width: 160px; padding: 5px 8px; }
-.jar-card-flow { min-height: 380px; }
-.jar-card-flow .embed-flow { max-height: 460px; }
+.jar-flow-bar {
+  border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+  background: var(--panel-2);
+}
+.jar-flow-bar .col-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.jar-flow-bar .col-head h3 { margin: 0; font-size: 13.5px; }
+.jar-flow-bar .embed-flow {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 8px; max-height: 260px;
+}
 @media (max-width: 1200px) {
   .jar-layers { grid-template-columns: 1fr; }
 }

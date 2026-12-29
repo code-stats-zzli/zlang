@@ -61,8 +61,10 @@ try (ZEmbed embed = ZEmbed.inMemory()) {
 
 页签为**左右分栏工作区**，顶部明确标注分层归属：**动态更新类能力在核心 `zlang-core`**（`Java8ToZAst` / `ZEngine` / `Sema` / `SqlEngine` + `Catalog` + `ObjectStore` + WAL / `ZEmbed`），**内嵌 Spring `zlang-web` 只是 HTTP 边界**（`ZEmbedController` 参数校验与 JSON 封装、`ZEmbedService` 生命周期与固定对象 @1），`POST /embed/sql` 进入核心后才做静态校验与原子替换。
 
-- **左栏（操作）**：① 导入 Java 8 jar（`POST /embed/jar`，示例下拉 / 本地上传）② SQL 新增类（`POST /embed/sql`）③ SQL 修改类 / 事务（`BEGIN` / `ROLLBACK`）④ 加载 Z 源码（`POST /embed/load`，或按 `CREATE OR REPLACE CLASS ... FROM SOURCE` 走 SQL 改类校验）
-- **右栏（浏览与验证）**：⑤ `GET /embed/classes` 显示全部类（导入 jar / SQL 类 / 标准库，支持搜索与来源筛选、点击选择）⑥ 选中类的 AST 持有目录树（`GET /embed/tree`，字段优先、可展开方法实现）与当前 Z 源码（`GET /embed/source`，字段/方法来源与版本实时反映改类）⑦ 针对选中类自动生成的 API 请求示例（`source` / `tree` / `call` / `sql` 修改 / 回滚），支持「执行修改 → 再请求」（事务内注入 `zProbe()` 后调用并刷新树与源码）与「回滚 → 再请求」⑧ 逐步真实请求/响应日志（可复制 `curl`）
+页签聚合为**一个独立工作窗口**，不再分散成多张卡片：顶部工具条统一导入 jar（`POST /embed/jar`，示例下拉 / 本地上传），底部共享真实请求/响应日志，中间左右两栏各由一个下拉切换工作模式：
+
+- **左栏下拉**：`执行 SQL（新增类 / 修改类 / 事务）` ↔ `执行源码（加载 Z 源码 / 源码改类）`。SQL 模式具备新增类 / 事务改类 / `ROLLBACK` / 调用入口预设与统一 SQL 编辑器（`POST /embed/sql`）；源码模式支持 `/embed/load` 直接加载与 `CREATE OR REPLACE CLASS ... FROM SOURCE` 源码改类，并可一键载入右侧选中类源码
+- **右栏下拉**：`显示持有目录树 + 源码` ↔ `显示请求 API 示例与执行`。上方固定展示 `GET /embed/classes` 的全部类（导入 jar / SQL 类 / 标准库，支持搜索与来源筛选、点击选择）；树视图联动显示选中类 AST 持有目录树（`GET /embed/tree`，字段优先、可展开方法实现）与当前 Z 源码（`GET /embed/source`）；API 视图自动生成针对选中类的 `source / tree / call / sql` 修改与回滚 `curl` 示例，支持「执行修改 → 再请求」（事务内注入 `zProbe()` 后调用并刷新树与源码）与「回滚 → 再请求」
 
 接口参数：`{"jarBase64":"..."}`（默认开启，`z.embed.jar-upload=false` 关闭）或 `{"path":"app.jar"}`（需配置 `z.embed.jar-root` 并做路径越界校验）。
 
