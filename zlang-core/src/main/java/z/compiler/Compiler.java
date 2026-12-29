@@ -222,6 +222,7 @@ public final class Compiler {
                     sig.returnType = eraseGeneric(m.returnType, cls, m);
                     sig.genericReturnType = m.returnType;
                     sig.annotations.putAll(annotationData(m.annotations, sourceRetained));
+                    fillParamAnnotations(sig, m.params);
                     sig.typeParams.addAll(m.typeParams);
                     sig.typeBounds.putAll(m.typeBounds);
                     sig.throwsTypes.addAll(m.throwsTypes);
@@ -355,6 +356,7 @@ public final class Compiler {
         mc.isDefault = m.isDefault;
         mc.throwsTypes.addAll(m.throwsTypes);
         mc.annotations.putAll(annotationData(m.annotations, sourceRetained));
+        fillParamAnnotations(mc, m.params);
         Emitter e = new Emitter();
         e.ownerClass = owner;
         e.ownerStaticFields = staticFieldNames.getOrDefault(owner, java.util.Collections.emptySet());
@@ -1128,6 +1130,14 @@ public final class Compiler {
     /** 把源码注解常量化为可写入 ZBC3 的元数据。 */
     public static Map<String, Map<String, Object>> annotationData(List<Ast.Annotation> annotations) {
         return annotationData(annotations, java.util.Collections.emptySet());
+    }
+
+    /** 把形参注解写入方法元数据，键为形参下标（0 起）。 */
+    public static void fillParamAnnotations(Bytecode.MethodCode mc, List<Ast.Param> params) {
+        for (int i = 0; i < params.size(); i++) {
+            Map<String, Map<String, Object>> data = annotationData(params.get(i).annotations);
+            if (!data.isEmpty()) mc.parameterAnnotations.put(Integer.toString(i), data);
+        }
     }
 
     /** 过滤 @Retention("SOURCE") 注解后写出注解元数据。 */

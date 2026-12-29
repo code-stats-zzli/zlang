@@ -54,7 +54,16 @@ public final class Main {
         NativeRegistry natives = NativeRegistry.withCapabilities(null, fsRoot, cliArgs, allowNetwork);
         AnnotationStore annotations = new AnnotationStore();
         for (Bytecode.ClassCode cc : library.classes().values()) {
-            annotations.register(cc.name, cc.annotations, Collections.emptyMap(), Collections.emptyMap());
+            java.util.Map<String, java.util.Map<String, java.util.Map<String, Object>>> params =
+                    new java.util.LinkedHashMap<>();
+            for (Bytecode.MethodCode m : cc.methods.values()) {
+                for (java.util.Map.Entry<String, java.util.Map<String, java.util.Map<String, Object>>> e
+                        : m.parameterAnnotations.entrySet()) {
+                    params.put(m.name + "@" + e.getKey(), e.getValue());
+                }
+            }
+            annotations.register(cc.name, cc.annotations, Collections.emptyMap(),
+                    Collections.emptyMap(), params);
             if (cc.isAnnotation) annotations.registerDefaults(cc.name, cc.annotationDefaults);
         }
         natives.setAnnotations(annotations);

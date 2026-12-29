@@ -223,17 +223,24 @@ public final class Ast {
         public final ZType type;
         public final boolean isFinal;
         public final boolean isVarargs;
+        /** 参数级注解（如 @Param("id")）。 */
+        public final List<Annotation> annotations;
         public Param(String name, ZType type) {
-            this(name, type, false, false);
+            this(name, type, false, false, new ArrayList<Annotation>());
         }
         public Param(String name, ZType type, boolean isFinal) {
-            this(name, type, isFinal, false);
+            this(name, type, isFinal, false, new ArrayList<Annotation>());
         }
         public Param(String name, ZType type, boolean isFinal, boolean isVarargs) {
+            this(name, type, isFinal, isVarargs, new ArrayList<Annotation>());
+        }
+        public Param(String name, ZType type, boolean isFinal, boolean isVarargs,
+                     List<Annotation> annotations) {
             this.name = name;
             this.type = type;
             this.isFinal = isFinal;
             this.isVarargs = isVarargs;
+            this.annotations = annotations == null ? new ArrayList<Annotation>() : annotations;
         }
     }
 

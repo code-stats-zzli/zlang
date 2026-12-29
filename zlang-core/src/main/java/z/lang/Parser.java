@@ -686,12 +686,13 @@ public final class Parser {
         List<Ast.Param> params = new ArrayList<>();
         if (!is(TokenType.RPAREN)) {
             do {
+                List<Ast.Annotation> paramAnns = parseAnnotations();
                 int paramMods = parseModifiers();
                 ZType type = parseType();
                 boolean varargs = match(TokenType.ELLIPSIS);
                 Token name = expect(TokenType.IDENT);
                 params.add(new Ast.Param(name.text, varargs ? ZType.array(type) : type,
-                        (paramMods & MOD_FINAL) != 0, varargs));
+                        (paramMods & MOD_FINAL) != 0, varargs, paramAnns));
                 if (varargs && !is(TokenType.RPAREN)) {
                     throw error(peek(), "可变参数必须是最后一个参数");
                 }

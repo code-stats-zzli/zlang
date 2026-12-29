@@ -330,10 +330,21 @@ final class EngineKernel {
         java.util.Set<String> sourceRetained = Compiler.sourceRetainedAnnotations(merged.classes);
         for (Ast.ClassDecl c : merged.classes) {
             Map<String, Map<String, Map<String, Object>>> methods = new LinkedHashMap<>();
+            Map<String, Map<String, Map<String, Object>>> params = new LinkedHashMap<>();
             for (Ast.MethodDecl m : c.methods) {
                 if ("<clinit>".equals(m.name)) continue;
                 Map<String, Map<String, Object>> data = Compiler.annotationData(m.annotations, sourceRetained);
                 if (!data.isEmpty()) methods.put(m.name, data);
+                for (int i = 0; i < m.params.size(); i++) {
+                    Map<String, Map<String, Object>> pd =
+                            Compiler.annotationData(m.params.get(i).annotations, sourceRetained);
+                    if (!pd.containsKey("Param")) {
+                        Map<String, Object> synthetic = new LinkedHashMap<>();
+                        synthetic.put("value", m.params.get(i).name);
+                        pd.put("Param", synthetic);
+                    }
+                    if (!pd.isEmpty()) params.put(m.name + "@" + i, pd);
+                }
             }
             Map<String, Map<String, Map<String, Object>>> fields = new LinkedHashMap<>();
             for (Ast.FieldDecl f : c.fields) {
@@ -341,7 +352,7 @@ final class EngineKernel {
                 if (!data.isEmpty()) fields.put(f.name, data);
             }
             store.register(c.qualifiedName(),
-                    Compiler.annotationData(c.annotations, sourceRetained), methods, fields);
+                    Compiler.annotationData(c.annotations, sourceRetained), methods, fields, params);
             if (c.isAnnotation) {
                 Map<String, Object> defaults = new LinkedHashMap<>();
                 for (Ast.MethodDecl m : c.methods) {
@@ -354,8 +365,27 @@ final class EngineKernel {
         }
         for (Bytecode.ClassCode cc : libs.classes().values()) {
             Map<String, Map<String, Map<String, Object>>> methods = new LinkedHashMap<>();
+            Map<String, Map<String, Map<String, Object>>> params = new LinkedHashMap<>();
             for (Bytecode.MethodCode m : cc.methods.values()) {
                 if (!m.annotations.isEmpty()) methods.put(m.name, m.annotations);
+                for (Map.Entry<String, Map<String, Map<String, Object>>> e : m.parameterAnnotations.entrySet()) {
+                    Map<String, Map<String, Object>> pd = new LinkedHashMap<>(e.getValue());
+                    if (!pd.containsKey("Param") && m.params.size() > Integer.parseInt(e.getKey())) {
+                        Map<String, Object> synthetic = new LinkedHashMap<>();
+                        synthetic.put("value", m.params.get(Integer.parseInt(e.getKey())));
+                        pd.put("Param", synthetic);
+                    }
+                    params.put(m.name + "@" + e.getKey(), pd);
+                }
+                for (int i = 0; i < m.params.size(); i++) {
+                    String key = m.name + "@" + i;
+                    if (params.containsKey(key)) continue;
+                    Map<String, Map<String, Object>> pd = new LinkedHashMap<>();
+                    Map<String, Object> synthetic = new LinkedHashMap<>();
+                    synthetic.put("value", m.params.get(i));
+                    pd.put("Param", synthetic);
+                    params.put(key, pd);
+                }
             }
             Map<String, Map<String, Map<String, Object>>> fields = new LinkedHashMap<>();
             for (Bytecode.FieldCode f : cc.fields) {
@@ -364,7 +394,7 @@ final class EngineKernel {
             for (Bytecode.FieldCode f : cc.staticFields) {
                 if (!f.annotations.isEmpty()) fields.put(f.name, f.annotations);
             }
-            store.register(cc.name, cc.annotations, methods, fields);
+            store.register(cc.name, cc.annotations, methods, fields, params);
             if (cc.isAnnotation) store.registerDefaults(cc.name, cc.annotationDefaults);
         }
         return store;

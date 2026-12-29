@@ -410,6 +410,9 @@ public final class Interpreter {
     public Object callMethod(ZObject object, String name, List<Object> args) {
         if (object instanceof ZString) return StringMethods.invoke(table(), (ZString) object, name, args);
         if (object instanceof ZClosure) return callClosure((ZClosure) object, args);
+        if (ProxySupport.isProxy(object)) {
+            return ProxySupport.dispatch(object, name, args, natives.reflector(), table());
+        }
         if (bridge != null && bridge.hasClass(object.className)) {
             return bridge.callMethod(object, name, args);
         }
@@ -1107,6 +1110,9 @@ public final class Interpreter {
                 return StringMethods.invoke(table(), (ZString) object, f.name, args);
             }
             if (object instanceof ZClosure) return callClosure((ZClosure) object, args);
+            if (ProxySupport.isProxy(object)) {
+                return ProxySupport.dispatch(object, f.name, args, natives.reflector(), table());
+            }
             Ast.ClassDecl cls = classDecl(object.className);
             // 无包名的本地/Catalog 类优先于标准库同名类的短名解析。
             if (cls != null && (!object.className.contains(".")

@@ -23,6 +23,8 @@ public class ZObject {
     public boolean marked;
     /** 语言级 synchronized 使用的可重入对象监视器。 */
     public final ReentrantLock monitor = new ReentrantLock(true);
+    /** 动态代理调用处理器（Z 侧 InvocationHandler 对象）；普通对象为 null。 */
+    public Object proxyHandler;
 
     public ZObject(long oid, String className) {
         this(oid, className, Collections.emptyList());

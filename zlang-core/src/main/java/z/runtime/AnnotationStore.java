@@ -24,6 +24,15 @@ public final class AnnotationStore {
                          Map<String, Map<String, Object>> classAnnotations,
                          Map<String, Map<String, Map<String, Object>>> methodAnnotations,
                          Map<String, Map<String, Map<String, Object>>> fieldAnnotations) {
+        register(className, classAnnotations, methodAnnotations, fieldAnnotations, null);
+    }
+
+    /** 同时注册形参注解；形参键为 {@code 方法名@下标}。 */
+    public void register(String className,
+                         Map<String, Map<String, Object>> classAnnotations,
+                         Map<String, Map<String, Map<String, Object>>> methodAnnotations,
+                         Map<String, Map<String, Map<String, Object>>> fieldAnnotations,
+                         Map<String, Map<String, Map<String, Object>>> paramAnnotations) {
         if (className == null) return;
         classNames.add(className);
         put(className, classAnnotations);
@@ -35,6 +44,11 @@ public final class AnnotationStore {
         if (fieldAnnotations != null) {
             for (Map.Entry<String, Map<String, Map<String, Object>>> e : fieldAnnotations.entrySet()) {
                 put(className + "." + e.getKey(), e.getValue());
+            }
+        }
+        if (paramAnnotations != null) {
+            for (Map.Entry<String, Map<String, Map<String, Object>>> e : paramAnnotations.entrySet()) {
+                put(className + "#" + e.getKey(), e.getValue());
             }
         }
     }

@@ -139,7 +139,9 @@ public final class JdbcProxy {
         boolean closed;
         int maxRows;
         int fetchSize;
+        int queryTimeout;
         boolean closeOnCompletion;
+        final java.util.List<String> batch = new java.util.ArrayList<>();
         Statement proxy;
 
         StatementState(ConnectionState connection, boolean prepared, String sql) {
@@ -372,8 +374,28 @@ public final class JdbcProxy {
                 case "clearParameters":
                     state.params.clear();
                     return null;
+                case "setQueryTimeout":
+                    state.queryTimeout = (Integer) args[0];
+                    return null;
+                case "getQueryTimeout":
+                    return state.queryTimeout;
+                case "addBatch":
+                    state.batch.add(resolveSql(args != null && args.length > 0 ? stringArg(args, 0) : state.sql));
+                    return null;
+                case "clearBatch":
+                    state.batch.clear();
+                    return null;
+                case "executeBatch": {
+                    int[] counts = new int[state.batch.size()];
+                    for (int i = 0; i < counts.length; i++) {
+                        counts[i] = executeUpdate(state.batch.get(i));
+                    }
+                    state.batch.clear();
+                    return counts;
+                }
                 case "setNull":
-                    throw new SQLException("0.1.0 不支持 NULL 参数");
+                    setParam((Integer) args[0], null);
+                    return null;
                 case "setInt":
                 case "setLong":
                 case "setString":
@@ -443,7 +465,7 @@ public final class JdbcProxy {
 
         private String toLiteral(Object value) throws SQLException {
             if (value == null) {
-                throw new SQLException("0.1.0 不支持 NULL 参数");
+                return "NULL";
             }
             if (value instanceof Number || value instanceof Boolean) {
                 return String.valueOf(value);

@@ -8,6 +8,7 @@ import z.runtime.NativeRegistry;
 import z.runtime.Generics;
 import z.runtime.Monitors;
 import z.runtime.ObjectTable;
+import z.runtime.ProxySupport;
 import z.runtime.StaticStore;
 import z.runtime.StringMethods;
 import z.runtime.TypeHierarchy;
@@ -271,6 +272,9 @@ public final class Vm {
     public Object callMethod(ZObject object, String name, List<Object> args) {
         if (object instanceof ZString) return StringMethods.invoke(table(), (ZString) object, name, args);
         if (object instanceof ZClosure) return invokeClosure((ZClosure) object, args);
+        if (ProxySupport.isProxy(object)) {
+            return ProxySupport.dispatch(object, name, args, natives.reflector(), table());
+        }
         Bytecode.ClassCode cls = classCode(object.className);
         if (cls == null) {
             if (callback != null) return callback.call(object, name, args);
@@ -513,6 +517,11 @@ public final class Vm {
                         frame.stack.add(invoke(target, args, null));
                     } else {
                         ZObject self = (ZObject) frame.locals.get("$this");
+                        if (self != null && ProxySupport.isProxy(self)) {
+                            frame.stack.add(ProxySupport.dispatch(self, name, args,
+                                    natives.reflector(), table()));
+                            break;
+                        }
                         // 与解释器一致：裸调用的方法按运行时对象类型虚分派，保证子类重写生效。
                         Bytecode.ClassCode cls = self != null
                                 ? classCode(self.className)
@@ -534,6 +543,11 @@ public final class Vm {
                     }
                     if (object instanceof ZClosure) {
                         frame.stack.add(invokeClosure((ZClosure) object, args));
+                        break;
+                    }
+                    if (ProxySupport.isProxy(object)) {
+                        frame.stack.add(ProxySupport.dispatch(object, (String) ins.a, args,
+                                natives.reflector(), table()));
                         break;
                     }
                     Bytecode.ClassCode cls = classCode(object.className);

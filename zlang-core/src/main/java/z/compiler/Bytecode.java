@@ -98,6 +98,8 @@ public final class Bytecode {
         public final List<Instr> code = new ArrayList<>();
         public final List<ExceptionEntry> handlers = new ArrayList<>();
         public final Map<String, Map<String, Object>> annotations = new LinkedHashMap<>();
+        /** 参数注解：参数下标（字符串）→ 注解名 → 元素值。 */
+        public final Map<String, Map<String, Map<String, Object>>> parameterAnnotations = new LinkedHashMap<>();
         /** 局部变量声明类型，供运行期隐式装箱/拆箱。 */
         public final Map<String, ZType> localTypes = new LinkedHashMap<>();
         /** 方法级类型参数及其上界（泛型方法）。 */

@@ -28,7 +28,7 @@ public final class Zbc3 {
     private Zbc3() {}
 
     public static final String MAGIC = "ZBC3";
-    public static final int VERSION = 9;
+    public static final int VERSION = 10;
 
     private static final int TAG_NULL = 0;
     private static final int TAG_INT = 1;
@@ -338,6 +338,9 @@ public final class Zbc3 {
 
     private static void collectMethodStrings(Bytecode.MethodCode m, List<String> pool, Map<String, Integer> index) {
         collectAnnotationStrings(m.annotations, pool, index);
+        for (Map<String, Map<String, Object>> pa : m.parameterAnnotations.values()) {
+            collectAnnotationStrings(pa, pool, index);
+        }
         for (Map.Entry<String, ZType> e : m.localTypes.entrySet()) {
             addPool(e.getKey(), pool, index);
             addPool(e.getValue().persist(), pool, index);
@@ -414,6 +417,12 @@ public final class Zbc3 {
         // v9：声明抛出的受检异常类型
         out.writeInt(m.throwsTypes.size());
         for (String thrown : m.throwsTypes) writeUTF(out, thrown);
+        // v10：形参注解（下标 -> 注解名 -> 元素值）
+        out.writeInt(m.parameterAnnotations.size());
+        for (Map.Entry<String, Map<String, Map<String, Object>>> e : m.parameterAnnotations.entrySet()) {
+            writeUTF(out, e.getKey());
+            writeAnnotations(out, e.getValue(), poolIndex);
+        }
     }
 
     private static void writeAnnotations(DataOutputStream out,
@@ -506,6 +515,13 @@ public final class Zbc3 {
         if (version >= 9) {
             int tc = in.readInt();
             for (int i = 0; i < tc; i++) m.throwsTypes.add(readUTF(in));
+        }
+        if (version >= 10) {
+            int pc = in.readInt();
+            for (int i = 0; i < pc; i++) {
+                String index = readUTF(in);
+                m.parameterAnnotations.put(index, readAnnotations(in, pool));
+            }
         }
         return m;
     }

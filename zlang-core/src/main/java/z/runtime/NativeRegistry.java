@@ -350,6 +350,12 @@ public final class NativeRegistry {
                 Arrays.asList(ZType.STRING, ZType.STRING, ZType.array(ZType.OBJECT)), ZType.OBJECT,
                 (a, c) -> requireReflector(c).invokeStatic(stringArg(a, 0), stringArg(a, 1),
                         objectList(a.get(2))));
+        r.register("reflect", "proxy",
+                Arrays.asList(ZType.STRING, ZType.OBJECT), ZType.OBJECT,
+                (a, c) -> newProxy(stringArg(a, 0), a.get(1), c, null));
+        r.register("reflect", "proxyFor",
+                Arrays.asList(ZType.STRING, ZType.array(ZType.STRING), ZType.OBJECT), ZType.OBJECT,
+                (a, c) -> newProxy(stringArg(a, 0), a.get(2), c, stringList(a.get(1))));
         r.register("annotation", "classNames", ZType.VOID, stringArray,
                 (a, c) -> newStringArray(c, c.annotations.classNames()));
         r.register("annotation", "classAnnotations", ZType.STRING, stringArray,
@@ -380,6 +386,12 @@ public final class NativeRegistry {
                 Arrays.asList(ZType.STRING, ZType.STRING, ZType.STRING, ZType.STRING), ZType.STRING,
                 (a, c) -> newString(c, orEmpty(c.annotations.valueOf(
                         stringArg(a, 0) + "." + stringArg(a, 1), stringArg(a, 2), stringArg(a, 3)))));
+        r.register("annotation", "paramHas",
+                Arrays.asList(ZType.STRING, ZType.STRING, ZType.INT, ZType.STRING), ZType.BOOLEAN,
+                (a, c) -> c.annotations.has(paramKey(a), stringArg(a, 3)));
+        r.register("annotation", "paramValue",
+                Arrays.asList(ZType.STRING, ZType.STRING, ZType.INT, ZType.STRING, ZType.STRING), ZType.STRING,
+                (a, c) -> newString(c, orEmpty(c.annotations.valueOf(paramKey(a), stringArg(a, 3), stringArg(a, 4)))));
         registerZdb(r);
         registerFileSystem(r);
         registerCodec(r);
@@ -986,6 +998,37 @@ public final class NativeRegistry {
         return new ZArray(ZType.STRING, items);
     }
 
+    private static List<String> stringList(Object raw) {
+        if (!(raw instanceof ZArray)) return Collections.emptyList();
+        ZArray arr = (ZArray) raw;
+        List<String> out = new ArrayList<>();
+        for (int i = 0; i < arr.length(); i++) out.add(stringArg(Collections.singletonList(arr.get(i)), 0));
+        return out;
+    }
+
+    private static String paramKey(List<Object> a) {
+        return stringArg(a, 0) + "#" + stringArg(a, 1) + "@" + intArg(a, 2);
+    }
+
+    /** 构造接口动态代理对象：className 即接口全限定名，调用转发给 Z 侧处理器。 */
+    private static Object newProxy(String interfaceName, Object handler, Context c, List<String> interfaces) {
+        if (interfaceName == null || interfaceName.trim().isEmpty()) {
+            throw new IllegalArgumentException("动态代理接口名不能为空");
+        }
+        if (!(handler instanceof ZObject)) {
+            throw new IllegalArgumentException("动态代理处理器必须是 Z 对象");
+        }
+        List<String> all = new ArrayList<>();
+        all.add(interfaceName);
+        if (interfaces != null) for (String name : interfaces) if (!all.contains(name)) all.add(name);
+        ObjectTable table = c.table;
+        ZObject proxy = table == null ? new ZObject(0, interfaceName, all)
+                : new ZObject(table.allocateOid(), interfaceName, all);
+        proxy.proxyHandler = handler;
+        if (table != null) table.put(proxy);
+        return proxy;
+    }
+
     private static int intArg(List<Object> args, int index) {
         return ((Number) args.get(index)).intValue();
     }
@@ -1054,6 +1097,8 @@ public final class NativeRegistry {
     }
 
     public void setReflector(Reflector reflector) { this.reflector = reflector; }
+
+    public Reflector reflector() { return reflector; }
 
     /** 仅在当前未装配反射回调时补默认实现，避免覆盖宿主已注入的源码反射通道。 */
     public void setReflectorIfAbsent(Reflector reflector) {
