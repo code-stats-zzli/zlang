@@ -452,7 +452,7 @@
     <div class="jar-head">
       <div>
         <h2>导入 Jar · TSL-J8 多类实战</h2>
-        <span class="muted">以导入为主：Java 8 多类 jar → Z AST → Z 指令执行 → TSL 运行中新增类 / 修改类 / 事务回滚 · 全部调用真实 /embed/* 接口</span>
+        <span class="muted">左侧执行导入 jar / SQL 新增与修改类 / 加载 Z 源码；右侧显示全部类，选择任意类查看持有目录树、源码，并执行针对该类的 API 请求示例</span>
       </div>
       <div class="jar-tools">
         <span class="badge" id="jarImportBadge">未导入</span>
@@ -461,14 +461,25 @@
       </div>
     </div>
 
-    <div class="jar-grid">
-      <div class="jar-col">
+    <div class="jar-layers">
+      <div class="jar-layer jar-layer-core">
+        <b>核心 zlang-core · 动态更新类能力所在</b>
+        <span>Java8ToZAst / BytecodeDecoder / StdlibMapper（jar→Z AST）· ZEngine / Sema / ZBC3（Z 指令执行）· SqlEngine + Catalog + ObjectStore + WAL（CREATE OR REPLACE CLASS、事务 BEGIN/COMMIT/ROLLBACK、类版本）· ZEmbed.loadJar / redefine / sql / holdingTree</span>
+      </div>
+      <div class="jar-layer jar-layer-spring">
+        <b>内嵌 Spring zlang-web · 仅 HTTP 边界</b>
+        <span>ZEmbedController 只做参数校验与 JSON 封装；ZEmbedService 管 Bean 生命周期、固定对象 @1、jar 上传开关与路径越界校验。动态更新类请求 <code>POST /embed/sql</code> 进入核心后才做静态校验与原子替换，Spring 不参与编译与执行</span>
+      </div>
+    </div>
+
+    <div class="jar-workspace">
+      <div class="jar-col jar-col-left">
         <section class="embed-card jar-card">
           <div class="col-head">
             <h3>① 导入 Java 8 jar</h3>
             <span class="badge">POST /embed/jar</span>
           </div>
-          <div class="embed-hint">jarBase64 上传（默认开启）或 path 服务端路径（需 z.embed.jar-root）；导入后全部类进入同一 Catalog / ObjectStore</div>
+          <div class="embed-hint">jarBase64 上传（默认开启）或 path 服务端路径（需 z.embed.jar-root）；导入后全部类进入同一运行时，并同步刷新右侧类清单</div>
           <div class="embed-form">
             <label>示例 jar
               <select id="jarSampleSelect" class="sel">
@@ -485,39 +496,10 @@
 
         <section class="embed-card jar-card">
           <div class="col-head">
-            <h3>② 导入类清单 → Z 源码</h3>
-            <span class="badge">GET /embed/source</span>
+            <h3>② SQL 新增类</h3>
+            <span class="badge">POST /embed/sql</span>
           </div>
-          <div class="embed-hint">同一个 jar 内多个类全部反编译为 Z AST；Catalog 实时渲染对应 Z 源码，可继续 SQL 改类</div>
-          <div class="embed-form">
-            <label>类 <select id="jarClassSelect" class="sel mini"></select></label>
-            <button id="jarSourceBtn" class="btn primary mini">查看源码</button>
-          </div>
-          <pre id="jarSource" class="embed-code embed-fill">// 导入后选择类查看 Z 源码</pre>
-        </section>
-
-        <section class="embed-card jar-card">
-          <div class="col-head">
-            <h3>③ 导入类持有树（AST）</h3>
-            <span class="badge">GET /embed/tree</span>
-          </div>
-          <div class="embed-hint">从 ShopOrder 出发，字段边展示 ShopItem[] 等持有关系；勾选后展开方法实现里的类调用</div>
-          <div class="embed-form">
-            <label>根类 <input id="jarTreeClass" class="embed-input" type="text" value="ShopOrder" spellcheck="false" /></label>
-            <label class="embed-check"><input id="jarTreeMethods" type="checkbox" checked /> 展开方法实现</label>
-            <button id="jarTreeBtn" class="btn primary mini">生成树</button>
-          </div>
-          <pre id="jarTree" class="embed-code embed-fill">// 导入 j8-shop.jar 后生成多类持有树</pre>
-        </section>
-      </div>
-
-      <div class="jar-col">
-        <section class="embed-card jar-card">
-          <div class="col-head">
-            <h3>④ 运行中新增类（不在 jar 内）</h3>
-            <span class="badge">POST /embed/sql + /embed/call</span>
-          </div>
-          <div class="embed-hint">用 CREATE OR REPLACE CLASS ... FROM SOURCE 新增 Z 类 ShopTax，直接调用导入的 ShopService / ShopRule</div>
+          <div class="embed-hint">CREATE OR REPLACE CLASS ... FROM SOURCE 新增 Z 类 ShopTax，直接调用导入的 ShopService / ShopRule</div>
           <div class="embed-presets">
             <button type="button" class="btn ghost mini" data-jarsql="add">重置新增类 SQL</button>
             <button type="button" class="btn ghost mini" data-jarsql="empty">清空</button>
@@ -532,8 +514,8 @@
 
         <section class="embed-card jar-card">
           <div class="col-head">
-            <h3>⑤ 修改导入类 + 事务回滚</h3>
-            <span class="badge">POST /embed/sql + /embed/call</span>
+            <h3>③ SQL 修改类 / 事务</h3>
+            <span class="badge">POST /embed/sql</span>
           </div>
           <div class="embed-hint">BEGIN 内改写导入的 ShopRule.currency / discount，同一入口调用即时变化；ROLLBACK 后恢复原逻辑</div>
           <div class="embed-presets">
@@ -548,25 +530,88 @@
           </div>
           <pre id="jarModifyResult" class="embed-result embed-fill">// 修改 / 调用 / 回滚结果</pre>
         </section>
+
+        <section class="embed-card jar-card">
+          <div class="col-head">
+            <h3>④ 加载 Z 源码</h3>
+            <span class="badge">POST /embed/load · /embed/sql</span>
+          </div>
+          <div class="embed-hint">直接加载 Z 源码（顶层函数/类，与 Catalog 共享对象表），或以 CREATE OR REPLACE CLASS FROM SOURCE 走 SQL 改类校验</div>
+          <div class="embed-form">
+            <label>目标类 <input id="jarLoadClass" class="embed-input mini-input" type="text" value="ShopRule" spellcheck="false" /></label>
+            <button id="jarLoadEditorBtn" class="btn ghost mini">载入右侧选中类源码</button>
+          </div>
+          <textarea id="jarLoadSource" class="embed-sql jar-sql" spellcheck="false"></textarea>
+          <div class="embed-form">
+            <button id="jarLoadSourceBtn" class="btn primary mini">加载 Z 源码</button>
+            <button id="jarLoadAsSqlBtn" class="btn ghost mini">按 SQL 改类执行</button>
+          </div>
+          <pre id="jarLoadResult" class="embed-result embed-fill">// /embed/load 或 /embed/sql 执行结果</pre>
+        </section>
       </div>
 
-      <div class="jar-col jar-col-flow">
-        <section class="embed-card jar-card jar-card-curl">
+      <div class="jar-col jar-col-right">
+        <section class="embed-card jar-card jar-card-classes">
           <div class="col-head">
-            <h3>⑥ 接口请求示例（curl）</h3>
-            <button id="jarCopyCurlInlineBtn" class="btn ghost mini">复制</button>
+            <h3>⑤ 所有类 · 点击选择</h3>
+            <span class="badge" id="jarClassCount">GET /embed/classes</span>
           </div>
-          <div class="embed-hint">真实接口顺序；本地取 base64：base64 -w0 examples/j8/j8-shop.jar，替换下方 $JAR_B64</div>
+          <div class="embed-form">
+            <input id="jarClassFilter" class="embed-input" type="text" placeholder="搜索类名…" spellcheck="false" />
+            <select id="jarOriginFilter" class="sel mini">
+              <option value="all">全部来源</option>
+              <option value="jar">导入 jar</option>
+              <option value="sql">SQL 类</option>
+              <option value="stdlib">标准库</option>
+            </select>
+            <button id="jarRefreshClassesBtn" class="btn ghost mini">刷新</button>
+          </div>
+          <div id="jarClassList" class="jar-class-list"></div>
+        </section>
+
+        <section class="embed-card jar-card">
+          <div class="col-head">
+            <h3>⑥ 选中类：持有目录树 + Z 源码</h3>
+            <span class="badge" id="jarSelectedBadge">GET /embed/tree · /embed/source</span>
+          </div>
+          <div class="embed-form">
+            <span id="jarSelectedClass" class="jar-selected">ShopOrder</span>
+            <label class="embed-check"><input id="jarTreeMethods" type="checkbox" checked /> 展开方法实现</label>
+            <button id="jarRefreshSelectedBtn" class="btn ghost mini">刷新树与源码</button>
+          </div>
+          <div class="jar-split">
+            <pre id="jarTree" class="embed-code embed-fill">// 选中类后生成持有目录树</pre>
+            <pre id="jarSource" class="embed-code embed-fill">// 选中类后显示 Z 源码</pre>
+          </div>
+        </section>
+
+        <section class="embed-card jar-card jar-card-api">
+          <div class="col-head">
+            <h3>⑦ API 请求示例（针对选中类）：修改 → 再请求</h3>
+            <button id="jarCopyCurlInlineBtn" class="btn ghost mini">复制 curl</button>
+          </div>
+          <div class="embed-hint">自动生成选中类的 source / tree / call / sql 修改与回滚示例；点击执行会真实调用接口并刷新右侧树与源码</div>
           <pre id="jarCurlDoc" class="embed-code embed-fill"></pre>
+          <div class="embed-form">
+            <label>方法 <select id="jarCallMethod" class="sel mini"></select></label>
+            <label>参数 JSON <input id="jarCallArgs" class="embed-input mini-input" type="text" value="[2]" spellcheck="false" /></label>
+            <button id="jarRunCallBtn" class="btn ghost mini">调用 /embed/call</button>
+          </div>
+          <div class="embed-form">
+            <button id="jarRunPatchBtn" class="btn primary mini">执行修改 → 再请求</button>
+            <button id="jarRunRollbackBtn" class="btn ghost mini">回滚 → 再请求</button>
+            <span class="muted">注入 zProbe() 后调用验证，再回滚恢复</span>
+          </div>
+          <pre id="jarApiResult" class="embed-result embed-fill">// 修改后请求与回滚验证结果</pre>
         </section>
 
         <section class="embed-card jar-card jar-card-flow">
           <div class="col-head">
-            <h3>⑦ 真实请求 / 响应流程</h3>
+            <h3>⑧ 真实请求 / 响应流程</h3>
             <button id="jarClearFlowBtn" class="btn ghost mini">清空</button>
           </div>
           <div class="embed-hint">按步骤记录 HTTP 方法、路径、请求体与响应；jarBase64 自动折叠显示字节数</div>
-          <div id="jarFlow" class="embed-flow embed-fill"><div class="muted empty">点击「▶ 一键完整演示」查看多类导入、新增类、修改类与回滚的完整链路。</div></div>
+          <div id="jarFlow" class="embed-flow embed-fill"><div class="muted empty">点击「▶ 一键完整演示」或右侧「执行修改 → 再请求」查看真实 HTTP 链路。</div></div>
         </section>
       </div>
     </div>

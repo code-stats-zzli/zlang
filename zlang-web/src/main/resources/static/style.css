@@ -801,24 +801,34 @@ sw-tree.ws-tree .tree-empty { display: none; }
 }
 .embed-step-body { border: none; padding: 6px 8px; font-size: 11.5px; max-height: 180px; }
 
-/* ===== 导入 Jar（TSL-J8 独立页签） ===== */
+/* ===== 导入 Jar（TSL-J8 独立页签 · 左右工作区） ===== */
 .jar-head {
   display: flex; justify-content: space-between; align-items: center; gap: 14px;
-  margin-bottom: 14px; flex-wrap: wrap;
+  margin-bottom: 12px; flex-wrap: wrap;
 }
 .jar-head h2 { margin: 0 0 4px; font-size: 18px; }
 .jar-head .muted { font-size: 12px; }
 .jar-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.jar-grid {
-  display: grid; grid-template-columns: 1fr 1fr 1.05fr;
+.jar-layers {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px;
+}
+.jar-layer {
+  border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px;
+  background: var(--panel-2); font-size: 11.5px; line-height: 1.55;
+}
+.jar-layer b { display: block; margin-bottom: 2px; font-size: 12px; }
+.jar-layer span { color: var(--muted); }
+.jar-layer code { color: var(--accent-2); }
+.jar-layer-core b { color: var(--accent-2); }
+.jar-layer-spring b { color: var(--accent); }
+.jar-workspace {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
   gap: 14px; align-items: start;
 }
 .jar-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-.jar-card { min-height: 300px; }
-.jar-card .embed-fill { min-height: 120px; max-height: 280px; }
-.jar-card-curl { min-height: 380px; }
-.jar-card-flow { min-height: 560px; }
-.jar-sql { height: 132px; margin-bottom: 8px; }
+.jar-card { min-height: 220px; }
+.jar-card .embed-fill { min-height: 96px; max-height: 220px; }
+.jar-sql { height: 118px; margin-bottom: 8px; }
 .jar-file-label {
   display: flex; flex-direction: column; gap: 4px;
   color: var(--muted); font-size: 11.5px;
@@ -827,13 +837,44 @@ sw-tree.ws-tree .tree-empty { display: none; }
   max-width: 210px; font-size: 11.5px; color: var(--muted);
   background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 4px 6px;
 }
-@media (max-width: 1200px) {
-  .jar-grid { grid-template-columns: 1fr 1fr; }
-  .jar-col-flow { grid-column: 1 / -1; }
+.jar-class-list {
+  display: flex; flex-direction: column; gap: 3px;
+  max-height: 210px; overflow-y: auto; margin-top: 8px;
+  border: 1px solid var(--border); border-radius: 8px; padding: 5px;
+  background: var(--panel-2);
 }
-@media (max-width: 820px) {
-  .jar-grid { grid-template-columns: 1fr; }
-  .jar-col-flow { grid-column: auto; }
-  .jar-card .embed-fill { max-height: 220px; }
+.jar-class-row {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  text-align: left; padding: 5px 8px; border-radius: 6px; cursor: pointer;
+  border: 1px solid transparent; background: transparent; color: var(--text);
+  font-size: 12px; font-family: "Cascadia Code", Consolas, monospace;
+}
+.jar-class-row:hover { background: rgba(91, 140, 255, .12); }
+.jar-class-row.active { border-color: var(--accent); background: rgba(91, 140, 255, .18); }
+.jar-class-row .jar-cls-name { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jar-class-row .jar-cls-ver { color: var(--muted); font-size: 10.5px; }
+.jar-origin {
+  font-size: 10px; padding: 1px 6px; border-radius: 10px; font-family: inherit;
+  border: 1px solid var(--border); color: var(--muted);
+}
+.jar-origin.jar { color: var(--accent-2); border-color: var(--accent-2); }
+.jar-origin.sql { color: var(--accent); border-color: var(--accent); }
+.jar-selected {
+  font-family: "Cascadia Code", Consolas, monospace; font-size: 12.5px;
+  color: var(--accent-2); font-weight: 600; padding: 3px 8px;
+  background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px;
+}
+.jar-split { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.jar-split .embed-fill { min-height: 190px; max-height: 320px; }
+.jar-card-api .embed-fill { max-height: 260px; }
+.mini-input { max-width: 160px; padding: 5px 8px; }
+.jar-card-flow { min-height: 380px; }
+.jar-card-flow .embed-flow { max-height: 460px; }
+@media (max-width: 1200px) {
+  .jar-layers { grid-template-columns: 1fr; }
+}
+@media (max-width: 980px) {
+  .jar-workspace { grid-template-columns: 1fr; }
+  .jar-split { grid-template-columns: 1fr; }
 }
 
