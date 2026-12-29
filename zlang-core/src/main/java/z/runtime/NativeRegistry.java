@@ -333,6 +333,8 @@ public final class NativeRegistry {
             String value = System.getProperty(key, "");
             return newString(c, value == null ? "" : value);
         });
+        r.register("ast", "parse", ZType.STRING, ZType.STRING,
+                (a, c) -> newString(c, z.lang.AstJson.parse(stringArg(a, 0))));
         r.register("reflect", "classNames", ZType.VOID, stringArray,
                 (a, c) -> newStringArray(c, c.annotations.classNames()));
         r.register("reflect", "methodNames", ZType.STRING, stringArray,
