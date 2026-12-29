@@ -1,11 +1,11 @@
 # TSL-J8 示例（分支 `feat/tsl-java8`）
 
-目标：让 Java 8 jar 与 Z 源码共用同一条 Z AST / ZBC3 执行链路，并支持 TSL 事务实时改类与反向导出 Java 8 源码。
+目标：让 Java 8 jar 与 Z 源码共用同一条 Z AST / ZBC3 执行链路，并支持 TSL 事务实时改类与反向导出 Java 8 源码。完整设计见 [docs/TSL-J8-DESIGN.md](../../docs/TSL-J8-DESIGN.md)。
 
 ## P0：Java 8 jar 入口检查
 
 ```bash
-java -cp zlang-core/target/classes z.Launcher --jar examples/j8/j8-demo.jar --main j8demo.J8Demo
+java -jar zlang-core/target/z.jar --jar examples/j8/j8-demo.jar --main j8demo.J8Demo
 # class 版本 major=52 (Java 8)；Manifest Main-Class；列出类与 main 入口
 ```
 
@@ -20,15 +20,49 @@ java -jar examples/j8/j8-demo.jar
 ## P1：Z AST → Java 8 源码导出
 
 ```bash
-java -cp zlang-core/target/classes z.Launcher --export-java examples/v2/main.z -o target/j8-export
+java -jar zlang-core/target/z.jar --export-java examples/v2/main.z -o target/j8-export
 javac -encoding UTF-8 -source 8 -target 8 -d target/j8-export-classes target/j8-export/*.java
 java -cp target/j8-export-classes ZFunctions
 ```
 
 导出结果与 `z.SourceMain examples/v2/main.z` 的 12 行输出完全一致。
 
-## 当前边界
+## P2/P3：Java 8 jar → Z AST → Z 指令执行 + TSL 实时改类
 
-- P0 只做 jar 只读检查，**尚不执行 JVM 字节码**；
-- P1 只做 Z → Java 8 源码导出，覆盖 8 个顶层声明、18 个 Stmt 与 18 个 Expr 节点；
-- P2 起实现 Java 8 字节码 → Z AST 导入与 Z 指令执行、TSL 实时改类。
+```bash
+# 与 java -jar examples/j8/j8-demo.jar 输出逐字一致（J8:15）
+java -jar zlang-core/target/z.jar --run-jar examples/j8/j8-demo.jar --verbose
+
+# 覆盖 try/catch、数组、java.lang.Math.abs 白名单 extern 降级（abs:7,catch:-1,sum:6）
+java -jar zlang-core/target/z.jar --run-jar examples/j8/j8-coverage.jar --verbose
+```
+
+`testdata/J8Coverage.java` 用 JDK 8 编译打包为 `j8-coverage.jar`。`--verbose` 输出 `mainClass / 诊断 / 不支持 / extern 降级 / 事务安全` 兼容清单。
+
+Java 嵌入侧导入后可继续按 TSL 事务改类与回滚（同一 OID 不重建）：
+
+```java
+try (ZEmbed embed = ZEmbed.inMemory()) {
+    embed.loadJar(Paths.get("examples/j8/j8-demo.jar"));  // 或 loadJarBytes(byte[])
+    ZObject obj = embed.newObject("J8Demo", 3);
+    embed.call(obj, "sumTo", 6);                            // 15
+    embed.sql("BEGIN; CREATE OR REPLACE CLASS J8Demo FROM SOURCE $$...$$;");
+    embed.call(obj, "sumTo", 6);                            // 999 + 3
+    embed.sql("ROLLBACK;");
+    embed.call(obj, "sumTo", 6);                            // 恢复 15
+}
+```
+
+## P4：Web 演示台导入
+
+启动 `java -jar zlang-web/target/dev.zlang-zlang-web-demo-0.9.1-beta.jar`，打开 `http://localhost:8080` →「内嵌」页签 → 第 ⑦ 张卡片「TSL-J8：导入 Java 8 jar 并实时改类」，一键完成：
+
+`GET /j8-demo.jar` → `POST /embed/jar` → `POST /embed/call`（`J8:15`）→ `POST /embed/sql` 事务内改类 → 再调用（`NEW:1002`）→ `ROLLBACK` → 再调用（`J8:15`）。
+
+接口参数：`{"jarBase64":"..."}`（默认开启，`z.embed.jar-upload=false` 关闭）或 `{"path":"app.jar"}`（需配置 `z.embed.jar-root` 并做路径越界校验）。
+
+## 边界
+
+- 支持 Java 8 可表达子集：算术 / 位运算、字段与静态字段、for/while/if/else/三元、数组、构造器与继承、`try/catch`、基础 `java.lang / java.util` 映射与 String 拼接；
+- 未纳入 Z 标准类的 `java.lang.Math` 等静态方法降级为白名单 `extern`，`coverage().transactionSafe=false` 明确标记该部分不受 Z 事务回滚保护；
+- 明确不支持反射、动态代理、JNI / Unsafe、任意 `invokedynamic` bootstrap、运行时生成字节码与未映射的 `java.*` 标准类，导入时给出 `unsupported` 清单。

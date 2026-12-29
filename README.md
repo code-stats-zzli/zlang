@@ -12,7 +12,7 @@
 ![Java 8](https://img.shields.io/badge/Java-8%2B-blue)
 ![ZBC3 v9](https://img.shields.io/badge/ZBC3-v9-orange)
 ![标准库](https://img.shields.io/badge/z.stdlib-3.5.0%20%7C%20214%20classes-green)
-![JUnit](https://img.shields.io/badge/JUnit-268%20tests-brightgreen)
+![JUnit](https://img.shields.io/badge/JUnit-283%20tests-brightgreen)
 ![Z 测试](https://img.shields.io/badge/Z%20tests-61%20passed-brightgreen)
 ![License](https://img.shields.io/badge/License-Apache--2.0-blue)
 
@@ -26,8 +26,9 @@
 | 双执行路径 | 源码直跑（`Interpreter`）与编译执行（`Compiler → ZBC3 v9 → Vm`）共享同一 `ObjectTable`，结果一致 |
 | 事务型静态语言（TSL） | 类定义、方法体源码与对象堆同处 SQL 数据平面；`BEGIN/COMMIT/ROLLBACK` 严格快照事务 + WAL + 快照恢复；`COMMIT` 前全量静态校验，失败一键回滚，老对象 OID 与字段值不变、服务不重启 |
 | 嵌入式与 Spring | `ZEmbed` 统一 `inMemory()` / `persistent(Path)`，支持多套独立实例；启动 SQL 初始化类与固定 `@1` 对象，HTTP 接口拿到带类信息的对象后手动调用，SQL 改类后同一对象直接执行新代码 |
-| 数据平面与 Web | Z + SQL 一体终端、运行态源码树、堆关系图；`zdb` 内存关系表与 JDBC 桥接；Spring Boot Web 演示台「内嵌」页签 10 步一键演示 |
-| 安全与验证 | `NativeRegistry` 173 个 `extern` 白名单，`--fs-root` / `--net` / `--process` 显式授权；268 个 JUnit + 61 个 Z 用例通过 |
+| 数据平面与 Web | Z + SQL 一体终端、运行态源码树、堆关系图；`zdb` 内存关系表与 JDBC 桥接；Spring Boot Web 演示台「内嵌」页签 11 步一键演示 + AST 多类持有树 |
+| Java 8 双向互操作（TSL-J8，分支 `feat/tsl-java8`） | `--jar` 检查、`--run-jar` 用 Z 指令执行 Java 8 jar、`--export-java` 导出 Java 8 源码；`ZEmbed.loadJar` / `POST /embed/jar` 导入后纳入同一 `Catalog + ObjectStore`，可 SQL 事务实时改类与回滚（[设计说明](docs/TSL-J8-DESIGN.md)） |
+| 安全与验证 | `NativeRegistry` 173 个 `extern` 白名单，`--fs-root` / `--net` / `--process` 显式授权；283 个 JUnit + 61 个 Z 用例通过 |
 
 **当前边界**：`v0.9.1-beta` 多数对外 API 仍为 `experimental`（见 [API 稳定性政策](docs/API-STABILITY.md)）；SQL 不支持 `JOIN` / 子查询 / `ORDER BY` / 聚合；无动态代理、FFI 与完整 Java 反射；同一持久化目录不可并发打开两套 `ZEmbed`（见 [当前状态与边界](docs/PROJECT-STRUCTURE.md#当前状态与边界)）。
 
@@ -52,7 +53,7 @@
 ```bash
 java -jar dev.zlang-zlang-core-0.9.1-beta.jar --help
 java -jar dev.zlang-zlang-web-demo-0.9.1-beta.jar
-# 浏览器打开 http://localhost:8080 → 点「内嵌」页签，一键跑完 10 步实时改类
+# 浏览器打开 http://localhost:8080 → 点「内嵌」页签，一键跑完 11 步实时改类
 ```
 
 ![内嵌 tab：默认脚本 → SQL 改类 → 同一对象执行新代码](demos/screenshots/04-embed-live-reclass.png)
@@ -68,6 +69,7 @@ java -jar dev.zlang-zlang-web-demo-0.9.1-beta.jar
 | 原理与类结构 | [锁示例与完整类执行流程原理](docs/Z-LOCK-AND-EXECUTION-PRINCIPLE.md) · [完整类持有树结构图](docs/Z-CLASS-HOLDING-TREE.md) · [原理与完整类结构架构](docs/PRINCIPLE-AND-CLASS-ARCHITECTURE.md) · [语言内核与架构](#语言内核与架构) |
 | 为什么发明 Z / 首创口径 | [为什么发明 Z 语言](#为什么发明-z-语言) · [定位与首创（TSL）](#定位与首创tsl) |
 | Java / Spring 集成 | [嵌入式 API](docs/EMBEDDED-API.md) · [ZEmbedDemo.java](examples/embed/ZEmbedDemo.java) |
+| Java 8 双向互操作（TSL-J8） | [设计说明](docs/TSL-J8-DESIGN.md) · [示例与测试 jar](examples/j8/README.md) |
 | 纯 Z 源码 Web 框架 | [zlib](#zlib纯-z-源码实现的-spring-式服务框架改任意服务动态运行) |
 | 发版与产物 | [v0.9.1-beta](#发版与产物v091-beta) |
 | 作者与关联项目 | [作者与关联项目](#作者与关联项目) |
@@ -225,7 +227,7 @@ CREATE OR REPLACE CLASS Greeter (version int DEFAULT 1);
 ALTER CLASS Greeter ADD METHOD hello AS $$public String hello(String name) { return "v" + this.version + ": hello " + name; }$$;
 ```
 
-启动服务：`java -jar zlang-web/target/dev.zlang-zlang-web-demo-0.9.1-beta.jar`，浏览器打开 `http://localhost:8080` → 顶层「内嵌」页签，点「▶ 一键演示完整流程」即可按真实 HTTP 顺序执行 10 步并逐步查看请求/响应。等价接口链路：
+启动服务：`java -jar zlang-web/target/dev.zlang-zlang-web-demo-0.9.1-beta.jar`，浏览器打开 `http://localhost:8080` → 顶层「内嵌」页签，点「▶ 一键演示完整流程」即可按真实 HTTP 顺序执行 11 步并逐步查看请求/响应；第 ⑦ 张卡片可一键导入 Java 8 示例 jar 并验证事务实时改类。等价接口链路：
 
 ```bash
 # ① 接口拿到固定对象（带 class、oid、fields）；GET /embed/source 可看当前真实执行的 Z 源码
@@ -501,7 +503,7 @@ flowchart TD
 ```bash
 git clone https://gitee.com/zhouzuoli/zlang.git
 cd zlang
-./mvnw clean verify                              # 构建 + 全部 268 个 JUnit 用例（首次约 1–2 分钟）
+./mvnw clean verify                              # 构建 + 全部 283 个 JUnit 用例（首次约 1–2 分钟）
 java -cp zlang-core/target/z.jar z.SourceMain examples/v2/main.z  # 源码直跑
 bash stdlib/test.sh                              # 61 个 Z 源码级标准库测试
 ```
