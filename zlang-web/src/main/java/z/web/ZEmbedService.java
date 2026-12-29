@@ -10,6 +10,7 @@ import z.db.data.engine.SqlResult;
 import z.db.data.store.ClassDef;
 import z.embed.ZEmbed;
 import z.interop.j8.Java8ToZAst;
+import z.interop.j8.JavaSourceEmitter;
 import z.runtime.ZObject;
 import z.runtime.ZString;
 
@@ -121,16 +122,25 @@ public class ZEmbedService {
         return out;
     }
 
-    /** 返回内嵌类当前由 Catalog 渲染出的真实 Z 源码（即默认执行逻辑，SQL 改类后同步变化）。 */
+    /** 返回内嵌类当前真实 Z 源码：Catalog 类优先，其次已导入 jar 的 Z AST 类。 */
     public synchronized Map<String, Object> source(String className) {
         String name = className == null || className.trim().isEmpty() ? fixedClass : className.trim();
         ClassDef def = embed.sqlEngine().catalog().get(name);
-        if (def == null) throw new IllegalArgumentException("内嵌类不存在: " + name);
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("class", def.name);
-        m.put("version", def.version);
-        m.put("source", SchemaSource.renderClass(def));
-        return m;
+        if (def != null) {
+            m.put("class", def.name);
+            m.put("version", def.version);
+            m.put("source", SchemaSource.renderClass(def));
+            return m;
+        }
+        z.lang.ast.Ast.ClassDecl jarCls = embed.jarClass(name);
+        if (jarCls != null) {
+            m.put("class", jarCls.name);
+            m.put("version", 0);
+            m.put("source", JavaSourceEmitter.zClassSource(jarCls));
+            return m;
+        }
+        throw new IllegalArgumentException("内嵌类不存在: " + name);
     }
 
     /** 依据 AST 构造指定类的完整持有结构树（字段持有为主，methods=true 展开方法实现附加边）。 */

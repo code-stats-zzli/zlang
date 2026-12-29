@@ -132,6 +132,58 @@ class ZEmbedControllerTest {
                 "{\"class\":\"J8Demo\",\"method\":\"describe\",\"args\":[6]}").get("result").asText());
     }
 
+    @Test
+    void importsMultiClassJarAndSupportsNewAndModifiedClasses() throws Exception {
+        assertEquals(200, mvc.perform(get("/j8-shop.jar")).andReturn().getResponse().getStatus());
+        java.nio.file.Path jar = java.nio.file.Paths.get("../examples/j8/j8-shop.jar");
+        if (!java.nio.file.Files.isRegularFile(jar)) jar = java.nio.file.Paths.get("examples/j8/j8-shop.jar");
+        String b64 = java.util.Base64.getEncoder().encodeToString(java.nio.file.Files.readAllBytes(jar));
+        JsonNode res = send("/embed/jar", "{\"jarBase64\":" + quote(b64) + "}");
+        assertTrue(res.get("ok").asBoolean(), "多类导入失败: " + res);
+        JsonNode imp = res.get("import");
+        assertEquals("ShopApp", imp.get("mainClass").asText());
+        assertEquals(5, imp.get("classes").size());
+        assertTrue(imp.get("coverage").get("transactionSafe").asBoolean());
+        assertEquals(0, imp.get("coverage").get("diagnostics").size());
+        assertEquals(0, imp.get("coverage").get("unsupported").size());
+
+        JsonNode src = json.readTree(mvc.perform(get("/embed/source?class=ShopService"))
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(src.get("ok").asBoolean(), "导入类应可渲染 Z 源码");
+        assertTrue(src.get("source").asText().contains("ShopOrder"));
+        assertEquals("SHOP[2] CNY SUB:250 DIS:25 TOTAL:225", send("/embed/call",
+                "{\"class\":\"ShopApp\",\"method\":\"summary\",\"args\":[2]}").get("result").asText());
+        assertEquals(171, send("/embed/call",
+                "{\"class\":\"ShopService\",\"method\":\"total\",\"args\":[2]}").get("result").asInt());
+
+        String add = "CREATE OR REPLACE CLASS ShopTax FROM SOURCE $$"
+                + "public class ShopTax {"
+                + " public static int rate(int total) { return total * 6 / 100; }"
+                + " public static String invoice(int level) {"
+                + "  return \"TAX:\" + rate(ShopService.total(level)) + \" | \" + ShopService.receipt(level); }}$$;";
+        assertTrue(send("/embed/sql", "{\"sql\":" + quote(add) + "}").get("results").get(0).get("ok").asBoolean());
+        assertEquals("TAX:10 | CNY SUB:250 DIS:25 TOTAL:225", send("/embed/call",
+                "{\"class\":\"ShopTax\",\"method\":\"invoice\",\"args\":[2]}").get("result").asText());
+
+        String modify = "BEGIN; CREATE OR REPLACE CLASS ShopRule FROM SOURCE $$"
+                + "public class ShopRule {"
+                + " public static String currency() { return \"USD\"; }"
+                + " public static int discount(int subtotal, int level) { return subtotal / 2; }}$$;";
+        JsonNode changed = send("/embed/sql", "{\"sql\":" + quote(modify) + "}");
+        assertTrue(changed.get("ok").asBoolean(), changed.toString());
+        for (JsonNode r : changed.get("results")) assertTrue(r.get("ok").asBoolean(), r.toString());
+        assertEquals("SHOP[2] USD SUB:250 DIS:125 TOTAL:125", send("/embed/call",
+                "{\"class\":\"ShopApp\",\"method\":\"summary\",\"args\":[2]}").get("result").asText());
+        assertEquals("TAX:5 | USD SUB:250 DIS:125 TOTAL:125", send("/embed/call",
+                "{\"class\":\"ShopTax\",\"method\":\"invoice\",\"args\":[2]}").get("result").asText());
+
+        assertTrue(send("/embed/sql", "{\"sql\":\"ROLLBACK;\"}").get("ok").asBoolean());
+        assertEquals("SHOP[2] CNY SUB:250 DIS:25 TOTAL:225", send("/embed/call",
+                "{\"class\":\"ShopApp\",\"method\":\"summary\",\"args\":[2]}").get("result").asText());
+        assertEquals("TAX:10 | CNY SUB:250 DIS:25 TOTAL:225", send("/embed/call",
+                "{\"class\":\"ShopTax\",\"method\":\"invoice\",\"args\":[2]}").get("result").asText());
+    }
+
     private static boolean hasEdge(JsonNode children, String via, String type) {
         if (children == null) return false;
         for (JsonNode e : children) {

@@ -14,6 +14,7 @@ import z.runtime.ZObject;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -98,12 +99,27 @@ public final class ZEmbed implements AutoCloseable {
         jarSources.clear();
         jarClasses.clear();
         jarClasses.addAll(result.program.classes);
+        // 导入类作为只读外部签名注入 SQL 校验器：SQL 新增/修改类可静态引用导入类，
+        // 同名类被 SQL CREATE OR REPLACE 覆盖时由 SqlEngine 优先使用 Catalog 定义。
+        sql.setExternalSignatures(result.program.classes);
         for (Ast.MethodDecl f : result.program.functions) {
             String src = z.interop.j8.JavaSourceEmitter.emitZFunction(f);
             jarSources.add(src);
             sources.add(src);
         }
         installEngine();
+    }
+
+    /** 当前导入 jar 对应的 Z AST 类声明（供源码渲染与清单展示）。 */
+    public synchronized List<Ast.ClassDecl> jarClasses() {
+        return Collections.unmodifiableList(new ArrayList<>(jarClasses));
+    }
+
+    public synchronized Ast.ClassDecl jarClass(String name) {
+        for (Ast.ClassDecl c : jarClasses) {
+            if (c.name.equals(name) || c.qualifiedName().equals(name)) return c;
+        }
+        return null;
     }
 
     /** 调用顶层 Z 函数。 */
@@ -228,9 +244,11 @@ public final class ZEmbed implements AutoCloseable {
                 defs.addAll(Parser.parse(SchemaSource.renderClass(def)).classes);
             }
         }
+        // 已导入 jar 中未被 SQL 覆盖的类一并交给 REPL 校验器，
+        // 使 SQL 新增/修改类可静态引用导入类，且 SQL 改类后仍按最新定义分派。
+        for (Ast.ClassDecl c : jarClasses) {
+            if (!catalogNames.contains(c.name)) defs.add(c);
+        }
         if (!defs.isEmpty()) engine.repl().syncClasses(defs);
-        List<Ast.ClassDecl> restored = new ArrayList<>();
-        for (Ast.ClassDecl c : jarClasses) if (!catalogNames.contains(c.name)) restored.add(c);
-        if (!restored.isEmpty()) engine.repl().syncClasses(restored);
     }
 }

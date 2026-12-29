@@ -95,6 +95,16 @@ public final class SqlEngine {
     public long logSeq() { return logSeq; }
     public RuntimeDirectory directory() { return dir; }
 
+    /** 注册只读外部依赖签名（例如导入的 Java 8 jar 类），供 SQL DDL 全量校验与引用。 */
+    public synchronized void setExternalSignatures(List<Ast.ClassDecl> signatures) {
+        this.externalSignatures = signatures == null
+                ? Collections.emptyList() : new ArrayList<>(signatures);
+    }
+
+    public synchronized List<Ast.ClassDecl> externalSignatures() {
+        return Collections.unmodifiableList(externalSignatures);
+    }
+
     /** 显式写整状态快照（供嵌入式门面关闭时落盘）。 */
     public synchronized void checkpoint() throws IOException {
         dir.checkpoint(catalog, store, logSeq);
@@ -837,7 +847,14 @@ public final class SqlEngine {
             defs.add((toReplace != null && d.name.equals(toReplace.name)) ? extra : d);
         }
         if (extra != null && (toReplace == null || !cat.has(extra.name))) defs.add(extra);
-        SchemaSource.validate(defs, externalSignatures);
+        // Catalog 中的同名类优先于外部只读签名（SQL 改类可覆盖导入的 jar 类）。
+        java.util.Set<String> local = new java.util.HashSet<>();
+        for (ClassDef d : defs) local.add(d.name);
+        List<Ast.ClassDecl> external = new ArrayList<>();
+        for (Ast.ClassDecl c : externalSignatures) {
+            if (!local.contains(c.name) && !local.contains(c.qualifiedName())) external.add(c);
+        }
+        SchemaSource.validate(defs, external);
     }
 
     private long maxVersion() {
@@ -856,7 +873,12 @@ public final class SqlEngine {
         for (ClassDef d : activeCatalog().all()) {
             if (!d.name.equals(exclude)) others.add(d);
         }
-        List<Ast.ClassDecl> out = new ArrayList<>(externalSignatures);
+        List<Ast.ClassDecl> out = new ArrayList<>();
+        java.util.Set<String> local = new java.util.HashSet<>();
+        for (ClassDef d : others) local.add(d.name);
+        for (Ast.ClassDecl c : externalSignatures) {
+            if (!local.contains(c.name) && !local.contains(c.qualifiedName())) out.add(c);
+        }
         if (!others.isEmpty()) out.addAll(Parser.parse(SchemaSource.renderProgram(others)).classes);
         return out;
     }
