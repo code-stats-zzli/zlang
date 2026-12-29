@@ -70,6 +70,11 @@ public final class Java8ToZAst {
         return fromClasses(JarImporter.readClasses(jar));
     }
 
+    /** 从内存 jar 字节反编译（供 Web / 嵌入式导入，不写临时文件）。 */
+    public static Result fromJarBytes(byte[] jarBytes) throws IOException {
+        return fromClasses(JarImporter.readClasses(jarBytes));
+    }
+
     public static Result fromClasses(List<BytecodeDecoder.ClassFile> files) {
         List<String> diagnostics = new ArrayList<>();
         List<String> unsupported = new ArrayList<>();

@@ -103,6 +103,35 @@ class ZEmbedControllerTest {
         assertFalse(missing.get("ok").asBoolean());
     }
 
+    @Test
+    void importsJava8JarByBase64AndRunsByZInstructions() throws Exception {
+        java.nio.file.Path jar = java.nio.file.Paths.get("../examples/j8/j8-demo.jar");
+        if (!java.nio.file.Files.isRegularFile(jar)) jar = java.nio.file.Paths.get("examples/j8/j8-demo.jar");
+        String b64 = java.util.Base64.getEncoder().encodeToString(java.nio.file.Files.readAllBytes(jar));
+        JsonNode res = send("/embed/jar", "{\"jarBase64\":" + quote(b64) + "}");
+        assertTrue(res.get("ok").asBoolean(), "导入失败: " + res);
+        JsonNode imp = res.get("import");
+        assertEquals("J8Demo", imp.get("mainClass").asText());
+        assertTrue(imp.get("classes").toString().contains("J8Demo"));
+        assertTrue(imp.get("coverage").get("transactionSafe").asBoolean());
+
+        assertEquals("J8:15", send("/embed/call",
+                "{\"class\":\"J8Demo\",\"method\":\"describe\",\"args\":[6]}").get("result").asText());
+
+        // 导入类同样纳入 TSL：SQL 事务内实时改类与回滚
+        String changed = "BEGIN; CREATE OR REPLACE CLASS J8Demo FROM SOURCE $$"
+                + "public class J8Demo { private int base; public J8Demo(int base) { this.base = base; }"
+                + " public int sumTo(int n) { return 999 + this.base; }"
+                + " public static String describe(int n) { J8Demo d = new J8Demo(3); return \"NEW:\" + d.sumTo(n); } }$$;";
+        JsonNode alter = send("/embed/sql", "{\"sql\":" + quote(changed) + "}");
+        assertTrue(alter.get("ok").asBoolean(), alter.toString());
+        assertEquals("NEW:1002", send("/embed/call",
+                "{\"class\":\"J8Demo\",\"method\":\"describe\",\"args\":[6]}").get("result").asText());
+        assertTrue(send("/embed/sql", "{\"sql\":\"ROLLBACK;\"}").get("ok").asBoolean());
+        assertEquals("J8:15", send("/embed/call",
+                "{\"class\":\"J8Demo\",\"method\":\"describe\",\"args\":[6]}").get("result").asText());
+    }
+
     private static boolean hasEdge(JsonNode children, String via, String type) {
         if (children == null) return false;
         for (JsonNode e : children) {

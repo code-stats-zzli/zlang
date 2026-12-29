@@ -4,6 +4,8 @@ import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -75,20 +77,25 @@ public final class JarImporter {
         if (path == null || !Files.isRegularFile(path)) {
             throw new IOException("jar 文件不存在: " + path);
         }
+        return readClasses(Files.readAllBytes(path));
+    }
+
+    /** 从内存字节读取 jar 内全部 class（供 Web / 嵌入式导入，不落盘）。 */
+    public static List<BytecodeDecoder.ClassFile> readClasses(byte[] jarBytes) throws IOException {
+        if (jarBytes == null || jarBytes.length == 0) {
+            throw new IOException("jar 字节为空");
+        }
         List<BytecodeDecoder.ClassFile> out = new ArrayList<>();
-        try (JarFile jar = new JarFile(path.toFile())) {
-            List<JarEntry> entries = Collections.list(jar.entries());
-            for (JarEntry e : entries) {
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(jarBytes))) {
+            ZipEntry e;
+            while ((e = zip.getNextEntry()) != null) {
                 if (e.isDirectory() || !e.getName().endsWith(".class")) continue;
-                byte[] bytes;
-                try (InputStream in = jar.getInputStream(e)) {
-                    bytes = readAll(in);
-                }
-                out.add(BytecodeDecoder.decode(bytes));
+                out.add(BytecodeDecoder.decode(readAll(zip)));
             }
         } catch (ZipException e) {
-            throw new IOException("不是有效的 jar/zip 文件: " + path, e);
+            throw new IOException("不是有效的 jar/zip 文件", e);
         }
+        if (out.isEmpty()) throw new IOException("jar 中没有 .class 文件");
         return out;
     }
 

@@ -40,6 +40,7 @@ public final class ZEmbed implements AutoCloseable {
     private final Path runtimeDir;
     private final List<String> sources = new ArrayList<>();
     private final List<Ast.ClassDecl> jarClasses = new ArrayList<>();
+    private final List<String> jarSources = new ArrayList<>();
 
     private ZEmbed(SqlEngine sql, Path runtimeDir, Consumer<String> out) {
         this.sql = sql;
@@ -82,13 +83,25 @@ public final class ZEmbed implements AutoCloseable {
 
     /** 导入 Java 8 jar：字节码 → Z AST → 同一运行时与对象表，随后可运行、实时改类与事务回滚。 */
     public synchronized void loadJar(Path jar) throws IOException {
+        installJarResult(z.interop.j8.Java8ToZAst.fromJar(jar));
+    }
+
+    /** 从内存字节导入 Java 8 jar（供 Web 上传，重复导入自动替换上一批导入类）。 */
+    public synchronized void loadJarBytes(byte[] jarBytes) throws IOException {
+        installJarResult(z.interop.j8.Java8ToZAst.fromJarBytes(jarBytes));
+    }
+
+    /** 安装已反编译的 Java 8 jar 结果（避免重复解码字节，供 Web 导入与统计共用）。 */
+    public synchronized void installJarResult(z.interop.j8.Java8ToZAst.Result result) throws IOException {
         engine.loadStandardLibrary();
-        z.interop.j8.Java8ToZAst.Result result =
-                z.interop.j8.Java8ToZAst.fromJar(jar);
+        sources.removeAll(jarSources);
+        jarSources.clear();
         jarClasses.clear();
         jarClasses.addAll(result.program.classes);
         for (Ast.MethodDecl f : result.program.functions) {
-            sources.add(z.interop.j8.JavaSourceEmitter.emitZFunction(f));
+            String src = z.interop.j8.JavaSourceEmitter.emitZFunction(f);
+            jarSources.add(src);
+            sources.add(src);
         }
         installEngine();
     }

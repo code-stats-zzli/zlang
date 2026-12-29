@@ -1,6 +1,6 @@
 package z.interop.j8;
 
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 import z.db.data.engine.SqlResult;
 import z.embed.ZEmbed;
 import z.engine.ZEngine;
@@ -10,8 +10,8 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** TSL-J8 P2：Java 8 字节码 → Z AST → Z 指令执行 + 事务实时改类与回滚。 */
 public class Java8ToZAstTest {
@@ -28,8 +28,8 @@ public class Java8ToZAstTest {
         Java8ToZAst.Result result = Java8ToZAst.fromJar(demoJar());
         assertEquals("J8Demo", result.mainClass);
         assertEquals(1, result.program.classes.size());
-        assertTrue("诊断: " + result.diagnostics, result.diagnostics.isEmpty());
-        assertTrue("不支持: " + result.unsupported, result.unsupported.isEmpty());
+        assertTrue(result.diagnostics.isEmpty(), "诊断: " + result.diagnostics);
+        assertTrue(result.unsupported.isEmpty(), "不支持: " + result.unsupported);
     }
 
     @Test
@@ -45,8 +45,8 @@ public class Java8ToZAstTest {
     public void coversTryCatchArrayAndExternDowngrade() throws Exception {
         java.nio.file.Path jar = demoJar().getParent().resolve("j8-coverage.jar");
         Java8ToZAst.Result result = Java8ToZAst.fromJar(jar);
-        assertTrue("诊断: " + result.diagnostics, result.diagnostics.isEmpty());
-        assertTrue("不支持: " + result.unsupported, result.unsupported.isEmpty());
+        assertTrue(result.diagnostics.isEmpty(), "诊断: " + result.diagnostics);
+        assertTrue(result.unsupported.isEmpty(), "不支持: " + result.unsupported);
         assertEquals(1, result.externDowngrades.size());
         assertEquals(Boolean.FALSE, result.coverage().get("transactionSafe"));
 
@@ -55,6 +55,18 @@ public class Java8ToZAstTest {
         engine.loadJar(jar);
         engine.runMain();
         assertEquals("abs:7,catch:-1,sum:6", String.join("\n", out).trim());
+    }
+
+    @Test
+    public void importsJarBytesRepeatedlyWithoutDuplicateMain() throws Exception {
+        byte[] bytes = java.nio.file.Files.readAllBytes(demoJar());
+        List<String> out = new ArrayList<>();
+        try (ZEmbed embed = ZEmbed.inMemory(out::add)) {
+            embed.loadJarBytes(bytes);
+            embed.loadJarBytes(bytes);
+            embed.invoke("main");
+            assertEquals("J8:15", String.join("\n", out).trim());
+        }
     }
 
     @Test
@@ -75,13 +87,13 @@ public class Java8ToZAstTest {
                     + "    return \"J8\" + \":\" + d.sumTo(n);\n"
                     + "  }\n"
                     + "}\n";
-            for (SqlResult r : embed.sql("BEGIN;")) assertTrue(r.error, r.ok());
+            for (SqlResult r : embed.sql("BEGIN;")) assertTrue(r.ok(), r.error);
             for (SqlResult r : embed.sql("CREATE OR REPLACE CLASS J8Demo FROM SOURCE $$"
-                    + changed + "$$;")) assertTrue(r.error, r.ok());
+                    + changed + "$$;")) assertTrue(r.ok(), r.error);
             assertEquals(1002, embed.call(obj, "sumTo", 6));
             assertEquals(oid, embed.oid(obj));
 
-            for (SqlResult r : embed.sql("ROLLBACK;")) assertTrue(r.error, r.ok());
+            for (SqlResult r : embed.sql("ROLLBACK;")) assertTrue(r.ok(), r.error);
             assertEquals(15, embed.call(obj, "sumTo", 6));
             assertEquals(oid, embed.oid(obj));
         }

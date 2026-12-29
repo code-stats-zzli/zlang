@@ -118,6 +118,23 @@ public class ZEmbedController {
         }
     }
 
+    /** TSL-J8：导入 Java 8 jar（base64 上传或服务端受控路径），字节码归一到 Z AST 后可运行、实时改类与回滚。 */
+    @PostMapping("/jar")
+    public Map<String, Object> importJar(@RequestBody Map<String, Object> body) {
+        try {
+            String b64 = str(body, "jarBase64");
+            String path = str(body, "path");
+            if (b64 == null && path == null) {
+                throw new IllegalArgumentException("jarBase64 或 path 二选一");
+            }
+            Map<String, Object> result = b64 != null
+                    ? service.loadJarBase64(b64) : service.loadJarPath(path);
+            return ok("import", result);
+        } catch (Exception e) {
+            return fail(e);
+        }
+    }
+
     private static Object[] args(Map<String, Object> body) {
         return body != null && body.get("args") instanceof java.util.List
                 ? ((java.util.List<?>) body.get("args")).toArray() : new Object[0];

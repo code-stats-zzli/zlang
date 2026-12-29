@@ -1,5 +1,6 @@
 package z.web;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Service;
@@ -8,6 +9,7 @@ import z.db.data.engine.SchemaSource;
 import z.db.data.engine.SqlResult;
 import z.db.data.store.ClassDef;
 import z.embed.ZEmbed;
+import z.interop.j8.Java8ToZAst;
 import z.runtime.ZObject;
 import z.runtime.ZString;
 
@@ -35,14 +37,28 @@ public class ZEmbedService {
     private final ZEmbed embed;
     private final String initSqlLocation;
     private final String fixedClass;
+    private final boolean jarUpload;
+    private final String jarRoot;
     private ZObject fixedObject;
 
     public ZEmbedService(@Value("${z.embed.mode:memory}") String mode,
                          @Value("${z.embed.dir:}") String dir,
                          @Value("${z.embed.init-sql:classpath:embed-init.sql}") String initSql,
                          @Value("${z.embed.fixed-class:Greeter}") String fixedClass) throws IOException {
+        this(mode, dir, initSql, fixedClass, true, "");
+    }
+
+    @Autowired
+    public ZEmbedService(@Value("${z.embed.mode:memory}") String mode,
+                         @Value("${z.embed.dir:}") String dir,
+                         @Value("${z.embed.init-sql:classpath:embed-init.sql}") String initSql,
+                         @Value("${z.embed.fixed-class:Greeter}") String fixedClass,
+                         @Value("${z.embed.jar-upload:true}") boolean jarUpload,
+                         @Value("${z.embed.jar-root:}") String jarRoot) throws IOException {
         this.initSqlLocation = initSql;
         this.fixedClass = fixedClass;
+        this.jarUpload = jarUpload;
+        this.jarRoot = jarRoot;
         this.embed = "persistent".equalsIgnoreCase(mode)
                 ? ZEmbed.persistent(Paths.get(dir))
                 : ZEmbed.inMemory();
@@ -126,6 +142,39 @@ public class ZEmbedService {
     /** API 方式加载 Z 脚本（辅助入口；初始化与改类以 SQL 为主）。 */
     public synchronized void load(String source) {
         embed.load(source);
+    }
+
+    /** TSL-J8：导入 base64 编码的 Java 8 jar（默认开启，可用 z.embed.jar-upload=false 关闭）。 */
+    public synchronized Map<String, Object> loadJarBase64(String base64) throws IOException {
+        if (!jarUpload) throw new IllegalStateException("jar 上传已关闭（z.embed.jar-upload=false）");
+        if (base64 == null || base64.trim().isEmpty()) throw new IllegalArgumentException("jarBase64 不能为空");
+        return installJar(Java8ToZAst.fromJarBytes(java.util.Base64.getDecoder().decode(base64)));
+    }
+
+    /** TSL-J8：导入服务端受控目录下的 Java 8 jar（需配置 z.embed.jar-root）。 */
+    public synchronized Map<String, Object> loadJarPath(String path) throws IOException {
+        if (jarRoot == null || jarRoot.trim().isEmpty()) {
+            throw new IllegalStateException("未配置 z.embed.jar-root，禁止导入服务端路径");
+        }
+        if (path == null || path.trim().isEmpty()) throw new IllegalArgumentException("path 不能为空");
+        java.nio.file.Path root = Paths.get(jarRoot).toRealPath();
+        java.nio.file.Path target = root.resolve(path).normalize().toRealPath();
+        if (!target.startsWith(root)) throw new IllegalArgumentException("jar 路径越界: " + path);
+        return installJar(Java8ToZAst.fromJar(target));
+    }
+
+    private Map<String, Object> installJar(Java8ToZAst.Result result) throws IOException {
+        embed.installJarResult(result);
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("mainClass", result.mainClass);
+        List<String> classes = new ArrayList<>();
+        for (z.lang.ast.Ast.ClassDecl c : result.program.classes) classes.add(c.name);
+        m.put("classes", classes);
+        m.put("coverage", result.coverage());
+        m.put("diagnostics", result.diagnostics);
+        m.put("unsupported", result.unsupported);
+        m.put("externDowngrades", result.externDowngrades);
+        return m;
     }
 
     public synchronized Map<String, Object> info() {

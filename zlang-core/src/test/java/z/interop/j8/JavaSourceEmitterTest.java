@@ -1,7 +1,6 @@
 package z.interop.j8;
 
-import org.junit.Assume;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 import z.lang.Parser;
 import z.lang.Sema;
 import z.lang.ast.Ast;
@@ -15,7 +14,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-import static org.junit.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 public class JavaSourceEmitterTest {
     private static final String SOURCE = ""
@@ -44,7 +44,7 @@ public class JavaSourceEmitterTest {
         assertTrue(files.get("demo.ZFunctions").contains("public static void main(String[] args)"));
 
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
-        Assume.assumeNotNull(compiler);
+        assumeTrue(compiler != null, "需要带 javac 的 JDK");
         Path dir = Files.createTempDirectory("j8-emit-");
         JavaSourceEmitter.export(program, dir);
         Path out = Files.createDirectories(dir.resolve("classes"));
@@ -57,7 +57,7 @@ public class JavaSourceEmitterTest {
             args.add(dir.resolve(e.getKey().replace('.', '/') + ".java").toString());
         }
         int rc = compiler.run(null, null, null, args.toArray(new String[0]));
-        assertTrue("javac 编译导出源码失败", rc == 0);
+        assertTrue(rc == 0, "javac 编译导出源码失败");
         assertTrue(Files.exists(out.resolve("demo/Greeter.class")));
         assertTrue(Files.exists(out.resolve("demo/ZFunctions.class")));
     }

@@ -171,6 +171,71 @@
     host.scrollTop = host.scrollHeight;
   }
 
+  var J8_CHANGED_SQL = [
+    'BEGIN;',
+    'CREATE OR REPLACE CLASS J8Demo FROM SOURCE $$',
+    'public class J8Demo {',
+    '  private int base;',
+    '  public J8Demo(int base) { this.base = base; }',
+    '  public int sumTo(int n) { return 999 + this.base; }',
+    '  public static String describe(int n) { J8Demo d = new J8Demo(3); return "NEW:" + d.sumTo(n); }',
+    '}$$;'
+  ].join('\n');
+
+  function arrayBufferToBase64(buf) {
+    var bytes = new Uint8Array(buf), binary = '';
+    for (var i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+    return window.btoa(binary);
+  }
+
+  function importJarDemo() {
+    var btn = App.$('embedJarBtn');
+    var out = App.$('embedJarResult');
+    btn.disabled = true;
+    btn.textContent = '导入中…';
+    out.textContent = '正在读取 /j8-demo.jar…';
+
+    var chain = fetch('/j8-demo.jar').then(function (r) {
+      if (!r.ok) throw new Error('读取示例 jar 失败: HTTP ' + r.status);
+      return r.arrayBuffer();
+    }).then(function (buf) {
+      var b64 = arrayBufferToBase64(buf);
+      var req = { jarBase64: b64 };
+      return request('/embed/jar', req).then(function (res) {
+        logStep('J8-1. 导入 Java 8 jar（字节码 → Z AST）', 'POST', '/embed/jar',
+          { jarBase64: '<' + buf.byteLength + ' bytes>' }, res);
+        if (!res.ok) throw new Error('导入失败: ' + res.error);
+        return res;
+      });
+    });
+
+    function step(title, method, path, body) {
+      chain = chain.then(function () {
+        return request(path, body).then(function (res) {
+          logStep(title, method, path, body, res);
+          if (!res.ok) throw new Error(title + ' 执行失败');
+          out.textContent = show(res);
+          return res;
+        });
+      });
+    }
+
+    var describe = { 'class': 'J8Demo', 'method': 'describe', 'args': [6] };
+    step('J8-2. 用 Z 指令运行导入的 main 逻辑', 'POST', '/embed/call', describe);
+    step('J8-3. 事务内 SQL 实时改类', 'POST', '/embed/sql', { sql: J8_CHANGED_SQL });
+    step('J8-4. 再次调用验证新逻辑生效', 'POST', '/embed/call', describe);
+    step('J8-5. 事务回滚', 'POST', '/embed/sql', { sql: 'ROLLBACK;' });
+    step('J8-6. 回滚后恢复原逻辑', 'POST', '/embed/call', describe);
+
+    chain.catch(function (e) {
+      out.textContent = show({ ok: false, error: String(e) });
+      logStep('TSL-J8 流程中断', '', '', null, { ok: false, error: String(e) });
+    }).then(function () {
+      btn.disabled = false;
+      btn.textContent = '导入示例 jar 并验证改类';
+    });
+  }
+
   function runDemo() {
     var btn = App.$('embedRunDemoBtn');
     btn.disabled = true;
@@ -239,6 +304,7 @@
         });
       };
       App.$('embedClearLogBtn').onclick = clearFlow;
+      App.$('embedJarBtn').onclick = importJarDemo;
       App.$('embedTreeBtn').onclick = function () {
         loadTree(App.$('embedTreeClass').value, App.$('embedTreeMethods').checked);
       };

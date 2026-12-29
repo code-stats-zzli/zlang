@@ -431,6 +431,18 @@
           </div>
           <pre id="embedTree" class="embed-code embed-fill">加载中…</pre>
         </section>
+        <section class="embed-card">
+          <div class="col-head">
+            <h3>⑦ TSL-J8：导入 Java 8 jar 并实时改类</h3>
+            <span class="badge">POST /embed/jar</span>
+          </div>
+          <div class="embed-hint">Java 8 字节码 → Z AST → Z 指令执行；导入类同样纳入 Catalog / 事务，可 SQL 实时改类与回滚</div>
+          <div class="embed-form">
+            <button id="embedJarBtn" class="btn primary mini">导入示例 jar 并验证改类</button>
+            <span class="muted">示例：j8-demo.jar → J8:15 → NEW:1002 → 回滚 J8:15</span>
+          </div>
+          <pre id="embedJarResult" class="embed-result embed-fill">// 点击按钮导入 Java 8 jar，按 Z 指令运行并演示事务改类</pre>
+        </section>
       </div>
     </div>
   </section>
