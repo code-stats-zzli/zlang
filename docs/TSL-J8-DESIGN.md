@@ -1,6 +1,6 @@
 # TSL-J8 设计说明：Java 8 双向互操作
 
-> 仓库：<https://gitee.com/zhouzuoli/zlang> · 分支：`feat/tsl-java8` · 版本基线：`v0.9.1-beta`
+> 仓库：<https://gitee.com/zhouzuoli/zlang> · 分支：`master`（自 `feat/tsl-java8` 合入）· 版本基线：`v0.9.2-beta`
 
 ## 一、定位
 
@@ -35,7 +35,7 @@ Java 8 及以下 jar ──字节码解码──▶ 字节码指令流 ──反
 |---|---:|---|
 | `JarImporter` | 254 | 校验 major ≤ 52（Java 8 及以下）、读 Manifest `Main-Class`、定位 `public static void main(String[])`、`readClasses(Path/byte[])` |
 | `BytecodeDecoder` | 315 | 解析 class 文件常量池、字段、方法、`Code` 指令流、异常表、`LocalVariableTable`、`Signature` |
-| `StdlibMapper` | 219 | `java.* → Z 内置类型 / std.*` 映射（60+ 类）、描述符转换、`extern` 白名单降级 |
+| `StdlibMapper` | 219 | `java.* → Z 内置类型 / std.*` 映射（47 个 `java.*` 类：java.lang 27 / java.io 4 / java.util 16，4 个 String 方法名差异）、描述符转换、13 个静态方法 `extern` 白名单降级 |
 | `Java8ToZAst` | 1390 | JVM 指令流结构化反编译为 Z AST；循环、if/else、三元、try/catch、静态初始化 `<clinit>` 还原；产出 `Result.coverage()` 兼容清单 |
 | `JavaSourceEmitter` | 542 | 双向出口：`Ast.Program → Java 8 源码`，以及 `zClassSource / emitZFunction` 供 SQL `FROM SOURCE` 使用 |
 
@@ -47,7 +47,7 @@ Java 8 及以下 jar ──字节码解码──▶ 字节码指令流 ──反
 | `iload / aload / istore / astore / iinc` | `Ast.Var` / `Ast.Assign` | 槽位宽度表处理 `long/double` 占 2 槽；优先取 `LocalVariableTable` 名字 |
 | `getfield / putfield / getstatic / putstatic` | `Ast.FieldAccess` / `Ast.Assign` | `System.out` 映射到 `std.lang.System.out` |
 | `iadd/isub/imul/idiv/irem/ineg`、位运算、移位、比较 | `Ast.Binary` / `Ast.Unary` | Java 运算符文本与 Z `TokenType` 对齐 |
-| `ifeq..if_acmpne / goto / goto_w / jsr / ret` | `Ast.If` / `Ast.While` / `Ast.Break` / `Ast.Continue` / `Ast.Ternary` | 结构化识别循环头与退出点；非结构化跳转进 `unsupported` |
+| `ifeq..if_acmpne / goto / goto_w` | `Ast.If` / `Ast.While` / `Ast.Break` / `Ast.Continue` / `Ast.Ternary` | 结构化识别循环头与退出点；非结构化跳转、`jsr / ret`、`tableswitch / lookupswitch` 进 `unsupported` |
 | `invokevirtual / invokespecial / invokestatic / invokeinterface` | `Ast.Call` / `Ast.New` | `String` 方法名映射（如 `toUpperCase → toUpper`）；`<init>` 折叠进 `Ast.New`；`Object.<init>` 隐式 `super()` 省略 |
 | `invokedynamic` | `StdlibMapper` 白名单降级或诊断 | 字符串拼接待后续扩展，任意 bootstrap 列入不支持 |
 | `new / newarray / anewarray / arraylength / iaload..saload` | `Ast.New` / `Ast.ArrayNew` / `Ast.ArrayLength` / `Ast.ArrayAccess` | |
@@ -55,11 +55,11 @@ Java 8 及以下 jar ──字节码解码──▶ 字节码指令流 ──反
 | `athrow` + 异常表 | `Ast.Try` / `Ast.Throw` | 按 `Handler` 结构化还原 try/catch |
 | `monitorenter / monitorexit` | 通过 `ZObject.monitor` 语义 | 同步块由运行时公平锁承担 |
 
-**支持子集**（已实测）：算术与位运算、局部/字段/静态字段、for/while/if/else/三元、数组、构造器与 `new`、方法调用与继承、`try/catch`、`String` 拼接、基础 `java.lang / java.util` 映射。
+**支持子集**（已实测）：算术与位运算、局部/字段/静态字段、for/while/if/else/三元、数组、构造器与 `new`、方法调用与继承、`try/catch`、`String` 拼接、47 个已映射 `java.*` 类与 4 个 String 方法名差异；低版本 class（major < 52）同样支持，但若含 `jsr / ret`、`tableswitch / lookupswitch` 等未实现指令仍按指令门禁拒绝。
 
-**降级策略**：`java.lang.Math` 等未纳入 Z 标准类的静态方法经 `StdlibMapper.externFor` 映射到白名单 `extern`（如 `math.abs`、`time.millis`），再通过 `NativeRegistry.find` 校验；降级发生时 `coverage().transactionSafe = false`，明确提示这部分调用不受 Z 事务回滚保护。
+**降级策略**：`java.lang.Math` / `java.lang.System` 等未纳入 Z 标准类的 13 个静态方法经 `StdlibMapper.externFor` 映射到白名单 `extern`（如 `math.abs`、`time.millis`），再通过 `NativeRegistry.find` 校验；降级发生时 `coverage().transactionSafe = false`，明确提示这部分调用不受 Z 事务回滚保护。
 
-**明确不支持**：高于 Java 8 的 class 版本（major > 52）、反射（`java.lang.reflect.*`）、动态代理、JNI/Unsafe、任意 `invokedynamic` bootstrap、运行时生成字节码、未映射的 `java.*` 标准类。导入时一律输出 `unsupported` 清单，不静默忽略。
+**明确不支持**：高于 Java 8 的 class 版本（major > 52）、反射（`java.lang.reflect.*`）、动态代理、JNI/Unsafe、任意 `invokedynamic` bootstrap（含 Java 8 lambda）、`jsr / ret` 与 `tableswitch / lookupswitch`、运行时生成字节码、未映射的 `java.*` 标准类。导入时一律输出 `unsupported` 清单，并在 `requireCompatible()` 门禁处原子拒绝安装，不破坏已加载运行时。
 
 ## 五、入口与实测
 
@@ -123,7 +123,7 @@ try (ZEmbed embed = ZEmbed.inMemory()) {
 
 | 层 | 测试 | 结果 |
 |---|---|---|
-| 单元测试 | `JarImporterTest`、`JavaSourceEmitterTest`、`Java8ToZAstTest`（版本校验、导出编译、jar 执行、覆盖 jar、重复导入幂等、事务改类回滚、不兼容 jar 拒绝安装） | 全量 `./mvnw verify` 通过，0 失败 0 错误 |
+| 单元测试 | `JarImporterTest`、`JavaSourceEmitterTest`、`Java8ToZAstTest`（版本校验、导出编译、jar 执行、覆盖 jar、重复导入幂等、事务改类回滚、不兼容 jar 拒绝安装） | 全量 `./mvnw verify` 通过：core 249 + web 42（1 skipped），0 失败 0 错误 |
 | Web 接口 | `ZEmbedControllerTest.importsJava8JarByBase64AndRunsByZInstructions`、`importsMultiClassJarAndSupportsNewAndModifiedClasses`、`listsAllClassesWithOriginAndStaticMethods`、`rejectsIncompatibleJarWithClearErrorAndKeepsLoadedClasses`、`businessApiReflectsEmbeddedClassModificationAndRollback` | 单类与多类 jar 导入 → 全部类清单 → Z 指令执行 → SQL 新增类 → 事务改类 → 业务 API 结果变化与 ROLLBACK 恢复全链路通过；不兼容 jar 返回明确错误且不影响已加载类 |
 | 示例 jar | `examples/j8/j7-demo.jar`（Java 7，major=51）、`examples/j8/j8-demo.jar`、`examples/j8/j8-coverage.jar`、`examples/j8/j8-shop.jar`（5 类）、`examples/j8/j8-incompatible.jar`（不兼容示例） | 兼容 jar 为 Java 8 及以下打包（major ≤ 52），`java -jar` 与 Z 指令输出逐字一致；不兼容 jar 含 major=55 与 invokedynamic |
 
@@ -135,6 +135,7 @@ try (ZEmbed embed = ZEmbed.inMemory()) {
 | P1 反向导出 | ✅ | `JavaSourceEmitter`、`--export-java`、导出源码 `javac` 编译运行一致 |
 | P2 子集导入执行 | ✅ | `BytecodeDecoder`、`StdlibMapper`、`Java8ToZAst`、`--run-jar`、`ZEmbed.loadJar`、事务改类回滚 |
 | P3 覆盖扩大与降级 | ✅ | try/catch、数组、`extern` 白名单降级、`coverage()` 兼容清单、覆盖测试 jar |
-| P4 产品化与文档 | ✅ | `/embed/jar`、独立「导入 Jar」页签（多类 jar / 新增类 / 修改类 / curl 示例）、`ZEmbed.loadJarBytes`、本文与 README / `llms.txt` 同步 |
+| P4 产品化与文档 | ✅ | `/embed/jar`、独立「导入 Jar」页签（多类 jar / 新增类 / 修改类 / 正常业务 API 请求 / 不兼容 jar 错误演示）、`ZEmbed.loadJarBytes`、本文与 README / `llms.txt` 同步 |
+| P5 发版 | ✅ | `v0.9.2-beta` 合入 `master`，发行说明与 README 补充 jar 支持范围与限制、发行 jar 与 dist 包 |
 
 **边界**：TSL-J8 的定位是「可纳入 TSL 事务实时改写的 Java 8 及以下可表达子集 + 双向源码转换」，不是替换 JVM 运行任意大型 Java 工程；no JIT，性能不是高吞吐计算定位。

@@ -1,4 +1,4 @@
-# TSL-J8 示例（分支 `feat/tsl-java8`）
+# TSL-J8 示例（`v0.9.2-beta`，master 已合入）
 
 目标：让 Java 8 及以下（major ≤ 52）的 jar 与 Z 源码共用同一条 Z AST / ZBC3 执行链路，并支持 TSL 事务实时改类与反向导出 Java 8 源码。完整设计见 [docs/TSL-J8-DESIGN.md](../../docs/TSL-J8-DESIGN.md)。
 
@@ -58,9 +58,9 @@ try (ZEmbed embed = ZEmbed.inMemory()) {
 
 ## P4：Web 演示台导入（独立「导入 Jar」页签）
 
-启动 `java -jar zlang-web/target/dev.zlang-zlang-web-demo-0.9.1-beta.jar`，打开 `http://localhost:8080` →「导入 Jar」页签（「内嵌」页签第 ⑦ 张卡片可直接跳转）。该页签以导入为主，默认使用多类示例 `j8-shop.jar`（5 个类：`ShopItem` / `ShopRule` / `ShopOrder` / `ShopService` / `ShopApp`，源码见 `testdata/j8shop/`），一键完整演示 13 步：
+启动 `java -jar zlang-web/target/dev.zlang-zlang-web-demo-0.9.2-beta.jar`，打开 `http://localhost:8080` →「导入 Jar」页签（「内嵌」页签第 ⑦ 张卡片可直接跳转）。该页签以导入为主，默认使用多类示例 `j8-shop.jar`（5 个类：`ShopItem` / `ShopRule` / `ShopOrder` / `ShopService` / `ShopApp`，源码见 `testdata/j8shop/`），一键完整演示 14 步：
 
-`GET /j8-shop.jar` → `POST /embed/jar`（5 类进入同一 Catalog）→ `GET /embed/source?class=ShopApp` → `POST /embed/call`（`SHOP[2] CNY SUB:250 DIS:25 TOTAL:225`）→ `GET /embed/tree?class=ShopOrder` → `POST /embed/sql` 新增 `ShopTax` 类（直接引用导入的 `ShopService`）→ `POST /embed/call`（`TAX:10 | CNY SUB:250 DIS:25 TOTAL:225`）→ `BEGIN` 事务内改写导入的 `ShopRule` → 入口与新类同步变化（`SHOP[2] USD SUB:250 DIS:125 TOTAL:125`）→ `ROLLBACK` 恢复原逻辑。
+`GET /j8-shop.jar` → `POST /embed/jar`（5 类进入同一 Catalog）→ `GET /embed/business/order?level=2`（`SHOP[2] CNY SUB:250 DIS:25 TOTAL:225`）→ `GET /embed/tree?class=ShopOrder` → `BEGIN` 事务内 `POST /embed/sql` 改写导入的 `ShopRule` → 同一业务请求立即变为 `SHOP[2] USD SUB:250 DIS:125 TOTAL:125` → `ROLLBACK` 后业务请求恢复 → `POST /embed/sql` 新增 `ShopTax` 类（直接引用导入的 `ShopService`）→ `GET /embed/business/invoice?level=2`（`TAX:10 | CNY SUB:250 DIS:25 TOTAL:225`）→ `POST /embed/jar` 导入 `j8-incompatible.jar` 报错 → 业务请求仍正常。
 
 页签为**左右分栏工作区**，顶部明确标注分层归属：**动态更新类能力在核心 `zlang-core`**（`Java8ToZAst` / `ZEngine` / `Sema` / `SqlEngine` + `Catalog` + `ObjectStore` + WAL / `ZEmbed`），**内嵌 Spring `zlang-web` 只是 HTTP 边界**（`ZEmbedController` 参数校验与 JSON 封装、`ZEmbedService` 生命周期与固定对象 @1），`POST /embed/sql` 进入核心后才做静态校验与原子替换。
 

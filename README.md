@@ -6,17 +6,17 @@
 
 > **它能干什么**：把 Java 风格静态类型语言的类定义与方法体放进 SQL 数据平面。运行中一条 SQL 就能改类、新增方法，提交前经完整静态类型校验，失败一键回滚；已持有的对象不重建，在线服务不重启。可独立运行，也可通过 `ZEmbed` 嵌入 Java / Spring。Java 8 实现，零第三方依赖，214 个 Z 源码标准类内嵌于单个 `z.jar`。
 
-![Release](https://img.shields.io/badge/Release-v0.9.1--beta-blue)
+![Release](https://img.shields.io/badge/Release-v0.9.2--beta-blue)
 ![TSL](https://img.shields.io/badge/TSL-Transactional%20Static%20Language-orange)
 ![Maven](https://img.shields.io/badge/org-dev.zlang-purple)
 ![Java 8](https://img.shields.io/badge/Java-8%2B-blue)
 ![ZBC3 v9](https://img.shields.io/badge/ZBC3-v9-orange)
 ![标准库](https://img.shields.io/badge/z.stdlib-3.5.0%20%7C%20214%20classes-green)
-![JUnit](https://img.shields.io/badge/JUnit-283%20tests-brightgreen)
+![JUnit](https://img.shields.io/badge/JUnit-291%20tests-brightgreen)
 ![Z 测试](https://img.shields.io/badge/Z%20tests-61%20passed-brightgreen)
 ![License](https://img.shields.io/badge/License-Apache--2.0-blue)
 
-## 当前版本（v0.9.1-beta）：定位与能力
+## 当前版本（v0.9.2-beta）：定位与能力
 
 **定位**：Z 语言（事务型静态语言，TSL）公开测试版，**当前由 Java 8 实现内核与运行时**。它不是「Java 的脚本规则引擎」，而是一门可独立运行、可嵌入宿主、可在运行中安全演化的静态类型语言内核。当前版本聚焦把「静态校验 + 事务化在线改类 + 嵌入式运行」这条主链路做通、做实、可验证。
 
@@ -27,10 +27,10 @@
 | 事务型静态语言（TSL） | 类定义、方法体源码与对象堆同处 SQL 数据平面；`BEGIN/COMMIT/ROLLBACK` 严格快照事务 + WAL + 快照恢复；`COMMIT` 前全量静态校验，失败一键回滚，老对象 OID 与字段值不变、服务不重启 |
 | 嵌入式与 Spring | `ZEmbed` 统一 `inMemory()` / `persistent(Path)`，支持多套独立实例；启动 SQL 初始化类与固定 `@1` 对象，HTTP 接口拿到带类信息的对象后手动调用，SQL 改类后同一对象直接执行新代码 |
 | 数据平面与 Web | Z + SQL 一体终端、运行态源码树、堆关系图；`zdb` 内存关系表与 JDBC 桥接；Spring Boot Web 演示台「内嵌」页签 11 步一键演示 + AST 多类持有树 |
-| Java 8 及以下双向互操作（TSL-J8，分支 `feat/tsl-java8`） | `--jar` 检查、`--run-jar` 用 Z 指令执行 Java 8 及以下 jar（major ≤ 52）、`--export-java` 导出 Java 8 源码；`ZEmbed.loadJar` / `POST /embed/jar` 导入后纳入同一 `Catalog + ObjectStore`，可 SQL 事务实时改类与回滚（[设计说明](docs/TSL-J8-DESIGN.md)） |
-| 安全与验证 | `NativeRegistry` 173 个 `extern` 白名单，`--fs-root` / `--net` / `--process` 显式授权；283 个 JUnit + 61 个 Z 用例通过 |
+| Java 8 及以下 jar 加载与双向互操作（TSL-J8） | `--jar` 检查、`--run-jar` 用 Z 指令执行 Java 8 及以下 jar（major ≤ 52）、`--export-java` 导出 Java 8 源码；`ZEmbed.loadJar` / `POST /embed/jar` 导入后纳入同一 `Catalog + ObjectStore`，可 SQL 事务实时改类与回滚；独立「导入 Jar」页签演示导入 → 业务 API 请求 → 改类 → 再请求 → 回滚（[支持范围与限制](#tsl-j8java-8-及以下-jar-加载支持范围与限制) · [设计说明](docs/TSL-J8-DESIGN.md)） |
+| 安全与验证 | `NativeRegistry` 173 个 `extern` 白名单，`--fs-root` / `--net` / `--process` 显式授权；291 个 JUnit（249 core + 42 web，1 skipped）+ 61 个 Z 用例通过 |
 
-**当前边界**：`v0.9.1-beta` 多数对外 API 仍为 `experimental`（见 [API 稳定性政策](docs/API-STABILITY.md)）；SQL 不支持 `JOIN` / 子查询 / `ORDER BY` / 聚合；无动态代理、FFI 与完整 Java 反射；同一持久化目录不可并发打开两套 `ZEmbed`（见 [当前状态与边界](docs/PROJECT-STRUCTURE.md#当前状态与边界)）。
+**当前边界**：`v0.9.2-beta` 多数对外 API 仍为 `experimental`（见 [API 稳定性政策](docs/API-STABILITY.md)）；SQL 不支持 `JOIN` / 子查询 / `ORDER BY` / 聚合；无动态代理、FFI 与完整 Java 反射；同一持久化目录不可并发打开两套 `ZEmbed`；jar 加载仅支持 Java 8 及以下可表达子集（[TSL-J8 支持与限制](#tsl-j8java-8-及以下-jar-加载支持范围与限制)，见 [当前状态与边界](docs/PROJECT-STRUCTURE.md#当前状态与边界)）。
 
 ## 版本与语言规划
 
@@ -44,16 +44,17 @@
 | 第四阶段 | **C 实现内核与标准库** | 用 C 重写内核与标准库，去掉 JVM 依赖，提供原生级运行与独立发行形态 |
 | 第五阶段 | **通用语言** | 成为面向通用场景的编程语言，补齐跨平台工具链、包管理与生态 |
 
-> 上表是规划方向，不是已交付能力；当前可运行、可验证的产物仍为 `v0.9.1-beta` 的 Java 实现。
+> 上表是规划方向，不是已交付能力；当前可运行、可验证的产物仍为 `v0.9.2-beta` 的 Java 实现。
 
 ## 30 秒跑起来
 
-从 [Releases](https://gitee.com/zhouzuoli/zlang/releases) 下载 `dev.zlang-zlang-core-0.9.1-beta.jar` 或 `dev.zlang-zlang-web-demo-0.9.1-beta.jar`：
+从 [Releases](https://gitee.com/zhouzuoli/zlang/releases) 下载 `dev.zlang-zlang-core-0.9.2-beta.jar` 或 `dev.zlang-zlang-web-demo-0.9.2-beta.jar`：
 
 ```bash
-java -jar dev.zlang-zlang-core-0.9.1-beta.jar --help
-java -jar dev.zlang-zlang-web-demo-0.9.1-beta.jar
-# 浏览器打开 http://localhost:8080 → 点「内嵌」页签，一键跑完 11 步实时改类
+java -jar dev.zlang-zlang-core-0.9.2-beta.jar --help
+java -jar dev.zlang-zlang-web-demo-0.9.2-beta.jar
+# 浏览器打开 http://localhost:8080 →「内嵌」页签一键跑完 11 步实时改类；
+# 或点「导入 Jar」页签一键跑完 14 步 Java 8 及以下 jar 导入 → 改类 → 业务请求验证
 ```
 
 ![内嵌 tab：默认脚本 → SQL 改类 → 同一对象执行新代码](demos/screenshots/04-embed-live-reclass.png)
@@ -62,16 +63,16 @@ java -jar dev.zlang-zlang-web-demo-0.9.1-beta.jar
 
 | 想看什么 | 去哪里 |
 | --- | --- |
-| 当前版本定位与能力 | [v0.9.1-beta：定位与能力](#当前版本v091-beta定位与能力) |
+| 当前版本定位与能力 | [v0.9.2-beta：定位与能力](#当前版本v092-beta定位与能力) |
 | 版本与语言规划（含 C 内核远景） | [版本与语言规划](#版本与语言规划) |
 | 核心演示：Spring 内嵌实时改类 | [首要演示：内嵌 + Spring 实时改类](#首要演示内嵌--spring-实时改类接口不重启即运行新代码) |
 | Z 语法与 SQL 怎么写 | [Z 语法与 SQL 完整手册](docs/Z-SYNTAX-SQL-COOKBOOK.md) · [9 个可运行示例](examples/cookbook/) |
 | 原理与类结构 | [锁示例与完整类执行流程原理](docs/Z-LOCK-AND-EXECUTION-PRINCIPLE.md) · [完整类持有树结构图](docs/Z-CLASS-HOLDING-TREE.md) · [原理与完整类结构架构](docs/PRINCIPLE-AND-CLASS-ARCHITECTURE.md) · [语言内核与架构](#语言内核与架构) |
 | 为什么发明 Z / 首创口径 | [为什么发明 Z 语言](#为什么发明-z-语言) · [定位与首创（TSL）](#定位与首创tsl) |
 | Java / Spring 集成 | [嵌入式 API](docs/EMBEDDED-API.md) · [ZEmbedDemo.java](examples/embed/ZEmbedDemo.java) |
-| Java 8 双向互操作（TSL-J8） | [设计说明](docs/TSL-J8-DESIGN.md) · [示例与测试 jar](examples/j8/README.md) |
+| Java 8 及以下 jar 加载（TSL-J8） | [支持范围与限制](#tsl-j8java-8-及以下-jar-加载支持范围与限制) · [设计说明](docs/TSL-J8-DESIGN.md) · [示例与测试 jar](examples/j8/README.md) |
 | 纯 Z 源码 Web 框架 | [zlib](#zlib纯-z-源码实现的-spring-式服务框架改任意服务动态运行) |
-| 发版与产物 | [v0.9.1-beta](#发版与产物v091-beta) |
+| 发版与产物 | [v0.9.2-beta](#发版与产物v092-beta) |
 | 作者与关联项目 | [作者与关联项目](#作者与关联项目) |
 | 给 AI 的索引 | [llms.txt](llms.txt)（简短索引，含全仓 raw 地址） |
 
@@ -148,24 +149,97 @@ java -jar dev.zlang-zlang-web-demo-0.9.1-beta.jar
 | **8** | **现代语法 + 内嵌标准库**       | 类 Java 语法与 214 个 Z 源码标准类，单 jar 开箱即用                                 | [语法示例](docs/Z-SYNTAX-SQL-COOKBOOK.md) · [详细](docs/Z-SUPERPOWERS.md) |
 | **9** | **安全边界**               | 文件与网络默认拒绝，宿主按目录/开关显式授权                                              | [详细](docs/Z-SUPERPOWERS.md)             |
 
-## 发版与产物（v0.9.1-beta）
+## 发版与产物（v0.9.2-beta）
 
-> 公开测试版（Beta），组织标识 `dev.zlang`，版本 `0.9.1-beta`（Git 标签 `v0.9.1-beta`，详见 [RELEASE-NOTES.md](RELEASE-NOTES.md)）。**内核与 Web 两个包均带组织标识与版本号**：
+> 公开测试版（Beta），组织标识 `dev.zlang`，版本 `0.9.2-beta`（Git 标签 `v0.9.2-beta`，详见 [RELEASE-NOTES.md](RELEASE-NOTES.md)）。**内核与 Web 两个包均带组织标识与版本号**：
 
 | 包（Maven 坐标） | 发行 jar | 说明 |
 | --- | --- | --- |
-| `dev.zlang:zlang-core:0.9.1-beta` | `zlang-core/target/dev.zlang-zlang-core-0.9.1-beta.jar`（兼容别名 `z.jar`） | 零第三方依赖内核 fat jar，内嵌 214 个 Z 标准类；CLI / 嵌入式 `ZEmbed` |
-| `dev.zlang:zlang-web-demo:0.9.1-beta` | `zlang-web/target/dev.zlang-zlang-web-demo-0.9.1-beta.jar` | Spring Boot Web 演示台 fat jar，含「内嵌」tab 与全部 HTML/JS 资源 |
+| `dev.zlang:zlang-core:0.9.2-beta` | `zlang-core/target/dev.zlang-zlang-core-0.9.2-beta.jar`（兼容别名 `z.jar`） | 零第三方依赖内核 fat jar，内嵌 214 个 Z 标准类；CLI / 嵌入式 `ZEmbed` |
+| `dev.zlang:zlang-web-demo:0.9.2-beta` | `zlang-web/target/dev.zlang-zlang-web-demo-0.9.2-beta.jar` | Spring Boot Web 演示台 fat jar，含「内嵌」与「导入 Jar」tab、全部 HTML/JS 与示例 jar 资源 |
 
 ```bash
 # 内核 CLI
-java -jar zlang-core/target/dev.zlang-zlang-core-0.9.1-beta.jar --help
+java -jar zlang-core/target/dev.zlang-zlang-core-0.9.2-beta.jar --help
 
 # Web 演示台（浏览器打开 http://localhost:8080 → 顶层「内嵌」页签）
-java -jar zlang-web/target/dev.zlang-zlang-web-demo-0.9.1-beta.jar
+java -jar zlang-web/target/dev.zlang-zlang-web-demo-0.9.2-beta.jar
 ```
 
 从源码重建：`./mvnw clean verify`（产物与坐标由 [pom.xml](pom.xml) 统一定义）。
+
+## TSL-J8：Java 8 及以下 jar 加载（支持范围与限制）
+
+> `v0.9.2-beta` 将 Java 8 及以下（class `major ≤ 52`）`.jar` 作为 Z 语言的第三类输入（与 `.z` 源码、`.zbc` 字节码并列）。**反编译为 Z AST 后走同一条 `Sema` 静态校验 + 解释器 / ZBC3 执行链路，对象进入同一 `Catalog + ObjectStore`，不把 `.class` 加载进 JVM**，因此导入类可以直接被 SQL 事务实时改类与回滚，也可反向导出 Java 8 源码。
+
+```text
+Java 8 及以下 jar ──字节码解码──▶ 指令流 ──反编译──▶ Z AST（唯一 IR）
+                                                    │
+                  ┌─────────────────────────────────┼─────────────────────────────────┐
+                  ▼                                 ▼                                 ▼
+           Sema 静态校验                   解释器 / ZBC3 执行                 JavaSourceEmitter
+                  └────────────────▶ Catalog + ObjectStore + WAL ◀───────────────────┘
+                                              │
+                                   SQL 事务实时改类 / ROLLBACK
+```
+
+### 支持范围
+
+| 维度 | 已支持 |
+| --- | --- |
+| 版本门禁 | **Java 8 及以下（`major ≤ 52`）**，含 Java 7（`major=51`）等更低版本（`examples/j8/j7-demo.jar` 实测）；`major > 52` 直接拒绝；低版本若含未实现指令仍按指令门禁拒绝 |
+| 语法与指令 | 常量、局部 / 字段 / 静态字段、算术与位运算、比较与移位、`if/else`、`for`/`while`、三元、`break`/`continue`、一维与多维数组、构造器与 `new`、方法调用与继承、`try/catch/throw` 与异常表、`String` 拼接 |
+| 标准库映射 | `StdlibMapper` 映射 **47 个 `java.*` 类**（`java.lang` 27、`java.io` 4、`java.util` 16）与 **4 个 `String` 方法名差异**（如 `toUpperCase → toUpper`）；jar 内非 `java.*` 类以短名纳入统一 `Catalog` |
+| 白名单降级 | 未映射的 `java.lang.Math`（11 个）与 `java.lang.System`（2 个）静态方法共 **13 个** 经 `NativeRegistry` 白名单降级为 `extern`（如 `math.abs`、`time.millis`），并在 `coverage()` 中以 `transactionSafe=false` 明确标记 |
+| 运行时互操作 | --jar 检查、--run-jar 用 Z 指令执行、--export-java 反向导出；`ZEmbed.loadJar` / `loadJarBytes`；Web `POST /embed/jar` 后经 `POST /embed/sql` 事务改类、新增类与 `ROLLBACK`，正常 Spring 业务接口即刻看到结果变化 |
+| 不兼容门禁 | `Java8ToZAst.Result.requireCompatible()` 在任何 `Catalog` / REPL 替换前原子拒绝，返回完整 `unsupported` 清单，已加载类与事务状态不变 |
+
+### 明确限制
+
+| 限制 | 说明 |
+| --- | --- |
+| **版本上限** | 不支持高于 Java 8 的 class（`major > 52`）；Java 8 lambda / 方法引用产生的 `invokedynamic` 亦不支持（`examples/j8/j8-incompatible.jar` 演示 major=55 + `invokedynamic` 拒绝安装） |
+| **指令缺口** | `jsr / ret`、`tableswitch / lookupswitch`、非结构化跳转、栈重排指令暂不支持，导入时列入 `unsupported` 并拒绝安装 |
+| **标准库与反射** | 未映射的 `java.*` 类、`java.lang.reflect.*`、动态代理、JNI / Unsafe、任意 `invokedynamic` bootstrap、运行时生成字节码均不支持 |
+| **事务边界与命名** | `extern` 降级调用不受 Z 事务回滚保护（`transactionSafe=false`）；jar 内类以短名纳入 `Catalog`，不同包同名类会冲突 |
+| **定位** | 目标是「可纳入 TSL 事务实时改写的 Java 8 及以下可表达子集 + 双向源码转换」，无 JIT，不替换 JVM 运行任意大型 Java 工程 |
+
+### 三个入口（以 `examples/j8` 为例）
+
+```bash
+# ① CLI：入口检查、Z 指令执行（--verbose 打印兼容清单 / extern 降级 / 事务安全）
+java -jar zlang-core/target/dev.zlang-zlang-core-0.9.2-beta.jar --jar examples/j8/j8-demo.jar
+java -jar zlang-core/target/dev.zlang-zlang-core-0.9.2-beta.jar --run-jar examples/j8/j7-demo.jar --verbose
+# J8:15
+java -jar zlang-core/target/dev.zlang-zlang-core-0.9.2-beta.jar --run-jar examples/j8/j8-shop.jar --verbose
+# SHOP[2] CNY SUB:250 DIS:25 TOTAL:225
+java -jar zlang-core/target/dev.zlang-zlang-core-0.9.2-beta.jar --export-java examples/v2/main.z -o target/j8-export
+```
+
+```java
+// ② Java 嵌入：导入后在事务中实时改类，老对象 OID 不变、ROLLBACK 恢复
+try (ZEmbed embed = ZEmbed.inMemory()) {
+    embed.loadJar(Paths.get("examples/j8/j8-demo.jar"));   // 或 loadJarBytes(byte[])
+    ZObject obj = embed.newObject("J8Demo", 3);
+    embed.call(obj, "sumTo", 6);                            // 15
+    embed.sql("BEGIN; CREATE OR REPLACE CLASS J8Demo FROM SOURCE $$...$$;");
+    embed.call(obj, "sumTo", 6);                            // 新逻辑
+    embed.sql("ROLLBACK;");
+    embed.call(obj, "sumTo", 6);                            // 恢复 15
+}
+```
+
+```bash
+# ③ Web：启动后打开 http://localhost:8080 → 顶层「导入 Jar」页签（完整 14 步一键演示）
+java -jar zlang-web/target/dev.zlang-zlang-web-demo-0.9.2-beta.jar
+# POST /embed/jar {"jarBase64":"..."} 导入 j8-shop.jar（5 类）
+# GET  /embed/business/order?level=2          → SHOP[2] CNY SUB:250 DIS:25 TOTAL:225
+# POST /embed/sql  事务改写导入类 ShopRule     → 同一业务请求立即变为 SHOP[2] USD SUB:250 DIS:125 TOTAL:125
+# POST /embed/sql  ROLLBACK                   → 业务请求恢复为 CNY ... TOTAL:225
+# POST /embed/jar  导入 j8-incompatible.jar   → ok=false + 明确错误，已加载业务类不受影响
+```
+
+完整示例、5 个测试 jar（含 Java 7 与不兼容示例）、接口参数与设计边界见 [示例与测试 jar](examples/j8/README.md) 和 [TSL-J8 设计说明](docs/TSL-J8-DESIGN.md)。
 
 ## 首要演示：内嵌 + Spring 实时改类（接口不重启即运行新代码）
 
@@ -227,7 +301,7 @@ CREATE OR REPLACE CLASS Greeter (version int DEFAULT 1);
 ALTER CLASS Greeter ADD METHOD hello AS $$public String hello(String name) { return "v" + this.version + ": hello " + name; }$$;
 ```
 
-启动服务：`java -jar zlang-web/target/dev.zlang-zlang-web-demo-0.9.1-beta.jar`，浏览器打开 `http://localhost:8080` → 顶层「内嵌」页签，点「▶ 一键演示完整流程」即可按真实 HTTP 顺序执行 11 步并逐步查看请求/响应；第 ⑦ 张卡片可一键导入 Java 8 示例 jar 并验证事务实时改类。等价接口链路：
+启动服务：`java -jar zlang-web/target/dev.zlang-zlang-web-demo-0.9.2-beta.jar`，浏览器打开 `http://localhost:8080` → 顶层「内嵌」页签，点「▶ 一键演示完整流程」即可按真实 HTTP 顺序执行 11 步并逐步查看请求/响应；第 ⑦ 张卡片可一键导入 Java 8 示例 jar 并验证事务实时改类。等价接口链路：
 
 ```bash
 # ① 接口拿到固定对象（带 class、oid、fields）；GET /embed/source 可看当前真实执行的 Z 源码
@@ -508,11 +582,11 @@ java -cp zlang-core/target/z.jar z.SourceMain examples/v2/main.z  # 源码直跑
 bash stdlib/test.sh                              # 61 个 Z 源码级标准库测试
 ```
 
-Windows PowerShell / CMD 使用 `.\mvnw.cmd clean verify`。Web 演示台：`java -jar zlang-web/target/dev.zlang-zlang-web-demo-0.9.1-beta.jar`，浏览器打开 `http://localhost:8080`。
+Windows PowerShell / CMD 使用 `.\mvnw.cmd clean verify`。Web 演示台：`java -jar zlang-web/target/dev.zlang-zlang-web-demo-0.9.2-beta.jar`，浏览器打开 `http://localhost:8080`。
 
 ## Z 语言语法与 SQL 操作
 
-> 下面两段是可直接运行的最小片段；**完整语法（类型/运算、控制流、类与继承、泛型、异常、注解、Lambda、标准库）与 SQL 全部命令（建类、对象 CRUD、schema 与改方法、事务与 WAL、元数据）请跳转到 [Z 语言语法、操作与 SQL 操作完整示例手册](docs/Z-SYNTAX-SQL-COOKBOOK.md)**，每条示例均附 `v0.9.1-beta` 实测输出。
+> 下面两段是可直接运行的最小片段；**完整语法（类型/运算、控制流、类与继承、泛型、异常、注解、Lambda、标准库）与 SQL 全部命令（建类、对象 CRUD、schema 与改方法、事务与 WAL、元数据）请跳转到 [Z 语言语法、操作与 SQL 操作完整示例手册](docs/Z-SYNTAX-SQL-COOKBOOK.md)**，每条示例均附实测输出。
 
 **Z 语法片段**（节选自 [`examples/cookbook/01-types-ops.z`](examples/cookbook/01-types-ops.z)）：
 
@@ -527,7 +601,7 @@ public static void main() {
 ```
 
 ```bash
-java -cp zlang-core/target/dev.zlang-zlang-core-0.9.1-beta.jar z.SourceMain examples/cookbook/01-types-ops.z
+java -cp zlang-core/target/dev.zlang-zlang-core-0.9.2-beta.jar z.SourceMain examples/cookbook/01-types-ops.z
 # byte=1 short=2 int=3 long=6
 # string=ZSQL cmp=true
 ```
@@ -549,7 +623,7 @@ SELECT OID, price FROM Book;
 ```
 
 ```bash
-java -jar zlang-core/target/dev.zlang-zlang-core-0.9.1-beta.jar --sql --dir .zrun-cookbook --fresh --file examples/cookbook/sql-cookbook.sql
+java -jar zlang-core/target/dev.zlang-zlang-core-0.9.2-beta.jar --sql --dir .zrun-cookbook --fresh --file examples/cookbook/sql-cookbook.sql
 # ALTERED Book version=2
 # CALL discount -> 15
 # ROLLBACK

@@ -144,3 +144,7 @@ curl -s 'http://127.0.0.1:8080/embed/tree?class=OrderService&depth=6&methods=tru
 Java 侧对应 `ZEmbed.holdingTree(className, maxDepth, includeMethods)`，底层是纯 AST 分析器 `z.lang.AstHoldingTree`（只依赖 `z.lang` / `z.lang.ast`）。Web「内嵌」页签的「⑥ 多类持有结构树（AST）」卡片直接调用该接口渲染竖向树图。
 
 Web 演示台顶层「内嵌」页签（`js/embed-tab.js`）把上述接口做成可交互页面示例：左侧展示默认 Z 源码与固定对象，中间可手动调用并按预设 SQL 改类，右侧「▶ 一键演示完整流程」按真实 HTTP 顺序跑完「初始化默认脚本 → 读取源码与固定对象 → 默认调用 `v1: hello Z` → SQL 改类 → 同一 `@1` 调用 `v2: 你好 Z` 与新增 `times(21)=42`」，逐步显示请求与响应。
+
+### 导入 Java 8 及以下 jar（TSL-J8）
+
+`ZEmbed.loadJar(Path)` / `loadJarBytes(byte[])` 将 `major ≤ 52` 的 jar 反编译为 Z AST，导入类进入同一 `Catalog + ObjectStore`，可被 SQL 事务实时改类与回滚；超出支持子集时 `requireCompatible()` 原子拒绝安装，已加载类不变。Web 边界为 `POST /embed/jar`（`{"jarBase64":"..."}` 或受控目录 `{"path":"..."}`），配合 `GET /embed/classes`、`GET /embed/tree`、`GET /embed/source`、`POST /embed/sql` 与正常 Spring 业务接口 `GET /embed/business/order?level=2`、`GET /embed/business/invoice?level=2`。支持范围、降级策略与明确限制见 [README TSL-J8 章节](README.md#tsl-j8java-8-及以下-jar-加载支持范围与限制) 与 [设计说明](TSL-J8-DESIGN.md)。
