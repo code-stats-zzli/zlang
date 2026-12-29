@@ -293,7 +293,7 @@ public final class Launcher {
         z.db.ZdbEngineMain.main(zdbArgs);
     }
 
-    /** TSL-J8 P0：检查 Java 8 jar 入口、class 版本与 main 方法（不执行 JVM 字节码）。 */
+    /** TSL-J8 P0：检查 Java 8 及以下 jar 入口、class 版本与 main 方法（不执行 JVM 字节码）。 */
     private static void runJar(String[] args) {
         requireArg(args, 1, "--jar <app.jar> [--main <class>]");
         try {
@@ -312,7 +312,7 @@ public final class Launcher {
         }
     }
 
-    /** TSL-J8 P2：Java 8 jar → Z AST → Sema → Z 指令执行。 */
+    /** TSL-J8 P2：Java 8 及以下 jar → Z AST → Sema → Z 指令执行。 */
     private static void runJarAsZ(String[] args) {
         requireArg(args, 1, "--run-jar <app.jar> [--verbose]");
         Path jar = Paths.get(args[1]);
@@ -401,8 +401,8 @@ public final class Launcher {
         System.out.println("  --shell [--dir D] [--sql S]  Z 脚本 + SQL 统一交互 shell");
         System.out.println("  --debug [选项]               加载源码示例后进入 SQL 调试控制台");
         System.out.println("  --zdb [--file F|--sql S]     zdb 内嵌内存数据库");
-        System.out.println("  --jar <app.jar> [--main C]   TSL-J8：Java 8 jar 入口与 class 版本检查");
-        System.out.println("  --run-jar <app.jar> [--verbose] TSL-J8：Java 8 jar → Z AST → Z 指令执行");
+        System.out.println("  --jar <app.jar> [--main C]   TSL-J8：Java 8 及以下 jar 入口与 class 版本检查");
+        System.out.println("  --run-jar <app.jar> [--verbose] TSL-J8：Java 8 及以下 jar → Z AST → Z 指令执行");
         System.out.println("  --export-java <.z文件> [-o D] TSL-J8：Z AST 反向导出 Java 8 源码");
     }
 

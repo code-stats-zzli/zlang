@@ -57,7 +57,7 @@ public final class Java8ToZAst {
         public void requireCompatible() {
             if (!unsupported.isEmpty()) {
                 throw new IllegalArgumentException(
-                        "导入失败：jar 含不兼容内容（仅支持 Java 8 major=52 与已映射子集），共 "
+                        "导入失败：jar 含不兼容内容（仅支持 Java 8 及以下 major ≤ 52 与已映射子集），共 "
                         + unsupported.size() + " 项: " + String.join(" | ", unsupported));
             }
         }
@@ -99,7 +99,7 @@ public final class Java8ToZAst {
                 continue;
             }
             if (cf.major > BytecodeDecoder.JAVA8_MAJOR) {
-                unsupported.add("class 版本高于 Java 8: " + cf.className + " major=" + cf.major);
+                unsupported.add("class 版本高于 Java 8（major > 52）: " + cf.className + " major=" + cf.major);
                 continue;
             }
             classes.add(convertClass(cf, mapped, diagnostics, unsupported, externs, externDowngrades));

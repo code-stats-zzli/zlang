@@ -17,6 +17,7 @@ import java.util.List;
  * 不加载 JVM 类，也不接触宿主对象堆。</p>
  */
 public final class BytecodeDecoder {
+    /** Java 8 及以下支持的最高 class 主版本号（major ≤ 52）。 */
     public static final int JAVA8_MAJOR = 52;
 
     private BytecodeDecoder() {}

@@ -21,12 +21,18 @@ import java.util.zip.ZipException;
 /**
  * Java 8 jar 导入检查器（TSL-J8 P0）。
  *
- * <p>只做只读检查：校验 class 文件版本为 Java 8（major 52），解析常量池与
+ * <p>只做只读检查：校验 class 文件版本为 Java 8 及以下（major ≤ 52），解析常量池与
  * {@code public static void main(String[])} 入口，输出结构化诊断。不加载 JVM
  * 类到执行器，也不引入第二套对象堆；字节码到 Z AST 的转换由后续阶段实现。</p>
  */
 public final class JarImporter {
+    /** Java 8 及以下支持的最高 class 主版本号（major ≤ 52）。 */
     public static final int JAVA8_MAJOR = 52;
+
+    /** Java 8 及以下（major ≤ 52）均受支持，高于 52 的 class 版本拒绝导入。 */
+    public static boolean isSupportedMajor(int major) {
+        return major > 0 && major <= JAVA8_MAJOR;
+    }
     private static final int ACC_PUBLIC = 0x0001;
     private static final int ACC_STATIC = 0x0008;
     private static final String MAIN_DESC = "([Ljava/lang/String;)V";
@@ -55,7 +61,7 @@ public final class JarImporter {
             StringBuilder sb = new StringBuilder();
             sb.append("TSL-J8 jar 检查: ").append(jar).append('\n');
             sb.append("  class 版本: major=").append(classVersion)
-                    .append(classVersion == JAVA8_MAJOR ? " (Java 8)" : " (非 Java 8)").append('\n');
+                    .append(isSupportedMajor(classVersion) ? " (Java 8 及以下)" : " (高于 Java 8)").append('\n');
             sb.append("  Manifest Main-Class: ")
                     .append(declaredMainClass == null ? "<未声明>" : declaredMainClass).append('\n');
             sb.append("  类数量: ").append(classes.size()).append('\n');
@@ -105,6 +111,8 @@ public final class JarImporter {
         }
         String mainClass = null;
         int version = 0;
+        int maxVersion = 0;
+        boolean mixedMajor = false;
         List<String> classes = new ArrayList<>();
         List<String> mainClasses = new ArrayList<>();
         List<String> diagnostics = new ArrayList<>();
@@ -123,9 +131,8 @@ public final class JarImporter {
                 }
                 ClassHeader h = parseHeader(bytes, e.getName());
                 if (version == 0) version = h.major;
-                else if (h.major != version) {
-                    diagnostics.add("jar 内 class 版本不一致: " + e.getName() + " major=" + h.major);
-                }
+                if (h.major > maxVersion) maxVersion = h.major;
+                if (version != h.major) mixedMajor = true;
                 classes.add(h.className);
                 if (h.hasMain) mainClasses.add(h.className);
             }
@@ -134,14 +141,17 @@ public final class JarImporter {
         }
         Collections.sort(classes);
         Collections.sort(mainClasses);
-        if (version != 0 && version != JAVA8_MAJOR) {
-            diagnostics.add("仅支持 Java 8 class（major 52），当前 major=" + version);
+        if (mixedMajor) {
+            diagnostics.add("jar 内 class 版本不一致（最高 major=" + maxVersion + "，支持范围 Java 8 及以下 major ≤ 52）");
+        }
+        if (maxVersion > JAVA8_MAJOR) {
+            diagnostics.add("仅支持 Java 8 及以下 class（major ≤ 52），当前最高 major=" + maxVersion);
         }
         if (mainClass != null && !classes.contains(mainClass)) {
             diagnostics.add("Manifest Main-Class 不在 jar 内: " + mainClass);
         }
         diagnostics.add("TSL-J8：使用 --run-jar <app.jar> 经 Z AST / Z 指令执行");
-        return new JarInfo(path, mainClass, version, classes, mainClasses, diagnostics);
+        return new JarInfo(path, mainClass, maxVersion, classes, mainClasses, diagnostics);
     }
 
     private static final class ClassHeader {

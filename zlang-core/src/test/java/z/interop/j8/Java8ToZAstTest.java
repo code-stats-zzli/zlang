@@ -43,6 +43,22 @@ public class Java8ToZAstTest {
     }
 
     @Test
+    public void runsPreJava8JarByZInstructions() throws Exception {
+        java.nio.file.Path jar = demoJar().getParent().resolve("j7-demo.jar");
+        if (!java.nio.file.Files.isRegularFile(jar)) return;
+        Java8ToZAst.Result result = Java8ToZAst.fromJar(jar);
+        assertTrue(result.diagnostics.isEmpty(), "诊断: " + result.diagnostics);
+        assertTrue(result.unsupported.isEmpty(), "不支持: " + result.unsupported);
+        result.requireCompatible();
+
+        List<String> out = new ArrayList<>();
+        ZEngine engine = ZEngine.withStandardLibrary(out::add);
+        engine.loadJar(jar);
+        engine.runMain();
+        assertEquals("J8:15", String.join("\n", out).trim());
+    }
+
+    @Test
     public void coversTryCatchArrayAndExternDowngrade() throws Exception {
         java.nio.file.Path jar = demoJar().getParent().resolve("j8-coverage.jar");
         Java8ToZAst.Result result = Java8ToZAst.fromJar(jar);
