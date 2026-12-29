@@ -88,6 +88,9 @@ public final class Launcher {
             case "--jar":
                 runJar(args);
                 break;
+            case "--export-java":
+                runExportJava(args);
+                break;
             case "--help":
                 printHelp();
                 break;
@@ -306,6 +309,28 @@ public final class Launcher {
         }
     }
 
+    /** TSL-J8 P1：把 Z 源码导出为 Java 8 源码（AST → .java）。 */
+    private static void runExportJava(String[] args) {
+        requireArg(args, 1, "--export-java <.z文件或示例名> [-o <输出目录>]");
+        Path src = args[1].contains("/") || args[1].contains("\\") || args[1].endsWith(".z")
+                ? Paths.get(args[1]) : findProjectRoot().resolve("examples").resolve(args[1]);
+        if (!Files.isRegularFile(src)) {
+            System.err.println("找不到 Z 源码: " + src);
+            return;
+        }
+        Path out = args.length >= 4 && "-o".equals(args[2]) ? Paths.get(args[3])
+                : Paths.get("target", "j8-export", src.getFileName().toString().replace(".z", ""));
+        try {
+            String text = new String(Files.readAllBytes(src), java.nio.charset.StandardCharsets.UTF_8);
+            z.lang.ast.Ast.Program program = z.lang.Parser.parse(text);
+            z.lang.Sema.check(program);
+            Path dir = z.interop.j8.JavaSourceEmitter.export(program, out);
+            System.out.println("已导出 Java 8 源码: " + dir.toAbsolutePath());
+        } catch (Exception e) {
+            System.err.println("导出失败: " + e.getMessage());
+        }
+    }
+
     /** 构造源码引擎：默认挂载 jar 内嵌标准库，--no-stdlib 时仅跑用户源码。 */
     static ZEngine newEngine(Consumer<String> sink) {
         if (!stdlibEnabled) return ZEngine.withOutput(sink);
@@ -345,6 +370,7 @@ public final class Launcher {
         System.out.println("  --debug [选项]               加载源码示例后进入 SQL 调试控制台");
         System.out.println("  --zdb [--file F|--sql S]     zdb 内嵌内存数据库");
         System.out.println("  --jar <app.jar> [--main C]   TSL-J8：Java 8 jar 入口与 class 版本检查");
+        System.out.println("  --export-java <.z文件> [-o D] TSL-J8：Z AST 反向导出 Java 8 源码");
     }
 
     private static void requireArg(String[] args, int index, String usage) {
