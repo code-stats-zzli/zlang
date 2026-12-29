@@ -85,6 +85,9 @@ public final class Launcher {
             case "--zdb":
                 runZdb(args);
                 break;
+            case "--jar":
+                runJar(args);
+                break;
             case "--help":
                 printHelp();
                 break;
@@ -284,6 +287,25 @@ public final class Launcher {
         z.db.ZdbEngineMain.main(zdbArgs);
     }
 
+    /** TSL-J8 P0：检查 Java 8 jar 入口、class 版本与 main 方法（不执行 JVM 字节码）。 */
+    private static void runJar(String[] args) {
+        requireArg(args, 1, "--jar <app.jar> [--main <class>]");
+        try {
+            z.interop.j8.JarImporter.JarInfo info =
+                    z.interop.j8.JarImporter.inspect(Paths.get(args[1]));
+            System.out.print(info.format());
+            if (args.length >= 4 && "--main".equals(args[2])) {
+                if (!info.mainClasses.contains(args[3])) {
+                    System.err.println("指定的 main 类不存在或入口签名不符: " + args[3]);
+                } else {
+                    System.out.println("已定位入口: " + args[3] + ".main(String[])");
+                }
+            }
+        } catch (Exception e) {
+            System.err.println("jar 检查失败: " + e.getMessage());
+        }
+    }
+
     /** 构造源码引擎：默认挂载 jar 内嵌标准库，--no-stdlib 时仅跑用户源码。 */
     static ZEngine newEngine(Consumer<String> sink) {
         if (!stdlibEnabled) return ZEngine.withOutput(sink);
@@ -322,6 +344,7 @@ public final class Launcher {
         System.out.println("  --shell [--dir D] [--sql S]  Z 脚本 + SQL 统一交互 shell");
         System.out.println("  --debug [选项]               加载源码示例后进入 SQL 调试控制台");
         System.out.println("  --zdb [--file F|--sql S]     zdb 内嵌内存数据库");
+        System.out.println("  --jar <app.jar> [--main C]   TSL-J8：Java 8 jar 入口与 class 版本检查");
     }
 
     private static void requireArg(String[] args, int index, String usage) {
