@@ -59,6 +59,8 @@ java -jar dev.zlang-zlang-web-demo-0.9.2-beta.jar
 
 ![内嵌 tab：默认脚本 → SQL 改类 → 同一对象执行新代码](demos/screenshots/04-embed-live-reclass.png)
 
+![导入 Jar tab：j8-shop.jar 导入 5 类 → 持有树与源码 → 事务改 ShopRule → 业务 API 改类前后对比](demos/screenshots/05-jar-import-live-reclass.png)
+
 ## 从这里开始
 
 | 想看什么 | 去哪里 |
@@ -182,6 +184,12 @@ Java 8 及以下 jar ──字节码解码──▶ 指令流 ──反编译─
                                               │
                                    SQL 事务实时改类 / ROLLBACK
 ```
+
+**Web「导入 Jar」页签实测截图**（`v0.9.2-beta` 发行包，真实 HTTP 请求）：
+
+![导入 Jar：j8-shop.jar 5 类导入成功 → 全部类 / 持有树 / 源码 → 事务内修改 ShopRule → 业务 API 改类前后对比（CNY → USD）](demos/screenshots/05-jar-import-live-reclass.png)
+
+![不兼容 jar：j8-incompatible.jar 拒绝安装并列出 major=55 与 invokedynamic 错误，已加载业务请求仍正常](demos/screenshots/06-jar-incompatible-error.png)
 
 ### 支持范围
 

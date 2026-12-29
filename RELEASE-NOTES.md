@@ -13,6 +13,7 @@
 | `dist/zlang-v0.9.2-beta.zip` | 整包（含上述两个 jar、源码、示例、文档与 `SHA256SUMS.txt`） | 开箱即用发行包，附 `start-cli.sh/.bat` 与 `start-web.sh/.bat` |
 | `examples/j8/` | `j7-demo.jar`、`j8-demo.jar`、`j8-coverage.jar`、`j8-shop.jar`（5 类）、`j8-incompatible.jar` | 覆盖 Java 7 / Java 8、try/catch、数组、extern 降级、多类业务场景与不兼容 jar 拒绝安装 |
 | `docs/` `README.md` `llms.txt` | `docs/TSL-J8-DESIGN.md`、`examples/j8/README.md`、README「TSL-J8：Java 8 及以下 jar 加载（支持范围与限制）」 | 设计边界、接口参数、支持范围、降级策略与明确限制 |
+| `demos/screenshots/` | `05-jar-import-live-reclass.png`、`06-jar-incompatible-error.png` | 「导入 Jar」页签真实交互截图：5 类导入与改类前后业务结果对比、不兼容 jar 拒绝安装 |
 
 ### v0.9.2-beta 相对 v0.9.1-beta 的主要变化
 
