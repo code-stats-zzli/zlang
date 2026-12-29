@@ -43,6 +43,24 @@ public class Assert {
         }
     }
 
+    public static void assertEquals(String expected, String actual, String message) {
+        if (!expected.equals(actual)) {
+            throw new AssertionError(message + "（期望 " + expected + "，实际 " + actual + "）");
+        }
+    }
+
+    public static void assertEquals(int expected, int actual, String message) {
+        if (expected != actual) {
+            throw new AssertionError(message + "（期望 " + expected + "，实际 " + actual + "）");
+        }
+    }
+
+    public static void assertEquals(long expected, long actual, String message) {
+        if (expected != actual) {
+            throw new AssertionError(message + "（期望 " + expected + "，实际 " + actual + "）");
+        }
+    }
+
     public static void assertNull(Object value) {
         if (value != null) throw new AssertionError("期望 null，实际 " + value);
     }

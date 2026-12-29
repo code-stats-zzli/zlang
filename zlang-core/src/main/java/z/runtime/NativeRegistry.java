@@ -438,6 +438,54 @@ public final class NativeRegistry {
         r.register("zdb", "jdbc.check",
                 Arrays.asList(ZType.STRING, ZType.STRING), ZType.STRING,
                 (a, c) -> newString(c, JavaDriverDelegate.execute(stringArg(a, 0), stringArg(a, 1))));
+        registerJdbc(r);
+    }
+
+    /** 底层 JDBC 句柄原生：供 Z 侧连接池与 JdbcTemplate 复用真实 java.sql.Connection。 */
+    private static void registerJdbc(NativeRegistry r) {
+        r.register("jdbc", "open",
+                Arrays.asList(ZType.STRING, ZType.STRING, ZType.STRING), ZType.LONG,
+                (a, c) -> z.db.jdbc.NativeJdbc.open(stringArg(a, 0), stringArg(a, 1), stringArg(a, 2)));
+        r.register("jdbc", "close", ZType.LONG, ZType.VOID,
+                (a, c) -> {
+                    z.db.jdbc.NativeJdbc.close(longArg(a, 0));
+                    return null;
+                });
+        r.register("jdbc", "isValid", ZType.LONG, ZType.BOOLEAN,
+                (a, c) -> z.db.jdbc.NativeJdbc.isValid(longArg(a, 0)));
+        r.register("jdbc", "prepare",
+                Arrays.asList(ZType.LONG, ZType.STRING), ZType.LONG,
+                (a, c) -> z.db.jdbc.NativeJdbc.prepare(longArg(a, 0), stringArg(a, 1)));
+        r.register("jdbc", "closeStatement", ZType.LONG, ZType.VOID,
+                (a, c) -> {
+                    z.db.jdbc.NativeJdbc.closeStatement(longArg(a, 0));
+                    return null;
+                });
+        r.register("jdbc", "setObject",
+                Arrays.asList(ZType.LONG, ZType.INT, ZType.OBJECT), ZType.VOID,
+                (a, c) -> {
+                    z.db.jdbc.NativeJdbc.setObject(longArg(a, 0), intArg(a, 1), a.get(2));
+                    return null;
+                });
+        r.register("jdbc", "setNull",
+                Arrays.asList(ZType.LONG, ZType.INT), ZType.VOID,
+                (a, c) -> {
+                    z.db.jdbc.NativeJdbc.setNull(longArg(a, 0), intArg(a, 1));
+                    return null;
+                });
+        r.register("jdbc", "setQueryTimeout",
+                Arrays.asList(ZType.LONG, ZType.INT), ZType.VOID,
+                (a, c) -> {
+                    z.db.jdbc.NativeJdbc.setQueryTimeout(longArg(a, 0), intArg(a, 1));
+                    return null;
+                });
+        r.register("jdbc", "addBatch", ZType.LONG, ZType.VOID,
+                (a, c) -> {
+                    z.db.jdbc.NativeJdbc.addBatch(longArg(a, 0));
+                    return null;
+                });
+        r.register("jdbc", "execute", ZType.LONG, ZType.STRING,
+                (a, c) -> newString(c, z.db.jdbc.NativeJdbc.execute(longArg(a, 0))));
     }
 
     /** 外部进程原生签名；默认未授权，需显式开启进程能力。 */

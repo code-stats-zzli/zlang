@@ -337,6 +337,8 @@ public final class JdbcProxy {
                 case "getLargeUpdateCount":
                     return (long) state.updateCount;
                 case "getMoreResults":
+                    state.lastResultSet = null;
+                    state.updateCount = -1;
                     return false;
                 case "close":
                     if (state.lastResultSet != null && !state.lastResultSet.isClosed()) {
