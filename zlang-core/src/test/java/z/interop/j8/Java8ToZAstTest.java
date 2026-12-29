@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** TSL-J8 P2：Java 8 字节码 → Z AST → Z 指令执行 + 事务实时改类与回滚。 */
@@ -96,6 +97,23 @@ public class Java8ToZAstTest {
             for (SqlResult r : embed.sql("ROLLBACK;")) assertTrue(r.ok(), r.error);
             assertEquals(15, embed.call(obj, "sumTo", 6));
             assertEquals(oid, embed.oid(obj));
+        }
+    }
+
+    @Test
+    public void rejectsIncompatibleJarWithoutAffectingLoadedRuntime() throws Exception {
+        java.nio.file.Path bad = demoJar().getParent().resolve("j8-incompatible.jar");
+        Java8ToZAst.Result result = Java8ToZAst.fromJar(bad);
+        assertTrue(result.unsupported.size() >= 2, "不兼容 jar 应给出具体不支持项: " + result.unsupported);
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, result::requireCompatible);
+        assertTrue(ex.getMessage().contains("导入失败"));
+        assertTrue(ex.getMessage().contains("major=55"));
+        assertTrue(ex.getMessage().contains("opcode=186"));
+
+        try (ZEmbed embed = ZEmbed.inMemory()) {
+            embed.loadJar(demoJar());
+            assertThrows(IllegalArgumentException.class, () -> embed.loadJar(bad));
+            assertEquals("J8:15", String.valueOf(embed.callStatic("J8Demo", "describe", 6)));
         }
     }
 }

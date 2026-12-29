@@ -53,6 +53,15 @@ public final class Java8ToZAst {
             this.mainClass = mainClass;
         }
 
+        /** 存在不兼容内容时拒绝导入，避免把不完整或错误语义安装进运行时。 */
+        public void requireCompatible() {
+            if (!unsupported.isEmpty()) {
+                throw new IllegalArgumentException(
+                        "导入失败：jar 含不兼容内容（仅支持 Java 8 major=52 与已映射子集），共 "
+                        + unsupported.size() + " 项: " + String.join(" | ", unsupported));
+            }
+        }
+
         /** 兼容/不支持清单（供 CLI 与 Web 展示）。 */
         public Map<String, Object> coverage() {
             Map<String, Object> m = new LinkedHashMap<>();

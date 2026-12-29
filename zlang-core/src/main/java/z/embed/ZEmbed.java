@@ -94,6 +94,7 @@ public final class ZEmbed implements AutoCloseable {
 
     /** 安装已反编译的 Java 8 jar 结果（避免重复解码字节，供 Web 导入与统计共用）。 */
     public synchronized void installJarResult(z.interop.j8.Java8ToZAst.Result result) throws IOException {
+        result.requireCompatible();
         engine.loadStandardLibrary();
         sources.removeAll(jarSources);
         jarSources.clear();

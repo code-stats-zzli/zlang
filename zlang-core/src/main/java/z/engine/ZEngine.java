@@ -249,6 +249,7 @@ public final class ZEngine {
     public z.interop.j8.Java8ToZAst.Result loadJar(Path jar) throws IOException {
         if (library == null || library.classes().isEmpty()) loadStandardLibrary();
         z.interop.j8.Java8ToZAst.Result result = z.interop.j8.Java8ToZAst.fromJar(jar);
+        result.requireCompatible();
         loadProgram(result.program);
         return result;
     }
