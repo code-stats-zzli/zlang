@@ -132,6 +132,19 @@ final class EngineKernel {
             }
         }
         Ast.Program merged = new Ast.Program(packageName, imports, classes, functions, externs);
+        installMerged(merged, libs);
+    }
+
+    /** 原子安装已解析的 AST 程序（TSL-J8：Java 8 字节码归一后的单一 IR）。 */
+    void installProgram(Ast.Program program, ZbcLibrary libs) {
+        gate.write(() -> {
+            installMerged(program, libs == null ? ZbcLibrary.empty() : libs);
+            return null;
+        });
+    }
+
+    private void installMerged(Ast.Program merged, ZbcLibrary libs) {
+        this.library = libs;
         List<Ast.ClassDecl> signatures = dependencies == null ? libs.signatures() : dependencies.signatures();
         Sema.check(merged, signatures, NativeRegistry.standard());
 

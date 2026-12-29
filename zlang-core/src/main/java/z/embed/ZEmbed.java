@@ -33,12 +33,13 @@ import java.util.regex.Pattern;
  */
 public final class ZEmbed implements AutoCloseable {
     private static final Pattern DEFINITION_CHANGE = Pattern.compile(
-            "(?is)^\\s*(?:CREATE|ALTER|DROP)\\s+(?:OR\\s+REPLACE\\s+)?CLASS\\b");
+            "(?is)^\\s*(?:(?:CREATE|ALTER|DROP)\\s+(?:OR\\s+REPLACE\\s+)?CLASS\\b|(?:COMMIT|ROLLBACK)\\b)");
 
     private final SqlEngine sql;
     private final ZEngine engine;
     private final Path runtimeDir;
     private final List<String> sources = new ArrayList<>();
+    private final List<Ast.ClassDecl> jarClasses = new ArrayList<>();
 
     private ZEmbed(SqlEngine sql, Path runtimeDir, Consumer<String> out) {
         this.sql = sql;
@@ -76,6 +77,19 @@ public final class ZEmbed implements AutoCloseable {
     public synchronized void load(String source) {
         if (source == null || source.trim().isEmpty()) throw new IllegalArgumentException("源码为空");
         sources.add(source);
+        installEngine();
+    }
+
+    /** 导入 Java 8 jar：字节码 → Z AST → 同一运行时与对象表，随后可运行、实时改类与事务回滚。 */
+    public synchronized void loadJar(Path jar) throws IOException {
+        engine.loadStandardLibrary();
+        z.interop.j8.Java8ToZAst.Result result =
+                z.interop.j8.Java8ToZAst.fromJar(jar);
+        jarClasses.clear();
+        jarClasses.addAll(result.program.classes);
+        for (Ast.MethodDecl f : result.program.functions) {
+            sources.add(z.interop.j8.JavaSourceEmitter.emitZFunction(f));
+        }
         installEngine();
     }
 
@@ -179,18 +193,31 @@ public final class ZEmbed implements AutoCloseable {
         }
         units.addAll(sources);
         for (int i = 0; i < sources.size(); i++) names.add("<embed-" + i + ">");
-        units.add("public static void main() {}");
-        names.add("<embed-main>");
+        for (Ast.ClassDecl c : jarClasses) {
+            units.add(z.interop.j8.JavaSourceEmitter.zClassSource(c));
+            names.add("<jar:" + c.name + ">");
+        }
+        boolean hasMain = false;
+        for (String s : sources) if (s.contains("public static void main()")) hasMain = true;
+        if (!hasMain) {
+            units.add("public static void main() {}");
+            names.add("<embed-main>");
+        }
         engine.loadSources(units, names);
     }
 
     private void syncCatalogClasses() {
+        java.util.Set<String> catalogNames = new java.util.HashSet<>();
         List<Ast.ClassDecl> defs = new ArrayList<>();
         for (ClassDef def : sql.catalog().all()) {
             if (def.origin == ClassDef.Origin.USER && !def.readonly) {
+                catalogNames.add(def.name);
                 defs.addAll(Parser.parse(SchemaSource.renderClass(def)).classes);
             }
         }
         if (!defs.isEmpty()) engine.repl().syncClasses(defs);
+        List<Ast.ClassDecl> restored = new ArrayList<>();
+        for (Ast.ClassDecl c : jarClasses) if (!catalogNames.contains(c.name)) restored.add(c);
+        if (!restored.isEmpty()) engine.repl().syncClasses(restored);
     }
 }

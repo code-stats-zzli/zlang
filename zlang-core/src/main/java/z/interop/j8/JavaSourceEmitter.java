@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -40,6 +41,40 @@ public final class JavaSourceEmitter {
             out.put(pkg.isEmpty() ? "ZFunctions" : pkg + ".ZFunctions", emitFunctions(program, pkg));
         }
         return out;
+    }
+
+    /** 生成单个类的 Z 源码（无 package、静态字段初始值内联、去 <clinit>），供 SQL Catalog 收纳。 */
+    public static String zClassSource(Ast.ClassDecl c) {
+        Map<String, Ast.Expr> staticInit = new LinkedHashMap<>();
+        for (Ast.MethodDecl m : c.methods) {
+            if (!"<clinit>".equals(m.name) || m.body == null) continue;
+            for (Ast.Stmt s : m.body.statements) {
+                if (!(s instanceof Ast.ExprStmt)) continue;
+                Ast.Expr e = ((Ast.ExprStmt) s).expr;
+                if (e instanceof Ast.Assign && ((Ast.Assign) e).target instanceof Ast.FieldAccess) {
+                    staticInit.put(((Ast.FieldAccess) ((Ast.Assign) e).target).name,
+                            ((Ast.Assign) e).value);
+                }
+            }
+        }
+        List<Ast.FieldDecl> fields = new ArrayList<>();
+        for (Ast.FieldDecl f : c.fields) {
+            fields.add(new Ast.FieldDecl(f.name, f.type,
+                    f.initializer != null ? f.initializer : staticInit.get(f.name),
+                    f.isPrivate, f.isStatic, f.isFinal, f.annotations, f.isVolatile, f.isTransient));
+        }
+        List<Ast.MethodDecl> methods = new ArrayList<>();
+        for (Ast.MethodDecl m : c.methods) if (!"<clinit>".equals(m.name)) methods.add(m);
+        Ast.ClassDecl copy = new Ast.ClassDecl(c.name, c.name, fields, methods, c.constructors,
+                c.isInterface, c.isFinal, c.isAbstract, c.superClass, c.interfaces, c.typeParams,
+                c.typeBounds, c.annotations, c.isAnnotation);
+        String text = emitClass(copy, "", Collections.<String>emptyList());
+        return text.replace("  private static void print(Object v) { System.out.println(v); }\n", "");
+    }
+
+    /** 生成顶层 Z main 函数源码（ZEmbed 收纳导入 jar 的入口语句）。 */
+    public static String emitZFunction(Ast.MethodDecl f) {
+        return "public static void main() " + block(f.body, "") + "\n";
     }
 
     /** 将生成的 Java 源码写到目标目录（按包路径建文件）。 */

@@ -88,6 +88,9 @@ public final class Launcher {
             case "--jar":
                 runJar(args);
                 break;
+            case "--run-jar":
+                runJarAsZ(args);
+                break;
             case "--export-java":
                 runExportJava(args);
                 break;
@@ -309,6 +312,33 @@ public final class Launcher {
         }
     }
 
+    /** TSL-J8 P2：Java 8 jar → Z AST → Sema → Z 指令执行。 */
+    private static void runJarAsZ(String[] args) {
+        requireArg(args, 1, "--run-jar <app.jar> [--verbose]");
+        Path jar = Paths.get(args[1]);
+        if (!Files.isRegularFile(jar)) {
+            System.err.println("jar 文件不存在: " + jar);
+            return;
+        }
+        boolean verbose = args.length >= 3 && "--verbose".equals(args[2]);
+        try {
+            ZEngine engine = ZEngine.withStandardLibrary(System.out::println);
+            z.interop.j8.Java8ToZAst.Result result = engine.loadJar(jar);
+            if (verbose) {
+                System.out.println("[TSL-J8] main=" + result.mainClass
+                        + "，类=" + result.program.classes.size()
+                        + "，诊断=" + result.diagnostics.size()
+                        + "，不支持=" + result.unsupported.size());
+                for (String d : result.diagnostics) System.out.println("  诊断: " + d);
+                for (String u : result.unsupported) System.out.println("  不支持: " + u);
+            }
+            engine.runMain();
+        } catch (Exception e) {
+            System.err.println("运行 jar 失败: " + e.getMessage());
+            if (verbose) e.printStackTrace();
+        }
+    }
+
     /** TSL-J8 P1：把 Z 源码导出为 Java 8 源码（AST → .java）。 */
     private static void runExportJava(String[] args) {
         requireArg(args, 1, "--export-java <.z文件或示例名> [-o <输出目录>]");
@@ -370,6 +400,7 @@ public final class Launcher {
         System.out.println("  --debug [选项]               加载源码示例后进入 SQL 调试控制台");
         System.out.println("  --zdb [--file F|--sql S]     zdb 内嵌内存数据库");
         System.out.println("  --jar <app.jar> [--main C]   TSL-J8：Java 8 jar 入口与 class 版本检查");
+        System.out.println("  --run-jar <app.jar> [--verbose] TSL-J8：Java 8 jar → Z AST → Z 指令执行");
         System.out.println("  --export-java <.z文件> [-o D] TSL-J8：Z AST 反向导出 Java 8 源码");
     }
 

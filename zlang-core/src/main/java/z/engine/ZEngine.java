@@ -231,6 +231,28 @@ public final class ZEngine {
     }
 
     /** 按目录加载：递归收集 *.z，按路径排序后合并为单个程序。 */
+    /** 直接安装已归一化的 Z AST 程序（TSL-J8 单一 IR 入口）。 */
+    public LoadResult loadProgram(z.lang.ast.Ast.Program program) {
+        boolean hadProgram = lastSources > 0;
+        kernel.installProgram(program, library);
+        z.lang.ast.Ast.Program p = kernel.program();
+        if (hadProgram) reloadCount++;
+        lastSources = 1;
+        lastClasses = p.classes.size();
+        lastFunctions = p.functions.size();
+        installedSources = new ArrayList<>();
+        loadedSourceNames = new ArrayList<>();
+        return new LoadResult("ir", lastSources, lastClasses, lastFunctions, reloadCount);
+    }
+
+    /** 导入 Java 8 jar：字节码 → Z AST → Sema → Catalog，随后可 runMain / 实时改类。 */
+    public z.interop.j8.Java8ToZAst.Result loadJar(Path jar) throws IOException {
+        if (library == null || library.classes().isEmpty()) loadStandardLibrary();
+        z.interop.j8.Java8ToZAst.Result result = z.interop.j8.Java8ToZAst.fromJar(jar);
+        loadProgram(result.program);
+        return result;
+    }
+
     public LoadResult loadDirectory(Path dir) throws IOException {
         List<Path> files;
         try (Stream<Path> stream = Files.walk(dir)) {

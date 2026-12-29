@@ -271,10 +271,12 @@ public final class SqlEngine {
         ClassDef def = new ClassDef(cls.name, 1, source);
         int slot = 0;
         for (Ast.FieldDecl f : cls.fields) {
+            if (f.isStatic) continue;
             Object dv = f.initializer == null ? f.type.zeroValue() : evalConst(f.initializer);
             def.fields.add(new ClassDef.FieldDef(f.name, f.type, dv, slot++));
         }
         for (Ast.MethodDecl m : cls.methods) {
+            if ("<clinit>".equals(m.name)) continue;
             StringBuilder sb = new StringBuilder();
             sb.append(m.isPrivate ? "private " : "public ");
             if (m.isStatic) sb.append("static ");
@@ -291,6 +293,7 @@ public final class SqlEngine {
 
     /** 从源码文本中切出方法体（按方法名定位），失败时退化为 return 默认值的占位实现。 */
     private static String sourceOfMethod(String classSource, Ast.MethodDecl method) {
+        if (method.returnType.isVoid()) return "{ }";
         int idx = classSource.indexOf(method.name + "(");
         if (idx < 0) return "{ return " + SchemaSource.literal(method.returnType, method.returnType.zeroValue()) + "; }";
         int brace = classSource.indexOf('{', idx);
