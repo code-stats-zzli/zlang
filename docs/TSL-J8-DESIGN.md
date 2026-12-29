@@ -111,7 +111,9 @@ try (ZEmbed embed = ZEmbed.inMemory()) {
 
 **分层归属**：jar 导入与动态更新类能力全部在核心 `zlang-core`（`Java8ToZAst`/`BytecodeDecoder`/`StdlibMapper`、`ZEngine`/`Sema`/`ZBC3`、`SqlEngine` + `Catalog` + `ObjectStore` + WAL、`ZEmbed`）；内嵌 Spring `zlang-web` 仅承担 HTTP 参数校验、JSON 封装、Bean 生命周期、固定对象 @1 与 jar 上传白名单，不参与编译、校验和事务执行。
 
-独立「导入 Jar」页签（「内嵌」页签第 ⑦ 张卡片可跳转）聚合为**一个独立工作窗口**：顶部工具条统一导入 jar，底部共享真实请求/响应日志，中间左右两栏各用一个下拉切换模式——左栏下拉选「执行 SQL（新增类 / 修改类 / 事务）」或「执行源码（加载 Z 源码 / 源码改类）」，右栏下拉选「显示持有目录树 + 源码」或「显示请求 API 示例与执行」；右栏上方固定显示 `GET /embed/classes` 的全部类并支持选择，选中类联动树/源码与针对该类的 API 请求示例（含事务内修改 → 再请求 → 回滚 → 再请求）并一键真实执行。一键完整演示默认以多类 `j8-shop.jar`（5 类）完成 14 步：`GET /j8-shop.jar` → `POST /embed/jar` → `GET /embed/classes` → `GET /embed/source?class=ShopApp` → `POST /embed/call`（`SHOP[2] CNY SUB:250 DIS:25 TOTAL:225`）→ `GET /embed/tree?class=ShopOrder` → `POST /embed/sql` 新增 `ShopTax`（引用导入的 `ShopService`）→ `POST /embed/call`（`TAX:10 | CNY SUB:250 DIS:25 TOTAL:225`）→ `BEGIN` 内改写导入的 `ShopRule` → 调用验证（`SHOP[2] USD SUB:250 DIS:125 TOTAL:125`）→ `ROLLBACK` 恢复。页签还提供本地 jar 上传、可复制 `curl` 示例与真实请求/响应日志。
+独立「导入 Jar」页签（「内嵌」页签第 ⑦ 张卡片可跳转）与「内嵌」页签采用同款卡片层级：左栏两张同级卡片「① 导入 Java 8 jar」「② SQL 新增类 / 修改类 · 加载 Z 源码」，右栏两张同级卡片「③ 所有类 · 持有目录树 + 源码」「④ 执行 API 请求（修改类 → 再请求）」，第三栏「⑤ 真实请求 / 响应流程」。无下拉切换，导入与 SQL 同层、树与执行 API 同层；选中类联动 `GET /embed/classes`、`GET /embed/tree`、`GET /embed/source` 与 `POST /embed/call` / `POST /embed/sql`（含事务内修改 → 再请求 → 回滚 → 再请求）。一键完整演示默认以多类 `j8-shop.jar`（5 类）完成 14 步：`GET /j8-shop.jar` → `POST /embed/jar` → `GET /embed/classes` → `GET /embed/source?class=ShopApp` → `POST /embed/call`（`SHOP[2] CNY SUB:250 DIS:25 TOTAL:225`）→ `GET /embed/tree?class=ShopOrder` → `POST /embed/sql` 新增 `ShopTax`（引用导入的 `ShopService`）→ `POST /embed/call`（`TAX:10 | CNY SUB:250 DIS:25 TOTAL:225`）→ `BEGIN` 内改写导入的 `ShopRule` → 调用验证（`SHOP[2] USD SUB:250 DIS:125 TOTAL:125`）→ `ROLLBACK` 恢复；第 15 步额外导入 `j8-incompatible.jar` 演示错误提示，第 16 步验证已加载类不受影响。
+
+**不兼容 jar 拒绝安装**：`Java8ToZAst.Result.requireCompatible()` 在 `ZEmbed.installJarResult` 与 `ZEngine.loadJar` 入口检查 `unsupported`；非空时抛出含全部原因的 `IllegalArgumentException`，`POST /embed/jar` 返回 `ok=false` 与明确 `error`（`导入失败：jar 含不兼容内容…`），且在任何 Catalog / REPL 替换之前中断，保证已加载类与事务状态不变。示例 `examples/j8/j8-incompatible.jar`（源码 `testdata/j8incompatible/`）同时覆盖 Java 11 major=55 与 Java 8 lambda（invokedynamic opcode=186）。
 
 导入类作为只读外部签名注入 SQL 校验器（`SqlEngine.setExternalSignatures`），并在 `ZEmbed.syncCatalogClasses` 中与 Catalog 类一起交给 REPL 校验器，因此 SQL 新增/修改类可静态引用导入类；同名类被 `CREATE OR REPLACE CLASS` 覆盖时 Catalog 定义优先，事务回滚后恢复导入类原逻辑。
 
@@ -119,9 +121,9 @@ try (ZEmbed embed = ZEmbed.inMemory()) {
 
 | 层 | 测试 | 结果 |
 |---|---|---|
-| 单元测试 | `JarImporterTest`、`JavaSourceEmitterTest`、`Java8ToZAstTest`（版本校验、导出编译、jar 执行、覆盖 jar、重复导入幂等、事务改类回滚） | 全量 `./mvnw verify` 通过，0 失败 0 错误 |
-| Web 接口 | `ZEmbedControllerTest.importsJava8JarByBase64AndRunsByZInstructions`、`importsMultiClassJarAndSupportsNewAndModifiedClasses`、`listsAllClassesWithOriginAndStaticMethods` | 单类与多类 jar 导入 → 全部类清单 → Z 指令执行 → SQL 新增类 → 事务改类 → ROLLBACK 全链路通过 |
-| 示例 jar | `examples/j8/j8-demo.jar`、`examples/j8/j8-coverage.jar`、`examples/j8/j8-shop.jar`（5 类） | JDK 8 打包（major=52），`java -jar` 与 Z 指令输出逐字一致 |
+| 单元测试 | `JarImporterTest`、`JavaSourceEmitterTest`、`Java8ToZAstTest`（版本校验、导出编译、jar 执行、覆盖 jar、重复导入幂等、事务改类回滚、不兼容 jar 拒绝安装） | 全量 `./mvnw verify` 通过，0 失败 0 错误 |
+| Web 接口 | `ZEmbedControllerTest.importsJava8JarByBase64AndRunsByZInstructions`、`importsMultiClassJarAndSupportsNewAndModifiedClasses`、`listsAllClassesWithOriginAndStaticMethods`、`rejectsIncompatibleJarWithClearErrorAndKeepsLoadedClasses` | 单类与多类 jar 导入 → 全部类清单 → Z 指令执行 → SQL 新增类 → 事务改类 → ROLLBACK 全链路通过；不兼容 jar 返回明确错误且不影响已加载类 |
+| 示例 jar | `examples/j8/j8-demo.jar`、`examples/j8/j8-coverage.jar`、`examples/j8/j8-shop.jar`（5 类）、`examples/j8/j8-incompatible.jar`（不兼容示例） | 兼容 jar 为 JDK 8 打包（major=52），`java -jar` 与 Z 指令输出逐字一致；不兼容 jar 含 major=55 与 invokedynamic |
 
 ## 七、阶段状态
 

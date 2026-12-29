@@ -205,6 +205,30 @@ class ZEmbedControllerTest {
         assertEquals("stdlib", findClass(all.get("classes"), "Time").get("origin").asText());
     }
 
+    @Test
+    void rejectsIncompatibleJarWithClearErrorAndKeepsLoadedClasses() throws Exception {
+        java.nio.file.Path shop = java.nio.file.Paths.get("../examples/j8/j8-shop.jar");
+        if (!java.nio.file.Files.isRegularFile(shop)) shop = java.nio.file.Paths.get("examples/j8/j8-shop.jar");
+        String shopB64 = java.util.Base64.getEncoder().encodeToString(java.nio.file.Files.readAllBytes(shop));
+        assertTrue(send("/embed/jar", "{\"jarBase64\":" + quote(shopB64) + "}").get("ok").asBoolean());
+
+        java.nio.file.Path bad = shop.getParent().resolve("j8-incompatible.jar");
+        String badB64 = java.util.Base64.getEncoder().encodeToString(java.nio.file.Files.readAllBytes(bad));
+        JsonNode err = send("/embed/jar", "{\"jarBase64\":" + quote(badB64) + "}");
+        assertFalse(err.get("ok").asBoolean(), "不兼容 jar 应返回 ok=false");
+        String msg = err.get("error").asText();
+        assertTrue(msg.contains("导入失败"), msg);
+        assertTrue(msg.contains("major=55"), msg);
+        assertTrue(msg.contains("opcode=186"), msg);
+
+        JsonNode all = json.readTree(mvc.perform(get("/embed/classes"))
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        assertNotNull(findClass(all.get("classes"), "ShopApp"), "导入失败不应清除已加载类");
+        assertEquals("SHOP[2] CNY SUB:250 DIS:25 TOTAL:225",
+                send("/embed/call", "{\"class\":\"ShopApp\",\"method\":\"summary\",\"args\":[2]}")
+                        .get("result").asText());
+    }
+
     private static JsonNode findClass(JsonNode classes, String name) {
         for (JsonNode c : classes) if (name.equals(c.path("name").asText())) return c;
         return null;

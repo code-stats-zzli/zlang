@@ -87,25 +87,6 @@
     host.scrollTop = host.scrollHeight;
   }
 
-  /* ===== 下拉切换：左执行 SQL / 源码，右持有树 / 请求 API ===== */
-  function switchLeft(mode) {
-    App.$('jarLeftMode').value = mode;
-    document.querySelectorAll('.jar-pane-body[data-left]').forEach(function (el) {
-      el.hidden = el.getAttribute('data-left') !== mode;
-    });
-    App.$('jarLeftBadge').textContent = mode === 'sql'
-      ? 'POST /embed/sql' : 'POST /embed/load · /embed/sql';
-  }
-
-  function switchRight(view) {
-    App.$('jarRightMode').value = view;
-    document.querySelectorAll('.jar-pane-body[data-right]').forEach(function (el) {
-      el.hidden = el.getAttribute('data-right') !== view;
-    });
-    App.$('jarRightBadge').textContent = view === 'tree'
-      ? 'GET /embed/tree · /embed/source' : 'POST /embed/call · /embed/sql';
-  }
-
   /* ===== 右侧：全部类清单与选择 ===== */
   function renderClassList() {
     var host = App.$('jarClassList');
@@ -218,10 +199,6 @@
     return 'BEGIN;\nCREATE OR REPLACE CLASS ' + name + ' FROM SOURCE $$\n' + patched + '$$;';
   }
 
-  function selectedPatchSql() {
-    return buildPatchSql(state.selected, state.source);
-  }
-
   function curlPost(path, obj) {
     if (path === '/embed/jar') {
       return 'curl -s -X POST $BASE/embed/jar -H "Content-Type: application/json" \\\n'
@@ -240,13 +217,19 @@
     var args = sig ? suggestArgs(sig) : [];
     var call = { 'class': cls, 'method': method, 'args': args };
     var probe = { 'class': cls, 'method': 'zProbe', 'args': [] };
+    var patchSql = buildPatchSql(cls, state.source);
     var parts = [
       '# 选中类 ' + cls + ' 的 API 请求示例（BASE=http://localhost:8080）',
       'BASE=http://localhost:8080',
       'JAR_B64=$(base64 -w0 examples/j8/j8-shop.jar)',
+      'BAD_JAR_B64=$(base64 -w0 examples/j8/j8-incompatible.jar)',
       '',
       '# 0. 导入多类 Java 8 jar（字节码 → Z AST）',
       curlPost('/embed/jar', { jarBase64: '$JAR_B64' }),
+      '',
+      '# 0b. 不兼容 jar：返回 ok=false 与明确导入错误，不影响已加载类',
+      'curl -s -X POST $BASE/embed/jar -H "Content-Type: application/json" \\\n'
+        + '  -d "{\\"jarBase64\\":\\"$BAD_JAR_B64\\"}"',
       '',
       '# 1. 查看所有类 / 选中类 Z 源码',
       "curl -s '$BASE/embed/classes'",
@@ -259,7 +242,7 @@
       curlPost('/embed/call', call),
       '',
       '# 4. 事务内修改选中类（注入 zProbe()）',
-      curlPost('/embed/sql', { sql: selectedPatchSql() }),
+      curlPost('/embed/sql', { sql: patchSql }),
       '',
       '# 5. 修改后再请求：调用 zProbe()、刷新源码与持有树',
       curlPost('/embed/call', probe),
@@ -302,7 +285,6 @@
   function selectClass(name) {
     state.selected = name;
     App.$('jarSelectedClass').textContent = name;
-    App.$('jarLoadClass').value = name;
     var meta = state.byName[name];
     App.$('jarSelectedBadge').textContent = (meta ? meta.origin : 'class')
       + ' · v' + (meta ? meta.version : 0) + ' · 字段 ' + (meta ? meta.fields : 0)
@@ -337,7 +319,16 @@
   }
 
   function renderImport(res, jarName) {
-    App.$('jarImportResult').textContent = show(res);
+    var out = App.$('jarImportResult');
+    if (res && !res.ok) {
+      out.classList.add('jar-import-error');
+      out.textContent = '导入失败：' + (res.error || '未知错误')
+        + '\n\n该 jar 未进入运行时，已加载的类保持不变。\n提示：仅支持 Java 8（major=52）字节码与已映射的 java.lang / java.util 子集。';
+      App.$('jarImportBadge').textContent = '导入失败 · 已拒绝';
+      return Promise.resolve(res);
+    }
+    out.classList.remove('jar-import-error');
+    out.textContent = show(res);
     var imp = res && res.import;
     if (!imp) return Promise.resolve(res);
     var cov = imp.coverage || {};
@@ -345,7 +336,7 @@
     App.$('jarImportBadge').textContent = 'mainClass: ' + imp.mainClass
       + ' · 类 ' + state.jarNames.length
       + ' · 事务安全: ' + (cov.transactionSafe === false ? '否' : '是');
-    App.$('jarImportResult').setAttribute('data-jar', jarName || '');
+    out.setAttribute('data-jar', jarName || '');
     return loadClasses(imp.mainClass || state.jarNames[0]);
   }
 
@@ -358,7 +349,6 @@
       var display = { jarBase64: '<' + buf.byteLength + ' bytes / ' + b64.length + ' chars>' };
       return request('/embed/jar', { jarBase64: b64 }).then(function (res) {
         logStep(title || '导入 ' + url, 'POST', '/embed/jar', display, res);
-        if (!res.ok) throw new Error('导入失败: ' + res.error);
         return renderImport(res, url);
       });
     });
@@ -372,8 +362,7 @@
         var display = { jarBase64: '<' + file.name + ' / ' + file.size + ' bytes>' };
         request('/embed/jar', { jarBase64: b64 }).then(function (res) {
           logStep('上传本地 jar: ' + file.name, 'POST', '/embed/jar', display, res);
-          if (!res.ok) reject(new Error(res.error || '导入失败'));
-          else renderImport(res, file.name).then(resolve, reject);
+          return renderImport(res, file.name).then(resolve, reject);
         }).catch(reject);
       };
       reader.onerror = function () { reject(new Error('读取文件失败')); };
@@ -381,7 +370,7 @@
     });
   }
 
-  /* ===== 左侧：执行 SQL ===== */
+  /* ===== 左侧：执行 SQL / 加载 Z 源码 ===== */
   function runSql() {
     var sql = App.$('jarSql').value;
     var req = { sql: sql };
@@ -408,35 +397,35 @@
     });
   }
 
-  /* ===== 左侧：执行源码 ===== */
   function loadZSource() {
-    var req = { source: App.$('jarLoadSource').value };
+    var source = App.$('jarSql').value;
+    var req = { source: source };
     return request('/embed/load', req).then(function (res) {
-      App.$('jarLoadResult').textContent = show(res);
-      logStep('加载 Z 源码', 'POST', '/embed/load', { source: '<' + req.source.length + ' chars>' }, res);
+      App.$('jarSqlResult').textContent = show(res);
+      logStep('加载 Z 源码', 'POST', '/embed/load', { source: '<' + source.length + ' chars>' }, res);
       if (res.ok) loadClasses();
       return res;
     });
   }
 
   function loadSourceAsSql() {
-    var cls = (App.$('jarLoadClass').value || '').trim();
-    var src = App.$('jarLoadSource').value;
-    if (!cls) {
-      App.$('jarLoadResult').textContent = show({ ok: false, error: '请先填写目标类名' });
+    var cls = state.selected;
+    var src = App.$('jarSql').value;
+    if (!src.trim()) {
+      App.$('jarSqlResult').textContent = show({ ok: false, error: '请先填写类源码' });
       return Promise.resolve();
     }
     var sql = 'BEGIN;\nCREATE OR REPLACE CLASS ' + cls + ' FROM SOURCE $$\n' + src + '\n$$;';
     var req = { sql: sql };
     return request('/embed/sql', req).then(function (res) {
-      App.$('jarLoadResult').textContent = show(res);
-      logStep('按源码改类执行', 'POST', '/embed/sql', req, res);
+      App.$('jarSqlResult').textContent = show(res);
+      logStep('按源码改类: ' + cls, 'POST', '/embed/sql', req, res);
       if (res.ok) return loadClasses(cls).then(function () { return selectClass(cls); });
       return res;
     });
   }
 
-  /* ===== 右侧：API 视图 ===== */
+  /* ===== 右侧：执行 API 请求 ===== */
   function runCall() {
     var cls = state.selected;
     var method = App.$('jarCallMethod').value;
@@ -529,16 +518,14 @@
     btn.disabled = true;
     btn.textContent = '演示中…';
     clearFlow();
-    switchLeft('sql');
-    switchRight('tree');
 
     var chain = Promise.resolve();
-    function step(title, method, path, body, onResult) {
+    function step(title, method, path, body, onResult, allowFail) {
       chain = chain.then(function () {
         return request(path, body).then(function (res) {
           logStep(title, method, path, body, res);
           if (onResult) onResult(res);
-          if (!res.ok) throw new Error(title + ' 执行失败: ' + (res.error || ''));
+          if (!res.ok && !allowFail) throw new Error(title + ' 执行失败: ' + (res.error || ''));
           return res;
         });
       });
@@ -582,7 +569,6 @@
           state.selected = 'ShopOrder';
           App.$('jarSelectedClass').textContent = 'ShopOrder';
           App.$('jarSelectedBadge').textContent = 'jar · v0 · 字段 2 · 方法 3';
-          App.$('jarLoadClass').value = 'ShopOrder';
           renderClassList();
           updateCallMethods();
           updateCurlDoc();
@@ -613,6 +599,11 @@
       App.$('jarSqlResult').textContent = show(res);
     });
 
+    chain = chain.then(function () { return importSample('/j8-incompatible.jar', '15. 不兼容 jar 导入（应返回明确错误，不影响已加载类）'); });
+    step('16. 验证不兼容 jar 被拒绝后原类仍可调用', 'POST', '/embed/call', CALL_ENTRY, function (res) {
+      App.$('jarSqlResult').textContent = '不兼容 jar 已拒绝，已加载类不受影响：\n' + show(res);
+    });
+
     chain.then(function () { return loadClasses('ShopOrder'); })
       .then(function () { return refreshSelected(); })
       .catch(function (e) {
@@ -626,38 +617,26 @@
   App.register('jar', {
     init: function () {
       App.$('jarSql').value = SQL_ADD_CLASS;
-      App.$('jarLoadSource').value = [
-        'public static int zAdd(int a, int b) { return a * 10 + b; }',
-        '',
-        'public class ZLoaded {',
-        '  public static String tag() { return "ZLOADED"; }',
-        '}'
-      ].join('\n');
-      switchLeft('sql');
-      switchRight('tree');
+      App.$('jarImportResult').classList.remove('jar-import-error');
 
       App.$('jarRunDemoBtn').onclick = runDemo;
-      App.$('jarLeftMode').onchange = function () { switchLeft(this.value); };
-      App.$('jarRightMode').onchange = function () { switchRight(this.value); };
       App.$('jarImportBtn').onclick = function () {
         importSample(App.$('jarSampleSelect').value).catch(function (e) {
-          App.$('jarImportResult').textContent = show({ ok: false, error: String(e) });
+          App.$('jarImportResult').classList.add('jar-import-error');
+          App.$('jarImportResult').textContent = '导入失败：' + String(e);
         });
       };
       App.$('jarFileInput').onchange = function (e) {
         var file = e.target.files && e.target.files[0];
         if (file) importLocalFile(file).catch(function (err) {
-          App.$('jarImportResult').textContent = show({ ok: false, error: String(err) });
+          App.$('jarImportResult').classList.add('jar-import-error');
+          App.$('jarImportResult').textContent = '导入失败：' + String(err);
         });
       };
       App.$('jarSqlRunBtn').onclick = runSql;
+      App.$('jarLoadSourceBtn').onclick = loadSourceAsSql;
+      App.$('jarLoadZBtn').onclick = loadZSource;
       App.$('jarCallBtn').onclick = callEntry;
-      App.$('jarLoadEditorBtn').onclick = function () {
-        App.$('jarLoadSource').value = state.source || '';
-        App.$('jarLoadResult').textContent = show({ ok: true, hint: '已载入 ' + state.selected + ' 的当前 Z 源码，可编辑后加载或按源码改类' });
-      };
-      App.$('jarLoadSourceBtn').onclick = loadZSource;
-      App.$('jarLoadAsSqlBtn').onclick = loadSourceAsSql;
 
       App.$('jarClassList').onclick = function (e) {
         var row = e.target.closest ? e.target.closest('.jar-class-row') : null;
@@ -690,7 +669,11 @@
           else if (key === 'modify') App.$('jarSql').value = SQL_MODIFY_CLASS;
           else if (key === 'rollback') App.$('jarSql').value = SQL_ROLLBACK;
           else if (key === 'entry') App.$('jarSql').value = 'CALL @1.hello("Z");';
-          else if (key === 'empty') App.$('jarSql').value = '';
+          else if (key === 'source') {
+            loadSource(state.selected).then(function (res) {
+              App.$('jarSql').value = res.ok ? state.source : show(res);
+            });
+          } else if (key === 'empty') App.$('jarSql').value = '';
         };
       });
       App.on('tab', function (name) { if (name === 'jar') loadClasses(); });

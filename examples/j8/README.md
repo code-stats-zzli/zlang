@@ -61,10 +61,13 @@ try (ZEmbed embed = ZEmbed.inMemory()) {
 
 页签为**左右分栏工作区**，顶部明确标注分层归属：**动态更新类能力在核心 `zlang-core`**（`Java8ToZAst` / `ZEngine` / `Sema` / `SqlEngine` + `Catalog` + `ObjectStore` + WAL / `ZEmbed`），**内嵌 Spring `zlang-web` 只是 HTTP 边界**（`ZEmbedController` 参数校验与 JSON 封装、`ZEmbedService` 生命周期与固定对象 @1），`POST /embed/sql` 进入核心后才做静态校验与原子替换。
 
-页签聚合为**一个独立工作窗口**，不再分散成多张卡片：顶部工具条统一导入 jar（`POST /embed/jar`，示例下拉 / 本地上传），底部共享真实请求/响应日志，中间左右两栏各由一个下拉切换工作模式：
+页签与「内嵌」页签采用同款卡片层级，左右两栏各两张同级卡片，第三栏为共享真实请求/响应流程：
 
-- **左栏下拉**：`执行 SQL（新增类 / 修改类 / 事务）` ↔ `执行源码（加载 Z 源码 / 源码改类）`。SQL 模式具备新增类 / 事务改类 / `ROLLBACK` / 调用入口预设与统一 SQL 编辑器（`POST /embed/sql`）；源码模式支持 `/embed/load` 直接加载与 `CREATE OR REPLACE CLASS ... FROM SOURCE` 源码改类，并可一键载入右侧选中类源码
-- **右栏下拉**：`显示持有目录树 + 源码` ↔ `显示请求 API 示例与执行`。上方固定展示 `GET /embed/classes` 的全部类（导入 jar / SQL 类 / 标准库，支持搜索与来源筛选、点击选择）；树视图联动显示选中类 AST 持有目录树（`GET /embed/tree`，字段优先、可展开方法实现）与当前 Z 源码（`GET /embed/source`）；API 视图自动生成针对选中类的 `source / tree / call / sql` 修改与回滚 `curl` 示例，支持「执行修改 → 再请求」（事务内注入 `zProbe()` 后调用并刷新树与源码）与「回滚 → 再请求」
+- **左栏（同级）**：① 导入 Java 8 jar（`POST /embed/jar`，示例下拉 / 本地上传，含不兼容 jar 错误演示）② SQL 新增类 / 修改类 · 加载 Z 源码（`POST /embed/sql`、`POST /embed/load`，预设新增类 / 事务改类 / `ROLLBACK` / 调用入口 / 载入选中类源码）
+- **右栏（同级）**：③ 所有类 · 持有目录树 + 源码（`GET /embed/classes` 全类搜索与来源筛选，选中类联动 `GET /embed/tree` 字段优先 AST 持有树与 `GET /embed/source` 当前源码）④ 执行 API 请求（`POST /embed/call` + `POST /embed/sql`，自动生成针对选中类的 `curl` 示例，支持「执行修改 → 再请求」与「回滚 → 再请求」）
+- **第三栏**：⑤ 逐步真实 HTTP 请求 / 响应日志（base64 自动折叠显示字节数，导入失败作为 ERR 步骤记录）
+
+**不兼容 jar 示例**：`examples/j8/j8-incompatible.jar`（源码见 `testdata/j8incompatible/`，含 Java 11 major=55 类与 Java 8 lambda → `invokedynamic` opcode=186）。核心 `Java8ToZAst.Result.requireCompatible()` 在 `ZEmbed.installJarResult` / `ZEngine.loadJar` 入口拒绝导入，`POST /embed/jar` 返回 `ok=false` 与明确 `error`（列出全部不兼容项），并且不清除已加载类；前一步导入的 `j8-shop.jar` 仍可正常调用。
 
 接口参数：`{"jarBase64":"..."}`（默认开启，`z.embed.jar-upload=false` 关闭）或 `{"path":"app.jar"}`（需配置 `z.embed.jar-root` 并做路径越界校验）。
 
@@ -72,4 +75,4 @@ try (ZEmbed embed = ZEmbed.inMemory()) {
 
 - 支持 Java 8 可表达子集：算术 / 位运算、字段与静态字段、for/while/if/else/三元、数组、构造器与继承、`try/catch`、基础 `java.lang / java.util` 映射与 String 拼接；
 - 未纳入 Z 标准类的 `java.lang.Math` 等静态方法降级为白名单 `extern`，`coverage().transactionSafe=false` 明确标记该部分不受 Z 事务回滚保护；
-- 明确不支持反射、动态代理、JNI / Unsafe、任意 `invokedynamic` bootstrap、运行时生成字节码与未映射的 `java.*` 标准类，导入时给出 `unsupported` 清单。
+- 明确不支持反射、动态代理、JNI / Unsafe、任意 `invokedynamic` bootstrap、运行时生成字节码、高于 Java 8 的 class 版本与未映射的 `java.*` 标准类；导入时给出 `unsupported` 清单并直接拒绝安装（不破坏已加载运行时）。
