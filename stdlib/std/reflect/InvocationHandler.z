@@ -1,0 +1,6 @@
+package std.reflect;
+
+/** Z 侧动态代理调用处理器：与 reflect.proxy 配套，分发接口方法调用。 */
+public interface InvocationHandler {
+    Object invoke(Object proxy, String method, Object[] args);
+}

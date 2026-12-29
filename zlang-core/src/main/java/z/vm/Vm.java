@@ -151,17 +151,23 @@ public final class Vm {
     private void initReflection() {
         java.util.Map<String, java.util.List<String>> methods = new java.util.LinkedHashMap<>();
         java.util.Map<String, java.util.List<String>> members = new java.util.LinkedHashMap<>();
+        java.util.Map<String, String> returns = new java.util.LinkedHashMap<>();
         java.util.ArrayList<Bytecode.ClassCode> all = new java.util.ArrayList<>(program.classes.values());
         all.addAll(library.values());
         for (Bytecode.ClassCode cc : all) {
             java.util.Set<String> names = new java.util.TreeSet<>();
-            for (Bytecode.MethodCode m : cc.methods.values()) if (!"<clinit>".equals(m.name)) names.add(m.name);
+            for (Bytecode.MethodCode m : cc.methods.values()) {
+                if ("<clinit>".equals(m.name)) continue;
+                names.add(m.name);
+                ZType ret = m.genericReturnType == null ? m.returnType : m.genericReturnType;
+                if (ret != null) returns.put(cc.name + "#" + m.name, ret.descriptor());
+            }
             methods.put(cc.name, new java.util.ArrayList<>(names));
             java.util.Set<String> fields = new java.util.TreeSet<>();
             for (Bytecode.FieldCode f : cc.fields) fields.add(f.name);
             members.put(cc.name, new java.util.ArrayList<>(fields));
         }
-        natives.mergeReflectMetadata(methods, members);
+        natives.mergeReflectMetadata(methods, members, returns);
         natives.setReflectorIfAbsent(new NativeRegistry.Reflector() {
             @Override public ZObject newInstance(String className, List<Object> args) {
                 return Vm.this.newObject(className, args);

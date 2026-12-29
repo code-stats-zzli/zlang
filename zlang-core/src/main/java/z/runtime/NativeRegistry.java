@@ -79,6 +79,8 @@ public final class NativeRegistry {
     /** 已加载类的方法名与字段名清单（供 Z 层反射查询）。 */
     private Map<String, List<String>> typeMethods = Collections.emptyMap();
     private Map<String, List<String>> typeMemberNames = Collections.emptyMap();
+    /** 已加载类的方法返回类型描述符（className#methodName -> 描述符），供 Mapper 反射映射。 */
+    private Map<String, String> typeReturnTypes = Collections.emptyMap();
     /** 动态构造与方法调用回调；由宿主引擎注入，避免反射触达任意 Java 类。 */
     private Reflector reflector;
 
@@ -336,6 +338,10 @@ public final class NativeRegistry {
         r.register("reflect", "methodNames", ZType.STRING, stringArray,
                 (a, c) -> newStringArray(c, c.registry.typeMethods.getOrDefault(stringArg(a, 0),
                         Collections.emptyList())));
+        r.register("reflect", "methodType",
+                Arrays.asList(ZType.STRING, ZType.STRING), ZType.STRING,
+                (a, c) -> newString(c, c.registry.typeReturnTypes.getOrDefault(
+                        stringArg(a, 0) + "#" + stringArg(a, 1), "")));
         r.register("reflect", "fieldNames", ZType.STRING, stringArray,
                 (a, c) -> newStringArray(c, c.registry.typeMemberNames.getOrDefault(stringArg(a, 0),
                         Collections.emptyList())));
@@ -1131,10 +1137,19 @@ public final class NativeRegistry {
 
     public void setReflectMetadata(Map<String, List<String>> methods,
                                    Map<String, List<String>> memberNames) {
+        setReflectMetadata(methods, memberNames, Collections.emptyMap());
+    }
+
+    /** 装配源码/类库反射元数据，包含方法返回类型（供 reflect.methodType 使用）。 */
+    public void setReflectMetadata(Map<String, List<String>> methods,
+                                   Map<String, List<String>> memberNames,
+                                   Map<String, String> returnTypes) {
         this.typeMethods = methods == null ? Collections.emptyMap()
                 : Collections.unmodifiableMap(methods);
         this.typeMemberNames = memberNames == null ? Collections.emptyMap()
                 : Collections.unmodifiableMap(memberNames);
+        this.typeReturnTypes = returnTypes == null ? Collections.emptyMap()
+                : Collections.unmodifiableMap(returnTypes);
     }
 
     /**
@@ -1143,12 +1158,21 @@ public final class NativeRegistry {
      */
     public void mergeReflectMetadata(Map<String, List<String>> methods,
                                      Map<String, List<String>> memberNames) {
+        mergeReflectMetadata(methods, memberNames, Collections.emptyMap());
+    }
+
+    public void mergeReflectMetadata(Map<String, List<String>> methods,
+                                     Map<String, List<String>> memberNames,
+                                     Map<String, String> returnTypes) {
         Map<String, List<String>> mergedMethods = new LinkedHashMap<>(typeMethods);
         if (methods != null) mergedMethods.putAll(methods);
         Map<String, List<String>> mergedMembers = new LinkedHashMap<>(typeMemberNames);
         if (memberNames != null) mergedMembers.putAll(memberNames);
+        Map<String, String> mergedReturns = new LinkedHashMap<>(typeReturnTypes);
+        if (returnTypes != null) mergedReturns.putAll(returnTypes);
         this.typeMethods = Collections.unmodifiableMap(mergedMethods);
         this.typeMemberNames = Collections.unmodifiableMap(mergedMembers);
+        this.typeReturnTypes = Collections.unmodifiableMap(mergedReturns);
     }
 
     public void setReflector(Reflector reflector) { this.reflector = reflector; }

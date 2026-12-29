@@ -190,15 +190,22 @@ final class EngineKernel {
         threadAware.setTypeFields(NativeRegistry.typeFieldsOf(allSigs));
         Map<String, List<String>> methodNames = new LinkedHashMap<>();
         Map<String, List<String>> memberNames = new LinkedHashMap<>();
+        Map<String, String> returnTypes = new LinkedHashMap<>();
         for (Ast.ClassDecl c : allSigs) {
             java.util.Set<String> methods = new java.util.TreeSet<>();
-            for (Ast.MethodDecl m : c.methods) if (!"<clinit>".equals(m.name)) methods.add(m.name);
+            for (Ast.MethodDecl m : c.methods) {
+                if ("<clinit>".equals(m.name)) continue;
+                methods.add(m.name);
+                if (m.returnType != null) {
+                    returnTypes.put(c.qualifiedName() + "#" + m.name, m.returnType.descriptor());
+                }
+            }
             methodNames.put(c.qualifiedName(), new ArrayList<>(methods));
             java.util.Set<String> fields = new java.util.TreeSet<>();
             for (Ast.FieldDecl f : c.fields) fields.add(f.name);
             memberNames.put(c.qualifiedName(), new ArrayList<>(fields));
         }
-        threadAware.setReflectMetadata(methodNames, memberNames);
+        threadAware.setReflectMetadata(methodNames, memberNames, returnTypes);
         java.util.concurrent.atomic.AtomicReference<Interpreter> interpRef =
                 new java.util.concurrent.atomic.AtomicReference<>();
         Map<String, Bytecode.ClassCode> vmLibrary =
