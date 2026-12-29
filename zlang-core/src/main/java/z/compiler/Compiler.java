@@ -1163,6 +1163,15 @@ public final class Compiler {
             for (int i = 0; i < items.size(); i++) values[i] = annotationValue(items.get(i));
             return values;
         }
+        // 注解中的字符串常量拼接："SELECT ..." + "WHERE ..." 折为单一字符串。
+        if (expr instanceof Ast.Binary && ((Ast.Binary) expr).op.type == TokenType.PLUS) {
+            Ast.Binary b = (Ast.Binary) expr;
+            Object left = annotationValue(b.left);
+            Object right = annotationValue(b.right);
+            if (left instanceof String && right instanceof String) {
+                return (String) left + (String) right;
+            }
+        }
         String qualified = Sema.qualifiedNameOf(expr);
         return qualified == null ? expr.toString() : qualified;
     }
