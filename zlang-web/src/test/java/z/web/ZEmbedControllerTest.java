@@ -229,6 +229,47 @@ class ZEmbedControllerTest {
                         .get("result").asText());
     }
 
+    @Test
+    void businessApiReflectsEmbeddedClassModificationAndRollback() throws Exception {
+        java.nio.file.Path shop = java.nio.file.Paths.get("../examples/j8/j8-shop.jar");
+        if (!java.nio.file.Files.isRegularFile(shop)) shop = java.nio.file.Paths.get("examples/j8/j8-shop.jar");
+        String b64 = java.util.Base64.getEncoder().encodeToString(java.nio.file.Files.readAllBytes(shop));
+        assertTrue(send("/embed/jar", "{\"jarBase64\":" + quote(b64) + "}").get("ok").asBoolean());
+
+        assertEquals("SHOP[2] CNY SUB:250 DIS:25 TOTAL:225",
+                getJson("/embed/business/order?level=2").get("result").asText());
+
+        String modify = "BEGIN;\nCREATE OR REPLACE CLASS ShopRule FROM SOURCE $$\n"
+                + "public class ShopRule {\n"
+                + "  public static String currency() { return \"USD\"; }\n"
+                + "  public static int discount(int subtotal, int level) { return subtotal / 2; }\n"
+                + "}$$;";
+        JsonNode changed = send("/embed/sql", "{\"sql\":" + quote(modify) + "}");
+        assertTrue(changed.get("ok").asBoolean());
+        assertEquals("SHOP[2] USD SUB:250 DIS:125 TOTAL:125",
+                getJson("/embed/business/order?level=2").get("result").asText());
+
+        assertTrue(send("/embed/sql", "{\"sql\":\"ROLLBACK;\"}").get("ok").asBoolean());
+        assertEquals("SHOP[2] CNY SUB:250 DIS:25 TOTAL:225",
+                getJson("/embed/business/order?level=2").get("result").asText());
+
+        String add = "CREATE OR REPLACE CLASS ShopTax FROM SOURCE $$\n"
+                + "public class ShopTax {\n"
+                + "  public static int rate(int total) { return total * 6 / 100; }\n"
+                + "  public static String invoice(int level) {\n"
+                + "    return \"TAX:\" + rate(ShopService.total(level)) + \" | \" + ShopService.receipt(level);\n"
+                + "  }\n"
+                + "}$$;";
+        assertTrue(send("/embed/sql", "{\"sql\":" + quote(add) + "}").get("ok").asBoolean());
+        assertEquals("TAX:10 | CNY SUB:250 DIS:25 TOTAL:225",
+                getJson("/embed/business/invoice?level=2").get("result").asText());
+    }
+
+    private JsonNode getJson(String path) throws Exception {
+        return json.readTree(mvc.perform(get(path))
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
     private static JsonNode findClass(JsonNode classes, String name) {
         for (JsonNode c : classes) if (name.equals(c.path("name").asText())) return c;
         return null;

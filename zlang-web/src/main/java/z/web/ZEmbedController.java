@@ -127,6 +127,33 @@ public class ZEmbedController {
         }
     }
 
+    /** Spring 业务场景：订单小票接口，正常业务请求调用内嵌 jar 的 ShopApp.summary。 */
+    @GetMapping("/business/order")
+    public Map<String, Object> businessOrder(@RequestParam(value = "level", defaultValue = "2") int level) {
+        return business("ShopApp", "summary", level);
+    }
+
+    /** Spring 业务场景：发票接口，调用运行中新增的 ShopTax.invoice（新增类后自动可用）。 */
+    @GetMapping("/business/invoice")
+    public Map<String, Object> businessInvoice(@RequestParam(value = "level", defaultValue = "2") int level) {
+        return business("ShopTax", "invoice", level);
+    }
+
+    private Map<String, Object> business(String cls, String method, int level) {
+        try {
+            Object value = service.call(cls, method, new Object[]{level});
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("ok", true);
+            m.put("class", cls);
+            m.put("method", method);
+            m.put("level", level);
+            m.put("result", String.valueOf(value));
+            return m;
+        } catch (Exception e) {
+            return fail(e);
+        }
+    }
+
     /** TSL-J8：导入 Java 8 jar（base64 上传或服务端受控路径），字节码归一到 Z AST 后可运行、实时改类与回滚。 */
     @PostMapping("/jar")
     public Map<String, Object> importJar(@RequestBody Map<String, Object> body) {
