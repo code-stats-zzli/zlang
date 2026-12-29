@@ -1,6 +1,6 @@
 # 公共 API 稳定性政策
 
-本项目当前版本 `0.9.1-beta`（组织 `dev.zlang`，ZBC3 v9、`z.stdlib 3.5.0`），为 1.0 正式版前的公开测试版。本政策说明哪些对外入口可安全依赖、哪些可能随版本变化。
+本项目当前版本 `0.9.2-beta`（组织 `dev.zlang`，ZBC3 v9、`z.stdlib 3.5.0`），为 1.0 正式版前的公开测试版。本政策说明哪些对外入口可安全依赖、哪些可能随版本变化。
 
 ## 成熟度分级
 
@@ -21,7 +21,7 @@
 | `z.runtime.Interpreter` / `z.vm.Vm` | experimental | 底层执行器；双模式一致性由内部测试保证，不建议直接耦合 |
 | `z.compiler.Compiler` / `z.compiler.Zbc3` | experimental | 编译与 ZBC3 v9 读写；格式随 `Zbc3.VERSION` 演进 |
 | `z.embed.ZEmbed` | experimental | 嵌入式门面：`inMemory()` / `persistent(Path)`、多实例隔离、加载/调用/改类，见 [EMBEDDED-API.md](EMBEDDED-API.md) |
-| `z.Launcher` | stable | `java -jar dev.zlang-zlang-core-0.9.1-beta.jar`（兼容 `z.jar`）统一命令行入口 |
+| `z.Launcher` | stable | `java -jar dev.zlang-zlang-core-0.9.2-beta.jar`（兼容 `z.jar`）统一命令行入口 |
 | `z.compiler.Main` / `z.runtime.Main` / `z.vm.Main` / `z.engine.Main` / `z.sql.Main` | frozen | 历史兼容入口，保持可用，不再新增参数 |
 
 ## 数据与标准库契约

@@ -2,21 +2,21 @@
 
 > 真实交互截图见 `demos/screenshots/`（cmd 一体命令窗口、运行态代码页、标准类库智能补全）。
 
-> 启动方式：`./mvnw clean verify` 后执行 `java -jar zlang-web/target/dev.zlang-zlang-web-demo-0.9.1-beta.jar`，浏览器打开 `http://localhost:8080`（自定义端口加 `--server.port=8081`）。
+> 启动方式：`./mvnw clean verify` 后执行 `java -jar zlang-web/target/dev.zlang-zlang-web-demo-0.9.2-beta.jar`，浏览器打开 `http://localhost:8080`（自定义端口加 `--server.port=8081`）。
 
 #### 4.1.1 启动 Web 演示界面
 
 ```bash
 # 方式一：Spring Boot 可执行 jar（推荐）
-java -jar zlang-web/target/dev.zlang-zlang-web-demo-0.9.1-beta.jar
+java -jar zlang-web/target/dev.zlang-zlang-web-demo-0.9.2-beta.jar
 # 自定义端口
-java -jar zlang-web/target/dev.zlang-zlang-web-demo-0.9.1-beta.jar --server.port=8081
+java -jar zlang-web/target/dev.zlang-zlang-web-demo-0.9.2-beta.jar --server.port=8081
 
 # 方式二：Maven 插件启动
 ./mvnw -pl zlang-web -am spring-boot:run
 ```
 
-浏览器打开 `http://localhost:8080`（默认端口 8080），即可看到 HTML/JS 演示台（顶层仅保留「Z + SQL 交互终端」「运行态」「关于 Z」三个入口）：
+浏览器打开 `http://localhost:8080`（默认端口 8080），即可看到 HTML/JS 演示台（顶层入口含「内嵌」「导入 Jar」与原有开发者视图；「导入 Jar」页签一键演示 Java 8 及以下 jar 导入 → 正常业务 API 请求 → SQL 事务改类 → 再请求 → 回滚 → 新增类 → 不兼容 jar 报错，支持范围与限制见 [README TSL-J8 章节](README.md#tsl-j8java-8-及以下-jar-加载支持范围与限制)）；原有开发者视图说明如下：
 - **Z + SQL 交互终端**：顶层入口下方分「命令交互」与「批量执行」两个子页签，均基于 `zedit.min.js` 块级编辑器（`html[data-theme="dark"]` 启用 zedit 深色主题）；示例全部迁移到终端上方（12 组 Z 语言 / 数据与热更新交互示例 + 批量脚本下拉）；标准类库（内嵌 `std.*`）与运行态上下文类、字段、方法、对象 OID 由 `/api/completions` 提供智能提示，Tab / Enter 采纳、↑ / ↓ 切换，按变量声明类型精确提示成员（如 `d.` 只提示 `LocalDate` 方法）；
 - **命令交互**：cmd 风格**一体命令窗口**——命令输入、回车、结果按先后顺序在同一窗口滚动混排，底部 `>` 提示符后直接输入（**编辑行无边框**，与终端背景融为一体），↑ / ↓ 翻阅命令历史，Ctrl+Enter 或点「执行」亦可提交；文本输出由 zedit 的 `sw-markdown` 渲染，查询表格由 `sw-table` 渲染（自带复制 CSV / 导出，暗色令牌与窗口统一）；右侧「全局环境」实时显示当前会话的 REPL 变量（名称、类型、值）与运行态类（字段/方法/实例来自 `/api/status` 的 `variables` 与 `sqlEngine.classes`）；支持 `@LAST` 自动替换最近 `INSERT ... RETURN OID` 的 OID；
 - **批量执行**：编辑完整 Z 源码或 SQL 脚本，按顶层分号拆分（保留 `$$...$$` 源码块），Ctrl+Enter 或点「执行」逐条提交，状态显示在右侧、查询类结果以表格显示；原「源码运行」与「一键示例」的能力已全部并入本页；
