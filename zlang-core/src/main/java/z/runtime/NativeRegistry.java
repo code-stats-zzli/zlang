@@ -479,6 +479,11 @@ public final class NativeRegistry {
                     z.db.jdbc.NativeJdbc.setQueryTimeout(longArg(a, 0), intArg(a, 1));
                     return null;
                 });
+        r.register("jdbc", "clearParameters", ZType.LONG, ZType.VOID,
+                (a, c) -> {
+                    z.db.jdbc.NativeJdbc.clearParameters(longArg(a, 0));
+                    return null;
+                });
         r.register("jdbc", "addBatch", ZType.LONG, ZType.VOID,
                 (a, c) -> {
                     z.db.jdbc.NativeJdbc.addBatch(longArg(a, 0));
@@ -486,6 +491,8 @@ public final class NativeRegistry {
                 });
         r.register("jdbc", "execute", ZType.LONG, ZType.STRING,
                 (a, c) -> newString(c, z.db.jdbc.NativeJdbc.execute(longArg(a, 0))));
+        r.register("jdbc", "executeBatch", ZType.LONG, ZType.STRING,
+                (a, c) -> newString(c, z.db.jdbc.NativeJdbc.executeBatch(longArg(a, 0))));
     }
 
     /** 外部进程原生签名；默认未授权，需显式开启进程能力。 */

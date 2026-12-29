@@ -115,9 +115,28 @@ public final class NativeJdbc {
         }
     }
 
+    public static void clearParameters(long stmtHandle) {
+        try {
+            requireStatement(stmtHandle).clearParameters();
+        } catch (SQLException e) {
+            throw failure(e);
+        }
+    }
+
     public static void addBatch(long stmtHandle) {
         try {
             requireStatement(stmtHandle).addBatch();
+        } catch (SQLException e) {
+            throw failure(e);
+        }
+    }
+
+    public static String executeBatch(long stmtHandle) {
+        try {
+            int[] counts = requireStatement(stmtHandle).executeBatch();
+            List<Integer> out = new ArrayList<>();
+            for (int c : counts) out.add(c);
+            return z.db.data.store.Json.stringify(out);
         } catch (SQLException e) {
             throw failure(e);
         }
