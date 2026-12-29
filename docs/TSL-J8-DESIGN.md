@@ -103,15 +103,17 @@ try (ZEmbed embed = ZEmbed.inMemory()) {
 | `POST /embed/jar` | `{"jarBase64":"..."}` | 上传 jar 字节（默认开启，`z.embed.jar-upload=false` 关闭）；返回 `mainClass / classes / coverage / diagnostics / unsupported / externDowngrades` |
 | `POST /embed/jar` | `{"path":"app.jar"}` | 导入服务端受控目录 jar（需配置 `z.embed.jar-root`，做路径越界校验） |
 
-「内嵌」页签第 ⑦ 张卡片「TSL-J8：导入 Java 8 jar 并实时改类」一键完成：`GET /j8-demo.jar` → `POST /embed/jar` → `POST /embed/call`（`J8:15`）→ `POST /embed/sql` 事务内改类 → 再调用（`NEW:1002`）→ `ROLLBACK` → 再调用（`J8:15`）。
+独立「导入 Jar」页签（「内嵌」页签第 ⑦ 张卡片可跳转）以导入为主，默认多类示例 `j8-shop.jar`（5 类），一键完成 13 步：`GET /j8-shop.jar` → `POST /embed/jar` → `GET /embed/source?class=ShopApp` → `POST /embed/call`（`SHOP[2] CNY SUB:250 DIS:25 TOTAL:225`）→ `GET /embed/tree?class=ShopOrder` → `POST /embed/sql` 新增 `ShopTax`（引用导入的 `ShopService`）→ `POST /embed/call`（`TAX:10 | CNY SUB:250 DIS:25 TOTAL:225`）→ `BEGIN` 内改写导入的 `ShopRule` → 调用验证（`SHOP[2] USD SUB:250 DIS:125 TOTAL:125`）→ `ROLLBACK` 恢复。页签还提供本地 jar 上传、导入类 Z 源码、AST 持有树、可复制 `curl` 示例与真实请求/响应日志。
+
+导入类作为只读外部签名注入 SQL 校验器（`SqlEngine.setExternalSignatures`），并在 `ZEmbed.syncCatalogClasses` 中与 Catalog 类一起交给 REPL 校验器，因此 SQL 新增/修改类可静态引用导入类；同名类被 `CREATE OR REPLACE CLASS` 覆盖时 Catalog 定义优先，事务回滚后恢复导入类原逻辑。
 
 ## 六、测试与验收
 
 | 层 | 测试 | 结果 |
 |---|---|---|
-| 单元测试 | `JarImporterTest`、`JavaSourceEmitterTest`、`Java8ToZAstTest`（7 个用例：版本校验、导出编译、jar 执行、覆盖 jar、重复导入幂等、事务改类回滚） | 全量 `./mvnw verify` 通过：core 245、web 38（1 skipped），0 失败 0 错误 |
-| Web 接口 | `ZEmbedControllerTest.importsJava8JarByBase64AndRunsByZInstructions` | 导入 → Z 指令执行 → SQL 实时改类 → ROLLBACK 全链路通过 |
-| 示例 jar | `examples/j8/j8-demo.jar`、`examples/j8/j8-coverage.jar` | JDK 8 打包（major=52），`java -jar` 与 Z 指令输出逐字一致 |
+| 单元测试 | `JarImporterTest`、`JavaSourceEmitterTest`、`Java8ToZAstTest`（版本校验、导出编译、jar 执行、覆盖 jar、重复导入幂等、事务改类回滚） | 全量 `./mvnw verify` 通过，0 失败 0 错误 |
+| Web 接口 | `ZEmbedControllerTest.importsJava8JarByBase64AndRunsByZInstructions`、`importsMultiClassJarAndSupportsNewAndModifiedClasses` | 单类与多类 jar 导入 → Z 指令执行 → SQL 新增类 → 事务改类 → ROLLBACK 全链路通过 |
+| 示例 jar | `examples/j8/j8-demo.jar`、`examples/j8/j8-coverage.jar`、`examples/j8/j8-shop.jar`（5 类） | JDK 8 打包（major=52），`java -jar` 与 Z 指令输出逐字一致 |
 
 ## 七、阶段状态
 
@@ -121,6 +123,6 @@ try (ZEmbed embed = ZEmbed.inMemory()) {
 | P1 反向导出 | ✅ | `JavaSourceEmitter`、`--export-java`、导出源码 `javac` 编译运行一致 |
 | P2 子集导入执行 | ✅ | `BytecodeDecoder`、`StdlibMapper`、`Java8ToZAst`、`--run-jar`、`ZEmbed.loadJar`、事务改类回滚 |
 | P3 覆盖扩大与降级 | ✅ | try/catch、数组、`extern` 白名单降级、`coverage()` 兼容清单、覆盖测试 jar |
-| P4 产品化与文档 | ✅ | `/embed/jar`、Web ⑦ 卡片、`ZEmbed.loadJarBytes`、本文与 README / `llms.txt` 同步 |
+| P4 产品化与文档 | ✅ | `/embed/jar`、独立「导入 Jar」页签（多类 jar / 新增类 / 修改类 / curl 示例）、`ZEmbed.loadJarBytes`、本文与 README / `llms.txt` 同步 |
 
 **边界**：TSL-J8 的定位是「可纳入 TSL 事务实时改写的 Java 8 可表达子集 + 双向源码转换」，不是替换 JVM 运行任意大型 Java 工程；no JIT，性能不是高吞吐计算定位。

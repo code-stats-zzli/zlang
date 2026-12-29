@@ -61,6 +61,11 @@
     });
   };
 
+  App.showTab = function (name) {
+    var tab = document.querySelector('.tab[data-tab="' + name + '"]');
+    if (tab) tab.click();
+  };
+
   App.refreshStatus = function () {
     if (!App.sessionId || refreshing) return;
     refreshing = true;

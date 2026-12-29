@@ -53,11 +53,13 @@ try (ZEmbed embed = ZEmbed.inMemory()) {
 }
 ```
 
-## P4：Web 演示台导入
+## P4：Web 演示台导入（独立「导入 Jar」页签）
 
-启动 `java -jar zlang-web/target/dev.zlang-zlang-web-demo-0.9.1-beta.jar`，打开 `http://localhost:8080` →「内嵌」页签 → 第 ⑦ 张卡片「TSL-J8：导入 Java 8 jar 并实时改类」，一键完成：
+启动 `java -jar zlang-web/target/dev.zlang-zlang-web-demo-0.9.1-beta.jar`，打开 `http://localhost:8080` →「导入 Jar」页签（「内嵌」页签第 ⑦ 张卡片可直接跳转）。该页签以导入为主，默认使用多类示例 `j8-shop.jar`（5 个类：`ShopItem` / `ShopRule` / `ShopOrder` / `ShopService` / `ShopApp`，源码见 `testdata/j8shop/`），一键完整演示 13 步：
 
-`GET /j8-demo.jar` → `POST /embed/jar` → `POST /embed/call`（`J8:15`）→ `POST /embed/sql` 事务内改类 → 再调用（`NEW:1002`）→ `ROLLBACK` → 再调用（`J8:15`）。
+`GET /j8-shop.jar` → `POST /embed/jar`（5 类进入同一 Catalog）→ `GET /embed/source?class=ShopApp` → `POST /embed/call`（`SHOP[2] CNY SUB:250 DIS:25 TOTAL:225`）→ `GET /embed/tree?class=ShopOrder` → `POST /embed/sql` 新增 `ShopTax` 类（直接引用导入的 `ShopService`）→ `POST /embed/call`（`TAX:10 | CNY SUB:250 DIS:25 TOTAL:225`）→ `BEGIN` 事务内改写导入的 `ShopRule` → 入口与新类同步变化（`SHOP[2] USD SUB:250 DIS:125 TOTAL:125`）→ `ROLLBACK` 恢复原逻辑。
+
+页签同时提供：示例 jar 下拉切换、本地 `.jar` 文件上传、导入类清单与 Z 源码渲染、导入类 AST 持有树、可复制的 `curl` 接口请求示例、逐步真实请求/响应日志。
 
 接口参数：`{"jarBase64":"..."}`（默认开启，`z.embed.jar-upload=false` 关闭）或 `{"path":"app.jar"}`（需配置 `z.embed.jar-root` 并做路径越界校验）。
 
