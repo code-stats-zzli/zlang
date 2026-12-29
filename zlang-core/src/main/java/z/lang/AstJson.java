@@ -3,6 +3,7 @@ package z.lang;
 import z.compiler.Compiler;
 import z.db.data.store.Json;
 import z.lang.ast.Ast;
+import z.runtime.FsService;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -33,6 +34,44 @@ public final class AstJson {
             root.put("ok", false);
             root.put("error", e.getMessage() == null ? e.toString() : e.getMessage());
         }
+        return Json.stringify(root);
+    }
+
+    /** 批量解析授权目录下的 Z 源码，一次性输出「AST 类持有树」JSON。 */
+    public static String tree(FsService fs, String pathsText) {
+        List<Object> classes = new ArrayList<>();
+        int parsedFiles = 0;
+        if (fs != null && pathsText != null && !pathsText.isEmpty()) {
+            for (String path : pathsText.split("\n")) {
+                String p = path.trim();
+                if (p.isEmpty() || !p.endsWith(".z")) continue;
+                try {
+                    String source = fs.readAllText(p);
+                    Ast.Program program = Parser.parse(source);
+                    parsedFiles++;
+                    for (Ast.ClassDecl c : program.classes) {
+                        Map<String, Object> node = classNode(c);
+                        node.put("file", p);
+                        node.put("package", program.packageName == null ? "" : program.packageName);
+                        classes.add(node);
+                    }
+                    for (Ast.MethodDecl m : program.functions) {
+                        Map<String, Object> fn = methodNode(m, false);
+                        fn.put("file", p);
+                        fn.put("package", program.packageName == null ? "" : program.packageName);
+                        fn.put("kind", "function");
+                        classes.add(fn);
+                    }
+                } catch (Exception ignored) {
+                    // 单文件语法异常不影响全量 AST 树
+                }
+            }
+        }
+        Map<String, Object> root = new LinkedHashMap<>();
+        root.put("ok", true);
+        root.put("parsedFiles", parsedFiles);
+        root.put("classCount", classes.size());
+        root.put("classes", classes);
         return Json.stringify(root);
     }
 

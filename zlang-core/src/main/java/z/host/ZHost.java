@@ -177,6 +177,8 @@ public final class ZHost {
             if (source == null || source.trim().isEmpty()) throw new IllegalArgumentException("源码为空");
             try {
                 ZEngine engine = ZEngine.withStore(this::recordOutput, () -> ensureSqlEngine().store());
+            engine.loadStandardLibrary();
+                engine.loadStandardLibrary();
                 String prefixed = catalogSourcePrefix(source);
                 LoadResult result = engine.loadSource(prefixed, "<host>");
                 zEngine = engine;
@@ -193,6 +195,9 @@ public final class ZHost {
                 m.put("reloadCount", result.reloadCount);
                 m.put("output", new ArrayList<>(output));
                 return m;
+            } catch (IOException e) {
+                lastError = describe(e);
+                throw new IllegalStateException(e);
             } catch (Exception e) {
                 lastError = describe(e);
                 throw e;
@@ -205,6 +210,7 @@ public final class ZHost {
         synchronized (lock) {
             if (path == null) throw new IllegalArgumentException("类库路径为空");
             ZEngine engine = ZEngine.withStore(this::recordOutput, () -> ensureSqlEngine().store());
+            engine.loadStandardLibrary();
             engine.loadLibrary(path);
             // 目录加载时 loadedSource 只是描述文本（含 Windows 路径），不能当作 Z 源码重新解析；
             // 统一以实际源码列表 projectSources 重建引擎会话。
@@ -365,6 +371,8 @@ public final class ZHost {
             }
             try {
                 ZEngine engine = ZEngine.withStore(this::recordOutput, () -> ensureSqlEngine().store());
+            engine.loadStandardLibrary();
+                engine.loadStandardLibrary();
                 LoadResult result = engine.loadDirectory(dir);
                 zEngine = engine;
                 loadedSource = "目录加载: " + dir.toAbsolutePath().normalize();
@@ -439,6 +447,7 @@ public final class ZHost {
             LoadUnit unit = loader.loadProject(ClasspathEntry.project(spec.project), index);
 
             ZEngine engine = ZEngine.withStore(this::recordOutput, () -> ensureSqlEngine().store());
+            engine.loadStandardLibrary();
             engine.withDependencyIndex(index);
             engine.loadLibrary(unit.library());
             List<String> sources = new ArrayList<>(unit.sourceTexts());
@@ -535,6 +544,7 @@ public final class ZHost {
     private void ensureEngine() {
         if (zEngine == null) {
             ZEngine engine = ZEngine.withStore(this::recordOutput, () -> ensureSqlEngine().store());
+            try { engine.loadStandardLibrary(); } catch (IOException e) { throw new IllegalStateException(e); }
             LoadResult result = engine.loadSource(catalogSourcePrefix(DEFAULT_SOURCE), "<default>");
             zEngine = engine;
             loadedSource = DEFAULT_SOURCE;
@@ -627,6 +637,7 @@ public final class ZHost {
         try {
             List<String> merged = mergeProjectSources(projectSources, ensureSqlEngine().catalog());
             ZEngine engine = ZEngine.withStore(this::recordOutput, () -> ensureSqlEngine().store());
+            engine.loadStandardLibrary();
             if (dependencyIndex != null) engine.withDependencyIndex(dependencyIndex);
             engine.loadLibrary(previous.library());
             engine.loadSources(merged, merged.stream().map(s -> "<catalog>").collect(Collectors.toList()));

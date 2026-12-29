@@ -3,7 +3,10 @@ package z.test;
 import org.junit.jupiter.api.Test;
 import z.db.data.store.Json;
 import z.lang.AstJson;
+import z.runtime.FsService;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
@@ -71,5 +74,21 @@ class AstJsonTest {
         Map<String, Object> root = map(Json.parse(AstJson.parse("public class {")));
         assertEquals(false, root.get("ok"));
         assertTrue(String.valueOf(root.get("error")).length() > 0);
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void buildsClassTreeFromAuthorizedFiles() throws Exception {
+        Path dir = Files.createTempDirectory("ast-tree-test");
+        Files.writeString(dir.resolve("Sample.z"), "package demo;\npublic class Sample { public int id; }\n");
+        FsService fs = new FsService(dir, new String[0]);
+        Map<String, Object> root = map(Json.parse(AstJson.tree(fs, "Sample.z\nMissing.z")));
+        assertEquals(true, root.get("ok"));
+        assertEquals(1L, root.get("parsedFiles"));
+        assertEquals(1L, root.get("classCount"));
+        Map<String, Object> cls = map(list(root.get("classes")).get(0));
+        assertEquals("Sample", cls.get("name"));
+        assertEquals("demo", cls.get("package"));
+        assertEquals("Sample.z", cls.get("file"));
     }
 }

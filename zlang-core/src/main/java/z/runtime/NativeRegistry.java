@@ -335,6 +335,8 @@ public final class NativeRegistry {
         });
         r.register("ast", "parse", ZType.STRING, ZType.STRING,
                 (a, c) -> newString(c, z.lang.AstJson.parse(stringArg(a, 0))));
+        r.register("ast", "tree", ZType.STRING, ZType.STRING,
+                (a, c) -> newString(c, z.lang.AstJson.tree(r.fs, stringArg(a, 0))));
         r.register("reflect", "classNames", ZType.VOID, stringArray,
                 (a, c) -> newStringArray(c, c.annotations.classNames()));
         r.register("reflect", "methodNames", ZType.STRING, stringArray,
