@@ -70,6 +70,28 @@ public final class JarImporter {
         }
     }
 
+    /** 读取 jar 内全部 class 并解码为结构化数据（供 P2 字节码 → Z AST 使用）。 */
+    public static List<BytecodeDecoder.ClassFile> readClasses(Path path) throws IOException {
+        if (path == null || !Files.isRegularFile(path)) {
+            throw new IOException("jar 文件不存在: " + path);
+        }
+        List<BytecodeDecoder.ClassFile> out = new ArrayList<>();
+        try (JarFile jar = new JarFile(path.toFile())) {
+            List<JarEntry> entries = Collections.list(jar.entries());
+            for (JarEntry e : entries) {
+                if (e.isDirectory() || !e.getName().endsWith(".class")) continue;
+                byte[] bytes;
+                try (InputStream in = jar.getInputStream(e)) {
+                    bytes = readAll(in);
+                }
+                out.add(BytecodeDecoder.decode(bytes));
+            }
+        } catch (ZipException e) {
+            throw new IOException("不是有效的 jar/zip 文件: " + path, e);
+        }
+        return out;
+    }
+
     public static JarInfo inspect(Path path) throws IOException {
         if (path == null || !Files.isRegularFile(path)) {
             throw new IOException("jar 文件不存在: " + path);
@@ -111,7 +133,7 @@ public final class JarImporter {
         if (mainClass != null && !classes.contains(mainClass)) {
             diagnostics.add("Manifest Main-Class 不在 jar 内: " + mainClass);
         }
-        diagnostics.add("当前为 TSL-J8 P0：仅导入检查；字节码 → Z AST 执行将在 P2 实现");
+        diagnostics.add("TSL-J8：使用 --run-jar <app.jar> 经 Z AST / Z 指令执行");
         return new JarInfo(path, mainClass, version, classes, mainClasses, diagnostics);
     }
 
