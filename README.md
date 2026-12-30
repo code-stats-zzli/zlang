@@ -703,9 +703,23 @@ java -jar zlang-core/target/dev.zlang-zlang-core-0.9.2-beta.jar --sql --dir .zru
 
 > [`zlang`](https://gitee.com/zhouzuoli/zlang) 提供语言内核与嵌入式能力；[`zlib`](https://gitee.com/zhouzuoli/zlib) 解决的是**用 Z 语言写完整的后端服务，并让任意服务本身可在线修改、立即运行**。它不是「在 Java 里嵌一段 Z 脚本当规则/公式用」，而是把 Web 容器、IoC、MVC、日志与业务服务全部用 Z 源码实现。
 
-- **框架与业务全 Z 化**：参考 `code-stats-dev` 的 `com.omni.framework.{tomcat,spring,log,util}` 分层，用 Z 源码复刻 Catalina/Tomcat 容器、Spring 注解与 IoC/MVC、分级日志、工具库与 Z 内存数据库 `z.zdb`，仅依赖 `lib/z.jar`；业务层 10 个 `@RestController` 复刻 `zlang-web` 全部 26 个 `/api/*` 接口。
-- **改的是任意服务，而非局部规则**：控制器、Bean、业务逻辑、DAO 乃至框架组件本身都是 Z 类，因此都可通过 SQL 事务实时改类方法、对新请求立即生效，无需重编译与重启；校验失败一键回滚。
-- **一键启动**：Windows 双击 `run.bat`、IDEA 运行配置 `Zlib Web Demo` 或 `bash run.sh`，访问 `http://127.0.0.1:28080`（需 `--net --process --fs-root .` 显式授权）。
+**最新发版：`v0.9.1-beta`（2026-12-30）** · 完整地址 <https://gitee.com/zhouzuoli/zlib> · 标签 `v0.9.1-beta` · 一键发行包 `dist/zlib-v0.9.1-beta.zip`（含 `SHA256SUMS.txt`）· 工程代码 MIT，内嵌 `lib/z.jar` 沿用 Apache-2.0。
+
+| 维度 | `v0.9.1-beta` 已交付 |
+|---|---|
+| 全 Z 化 | 158 个 `src/**/*.z`，无 Java 业务代码；仅依赖单个 `lib/z.jar`（零第三方依赖） |
+| 框架闭环 | Tomcat 式容器、Spring 式 IoC/MVC（15 个运行期注解、16 个单例 Bean 含 `@Mapper` 代理）、分级日志、MyBatis 注解层、`JdbcTemplate`、连接池与内存库 `z.zdb` |
+| 接口与工作台 | 46 个 HTTP 路由；基于 `zlite + zedit` 的 6 页签统一工作台（项目介绍、数据库、API、全量代码、AST 类持有树、业务演示与新增），保留 `/repl.html` |
+| 动态业务 | `dynamic/*.z` 提供 `public static String handle(String args)`，保存经真实 `ast.parse` 校验，无需重启经 `GET/POST /api/business/{name}` 调用 |
+| 验证 | `bash test.sh` 15/15 Z 源码级测试通过；HTTP 端到端与 6 页签 0 控制台错误 |
+
+**依赖与同步**：`zlib` 主干配套 `zlang` 的 `v0.9.x` 主干（ZBC3 v10、216 个 Z 源码标准类内嵌于 `lib/z.jar`），与本仓库 `v0.9.2-beta`（ZBC3 v9、214 个标准类）**并非同一内核版本**；以 `zlib` 仓库自带的 `lib/z.jar` 为准，内核升级后执行 `bash sync-lib.sh ../zlang` 同步。
+
+**启动**：解压发行包后 `bash run.sh`（Windows 双击 `run.bat` / IDEA 运行配置 `Zlib Web Demo`），访问 `http://127.0.0.1:28080`（需 `--net --process --fs-root .` 显式授权）。控制器、Bean、业务逻辑、DAO 乃至框架组件本身都是 Z 类，可通过 SQL 事务实时改类方法、对新请求立即生效，校验失败一键回滚。
+
+**限制与依赖边界**：Z 目前无 Maven/npm 式第三方包生态，引入外部能力只有三条路径——① 用 Z 源码自行实现（`zlib` 全框架即如此，类与方法可纳入 TSL 事务在线改类与回滚）；② 通过 [TSL-J8](#tsl-j8java-8-及以下-jar-加载支持范围与限制) 导入 Java 8 及以下 jar（`major ≤ 52`，不支持 `invokedynamic`、`jsr/ret`、`tableswitch/lookupswitch`、完整 Java 反射、动态代理、JNI/Unsafe 与未映射 `java.*`）；③ 经 `NativeRegistry` / `std.host.Host` / `ZEmbed` 桥接宿主，但 `extern` 降级调用**不受 Z 事务回滚保护**。此外默认存储为单机内存库 `zdb`，SQL 不支持 `JOIN` / 子查询，尚未内建持久化业务存储、鉴权限流、多租户与集群；框架 API 随 `zlang` 主干演进，未冻结兼容性承诺，不提供生产 SLA。
+
+**推荐给**：想读轻量框架源码的人、关注 TSL 与在线演化语言的人、需要简单业务快速原型与实时改代码的人、做教学演示或 Agent 自迭代（观测 → 改写 → 静态校验 → 提交 / 回滚）实验的人。运行截图见 `zlib` 仓库 `docs/csdn-shots/`，设计记录见 `docs/ZLIB-FRAMEWORK-DESIGN.md`。
 
 ## 作者与关联项目
 
@@ -718,7 +732,7 @@ java -jar zlang-core/target/dev.zlang-zlang-core-0.9.2-beta.jar --sql --dir .zru
 | 提出概念 | **WWAIC**（Whole-Week AI Engineering，全周项目 AI 工程） | 一周内将项目完整上下文一次性交给 AI、直接生成可运行完整系统的开发范式，首个实证为 CodeStats | [CodeStats](https://gitee.com/zhouzuoli/code-stats) |
 | 项目 | **CodeStats** | 完全自研的轻量级 Java Web 平台：Mini Tomcat / Mini Spring / Mini MVC / Mini MyBatis，集成 zdb、zlang 运行态、MUCP、AI Agent、3D 可视化与工具台 | [code-stats](https://gitee.com/zhouzuoli/code-stats) |
 | 项目 | **Omni Agent**（omni-code） | Spring Boot 后端驱动的 Java Agent：77 项自有 `domain.action` 能力、分层记忆、对抗验证与结构化 AST 编辑 | [omni-code](https://gitee.com/zhouzuoli/omni-code) |
-| 项目 | **zlib** | 纯 Z 源码实现的服务端框架（Tomcat / Spring / Log / Util / zdb）与完整 Web 演示台，任意 Z 服务可在线改写运行 | [zlib](https://gitee.com/zhouzuoli/zlib) |
+| 项目 | **zlib** | `v0.9.1-beta`：纯 Z 源码实现的轻量业务框架（158 个 `.z`、46 个路由、`zlite + zedit` 6 页签工作台），仅依赖 `lib/z.jar`，任意 Z 服务可在线改写运行 | [zlib](https://gitee.com/zhouzuoli/zlib) |
 | 项目 | **zedit** | 纯 JS 零依赖统一前端基座：模型驱动块级编辑器 + Agent 流式对话工作台 + 可视化组件，单文件 `zedit.min.js` | [zedit](https://gitee.com/zhouzuoli/zedit) |
 | 项目 | **zlite** | 纯 JS 类 Vue 响应式前端框架：模板编译、组件化、路由、71 个 UI 组件与 107 枚 SVG 图标，单文件 `zlite.min.js` | [zlite](https://gitee.com/zhouzuoli/zlite) |
 | 项目 | **zlang** | Z 语言内核、214 个 Z 源码标准类、`ZEmbed` 嵌入式与 Spring 内嵌实时改类演示、Web 演示台 | [zlang](https://gitee.com/zhouzuoli/zlang) |
