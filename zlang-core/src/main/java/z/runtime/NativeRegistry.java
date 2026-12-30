@@ -97,6 +97,14 @@ public final class NativeRegistry {
         default void dropClass(String className) {
             throw new UnsupportedOperationException("当前宿主未启用类删除");
         }
+        /** 原子提交一组类定义（支持类间互相依赖），返回各类旧源码（新类为空串）。 */
+        default List<String> commitClasses(List<String> classNames, List<String> sources) {
+            throw new UnsupportedOperationException("当前宿主未启用批量类提交");
+        }
+        /** 批量删除动态类，用于变更集发布失败回滚。 */
+        default void dropClasses(List<String> classNames) {
+            throw new UnsupportedOperationException("当前宿主未启用批量类删除");
+        }
     }
 
     public NativeRegistry() {}
@@ -449,6 +457,39 @@ public final class NativeRegistry {
                     c.registry.reflector.dropClass(stringArg(a, 0));
                     return null;
                 });
+        r.register("zclass", "commit", Arrays.asList(ZType.STRING, ZType.STRING), ZType.STRING,
+                (a, c) -> {
+                    requireReflector(c);
+                    try {
+                        List<String> old = c.registry.reflector.commitClasses(
+                                stringArrayArg(a, 0), stringArrayArg(a, 1));
+                        return newString(c, z.db.data.store.Json.stringify(old));
+                    } catch (RuntimeException e) {
+                        Map<String, Object> err = new LinkedHashMap<>();
+                        err.put("ok", Boolean.FALSE);
+                        err.put("error", e.getMessage() == null ? e.toString() : e.getMessage());
+                        return newString(c, z.db.data.store.Json.stringify(err));
+                    }
+                });
+        r.register("zclass", "dropAll", ZType.STRING, ZType.VOID,
+                (a, c) -> {
+                    requireReflector(c);
+                    c.registry.reflector.dropClasses(stringArrayArg(a, 0));
+                    return null;
+                });
+    }
+
+    /** 解析字符串数组 JSON（如 ["a","b"]）；非数组或元素非字符串时抛出明确错误。 */
+    private static List<String> stringArrayArg(List<Object> args, int index) {
+        Object parsed = z.db.data.store.Json.parse(stringArg(args, index));
+        List<Object> raw = z.db.data.store.Json.asArray(parsed);
+        if (raw == null) throw new IllegalArgumentException("需要 JSON 字符串数组");
+        List<String> out = new ArrayList<>();
+        for (Object item : raw) {
+            if (!(item instanceof String)) throw new IllegalArgumentException("数组元素必须是字符串");
+            out.add((String) item);
+        }
+        return out;
     }
 
     /** zdb 驱动桥接：Z 服务注册分发入口，Java JDBC 驱动与 Z 内存库双向互通。 */

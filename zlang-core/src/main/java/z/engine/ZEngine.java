@@ -310,6 +310,17 @@ public final class ZEngine {
         kernel.dropSingleClass(className);
     }
 
+    /** 原子提交多类变更集，返回各类旧源码（新增类为空串）。 */
+    public java.util.List<String> commitClasses(java.util.List<String> classNames,
+                                                java.util.List<String> sources) {
+        return kernel.commitClasses(classNames, sources);
+    }
+
+    /** 批量删除动态类。 */
+    public void dropClasses(java.util.List<String> classNames) {
+        kernel.dropClasses(classNames);
+    }
+
     /** 当前引擎运行期注解元数据视图。 */
     public z.runtime.AnnotationStore annotations() {
         return kernel.annotations();

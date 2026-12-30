@@ -53,6 +53,8 @@ final class EngineKernel {
     private DependencyCache dependencies;
     private Sema.Session replSession;
     private NativeRegistry natives;
+    /** 运行期动态发布覆盖的类：优先于启动时加载的同名 .zbc 类库。 */
+    private final java.util.Set<String> dynamicClasses = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     EngineKernel(Consumer<String> output) {
         this(output, null, null, null, null, false);
@@ -222,8 +224,10 @@ final class EngineKernel {
                 return libraryParentsCache;
             }
             @Override public boolean hasClass(String fullName) {
-                return libs.resolve(fullName, loaded.packageName, loaded.imports) != null
-                        || (dependencies != null && dependencies.hasClass(fullName));
+                String resolved = libs.resolve(fullName, loaded.packageName, loaded.imports);
+                if (dynamicClasses.contains(fullName)
+                        || (resolved != null && dynamicClasses.contains(resolved))) return false;
+                return resolved != null || (dependencies != null && dependencies.hasClass(fullName));
             }
             @Override public String resolveClassName(String raw, String packageName, List<String> imports) {
                 String resolved = libs.resolve(raw, packageName, imports);
@@ -309,6 +313,12 @@ final class EngineKernel {
             }
             @Override public void dropClass(String className) {
                 dropSingleClass(className);
+            }
+            @Override public List<String> commitClasses(List<String> classNames, List<String> sources) {
+                return EngineKernel.this.commitClasses(classNames, sources);
+            }
+            @Override public void dropClasses(List<String> classNames) {
+                EngineKernel.this.dropClasses(classNames);
             }
         });
         Interpreter next = new Interpreter(merged, output, nextHeap, effectiveCount,
@@ -596,6 +606,7 @@ final class EngineKernel {
                 String full = c.qualifiedName();
                 merged.removeIf(x -> x.qualifiedName().equals(full));
                 merged.add(c);
+                dynamicClasses.add(full);
             }
             program = new Ast.Program(program.packageName, program.imports, merged,
                     program.functions, program.externs);
@@ -605,65 +616,168 @@ final class EngineKernel {
 
     /** 在当前引擎中原子替换单个类；语义校验失败时保留旧定义，成功时返回旧类源码。 */
     String replaceSingleClass(String className, String source) {
-        if (className == null || className.trim().isEmpty()) throw new IllegalArgumentException("类名不能为空");
-        if (source == null || source.trim().isEmpty()) throw new IllegalArgumentException("类源码不能为空");
-        return gate.read(() -> {
-            requireLoaded();
-            Ast.Program parsed = Parser.parse(source);
-            if (parsed.classes.size() != 1) throw new IllegalArgumentException("一次只能替换一个类");
-            Ast.ClassDecl replacement = parsed.classes.get(0);
-            if (!replacement.name.equals(className) && !replacement.qualifiedName().equals(className)) {
-                throw new IllegalArgumentException("源码类名与目标类名不一致");
-            }
-            Ast.ClassDecl old = null;
-            for (Ast.ClassDecl c : program.classes) {
-                if (c.name.equals(className) || c.qualifiedName().equals(className)) { old = c; break; }
-            }
-            ensureReplSession().replaceClasses(Collections.singletonList(replacement));
-            interpreter.installDeclarations(new Ast.Program("", Collections.emptyList(),
-                    Collections.singletonList(replacement), Collections.emptyList(), Collections.emptyList()));
-            List<Ast.ClassDecl> merged = new ArrayList<>(program.classes);
-            merged.removeIf(c -> c.qualifiedName().equals(replacement.qualifiedName()));
-            merged.add(replacement);
-            program = new Ast.Program(program.packageName, program.imports, merged,
-                    program.functions, program.externs);
-            AnnotationStore annotations = natives.annotations();
-            annotations.remove(replacement.qualifiedName());
-            registerClassAnnotations(annotations, replacement,
-                    Compiler.sourceRetainedAnnotations(merged));
-            List<Ast.ClassDecl> allSigs = new ArrayList<>(merged);
-            allSigs.addAll(library.signatures());
-            refreshReflectMetadata(natives, allSigs);
-            if (old == null) return "";
-            String pkg = old.qualifiedName().contains(".")
-                    ? old.qualifiedName().substring(0, old.qualifiedName().lastIndexOf('.')) : "";
-            return (pkg.isEmpty() ? "" : "package " + pkg + ";\n")
-                    + z.interop.j8.JavaSourceEmitter.zClassSource(old);
-        });
+        return commitClasses(Collections.singletonList(className),
+                Collections.singletonList(source)).get(0);
     }
 
     /** 删除单个动态类；供新增类发布失败时回滚。 */
     void dropSingleClass(String className) {
+        dropClasses(Collections.singletonList(className));
+    }
+
+    /**
+     * 原子提交多类变更集：所有类先一次性通过语义校验（支持类间互相依赖），
+     * 再统一安装到解释器、程序、注解元数据与反射元数据；任一步失败整体恢复。
+     *
+     * @return 与入参等长的旧类源码列表（新增类为空串），供调用方回滚
+     */
+    List<String> commitClasses(List<String> classNames, List<String> sources) {
+        if (classNames == null || sources == null || classNames.size() != sources.size()) {
+            throw new IllegalArgumentException("类名与源码数量不一致");
+        }
+        if (classNames.isEmpty()) return Collections.emptyList();
+        return gate.read(() -> {
+            requireLoaded();
+            List<Ast.ClassDecl> replacements = new ArrayList<>();
+            Map<String, Boolean> seen = new LinkedHashMap<>();
+            for (int i = 0; i < classNames.size(); i++) {
+                String className = classNames.get(i);
+                String source = sources.get(i);
+                if (className == null || className.trim().isEmpty()) throw new IllegalArgumentException("类名不能为空");
+                if (source == null || source.trim().isEmpty()) throw new IllegalArgumentException("类源码不能为空");
+                Ast.Program parsed = Parser.parse(source);
+                if (parsed.classes.size() != 1) throw new IllegalArgumentException("一次只能提交一个类定义");
+                Ast.ClassDecl replacement = parsed.classes.get(0);
+                if (!replacement.name.equals(className) && !replacement.qualifiedName().equals(className)) {
+                    throw new IllegalArgumentException("源码类名与目标类名不一致: " + className);
+                }
+                if (seen.put(replacement.qualifiedName(), Boolean.TRUE) != null) {
+                    throw new IllegalArgumentException("变更集中存在重复类: " + replacement.qualifiedName());
+                }
+                replacements.add(replacement);
+            }
+            Ast.Program oldProgram = program;
+            List<Ast.ClassDecl> oldDefs = new ArrayList<>();
+            List<String> oldSources = new ArrayList<>();
+            for (Ast.ClassDecl c : replacements) {
+                Ast.ClassDecl old = findClass(oldProgram.classes, c.qualifiedName());
+                oldDefs.add(old);
+                if (old == null) {
+                    oldSources.add("");
+                } else {
+                    String pkg = old.qualifiedName().contains(".")
+                            ? old.qualifiedName().substring(0, old.qualifiedName().lastIndexOf('.')) : "";
+                    oldSources.add((pkg.isEmpty() ? "" : "package " + pkg + ";\n")
+                            + z.interop.j8.JavaSourceEmitter.zClassSource(old));
+                }
+            }
+            Sema.Session repl = ensureReplSession();
+            try {
+                repl.replaceClasses(replacements);
+                installClassSet(replacements);
+                return oldSources;
+            } catch (RuntimeException e) {
+                rollbackClassSet(repl, oldProgram, replacements, oldDefs);
+                throw e;
+            }
+        });
+    }
+
+    /** 批量删除动态类并同步元数据；供变更集发布失败时回滚新增类。 */
+    void dropClasses(List<String> classNames) {
+        if (classNames == null || classNames.isEmpty()) return;
         gate.read(() -> {
             requireLoaded();
-            Ast.ClassDecl target = null;
-            for (Ast.ClassDecl c : program.classes) {
-                if (c.name.equals(className) || c.qualifiedName().equals(className)) { target = c; break; }
+            List<String> qualified = new ArrayList<>();
+            for (String className : classNames) {
+                Ast.ClassDecl target = findClass(program.classes, className);
+                if (target != null) qualified.add(target.qualifiedName());
             }
-            if (target == null) return null;
-            String qualifiedName = target.qualifiedName();
-            ensureReplSession().removeClass(qualifiedName);
-            interpreter.removeClass(qualifiedName);
+            if (qualified.isEmpty()) return null;
+            Sema.Session repl = ensureReplSession();
+            for (String name : qualified) {
+                repl.removeClass(name);
+                interpreter.removeClass(name);
+            }
             List<Ast.ClassDecl> merged = new ArrayList<>(program.classes);
-            merged.removeIf(c -> c.qualifiedName().equals(qualifiedName));
+            merged.removeIf(c -> qualified.contains(c.qualifiedName()));
             program = new Ast.Program(program.packageName, program.imports, merged,
                     program.functions, program.externs);
-            natives.annotations().remove(qualifiedName);
-            List<Ast.ClassDecl> allSigs = new ArrayList<>(merged);
-            allSigs.addAll(library.signatures());
-            refreshReflectMetadata(natives, allSigs);
+            AnnotationStore annotations = natives.annotations();
+            for (String name : qualified) {
+                annotations.remove(name);
+                dynamicClasses.remove(name);
+            }
+            refreshReflectMetadata(natives, allSignatures(merged));
             return null;
         });
+    }
+
+    private static Ast.ClassDecl findClass(List<Ast.ClassDecl> classes, String name) {
+        for (Ast.ClassDecl c : classes) {
+            if (c.name.equals(name) || c.qualifiedName().equals(name)) return c;
+        }
+        return null;
+    }
+
+    private List<Ast.ClassDecl> allSignatures(List<Ast.ClassDecl> sourceClasses) {
+        List<Ast.ClassDecl> allSigs = new ArrayList<>(sourceClasses);
+        allSigs.addAll(library.signatures());
+        return allSigs;
+    }
+
+    /** 安装已通过语义校验的类定义集，并一次性同步注解与受限反射元数据。 */
+    private void installClassSet(List<Ast.ClassDecl> replacements) {
+        interpreter.installDeclarations(new Ast.Program("", Collections.emptyList(),
+                replacements, Collections.emptyList(), Collections.emptyList()));
+        List<Ast.ClassDecl> merged = new ArrayList<>(program.classes);
+        for (Ast.ClassDecl c : replacements) {
+            merged.removeIf(x -> x.qualifiedName().equals(c.qualifiedName()));
+            merged.add(c);
+        }
+        program = new Ast.Program(program.packageName, program.imports, merged,
+                program.functions, program.externs);
+        AnnotationStore annotations = natives.annotations();
+        java.util.Set<String> sourceRetained = Compiler.sourceRetainedAnnotations(merged);
+        for (Ast.ClassDecl c : replacements) {
+            annotations.remove(c.qualifiedName());
+            registerClassAnnotations(annotations, c, sourceRetained);
+            dynamicClasses.add(c.qualifiedName());
+        }
+        refreshReflectMetadata(natives, allSignatures(merged));
+    }
+
+    /** 批量提交后续步骤失败时恢复符号表、解释器程序、注解与反射元数据。 */
+    private void rollbackClassSet(Sema.Session repl, Ast.Program oldProgram,
+                                  List<Ast.ClassDecl> replacements, List<Ast.ClassDecl> oldDefs) {
+        try {
+            List<Ast.ClassDecl> restoreDefs = new ArrayList<>();
+            List<String> addedNames = new ArrayList<>();
+            for (int i = 0; i < replacements.size(); i++) {
+                if (oldDefs.get(i) == null) {
+                    String added = replacements.get(i).qualifiedName();
+                    addedNames.add(added);
+                    dynamicClasses.remove(added);
+                } else {
+                    restoreDefs.add(oldDefs.get(i));
+                }
+            }
+            if (!restoreDefs.isEmpty()) repl.replaceClasses(restoreDefs);
+            for (String name : addedNames) repl.removeClass(name);
+            if (!restoreDefs.isEmpty()) {
+                interpreter.installDeclarations(new Ast.Program("", Collections.emptyList(),
+                        restoreDefs, Collections.emptyList(), Collections.emptyList()));
+            }
+            for (String name : addedNames) interpreter.removeClass(name);
+            program = oldProgram;
+            AnnotationStore annotations = natives.annotations();
+            java.util.Set<String> sourceRetained = Compiler.sourceRetainedAnnotations(oldProgram.classes);
+            for (Ast.ClassDecl c : replacements) annotations.remove(c.qualifiedName());
+            for (Ast.ClassDecl old : restoreDefs) registerClassAnnotations(annotations, old, sourceRetained);
+            refreshReflectMetadata(natives, allSignatures(oldProgram.classes));
+        } catch (RuntimeException ignored) {
+            // 保留最初触发回滚的异常
+        }
     }
 
     /** 触发一次对象标记-清除 GC，回收无根引用对象并同步清理统一对象表。 */

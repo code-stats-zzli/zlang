@@ -1,6 +1,9 @@
 package z.engine;
 
 import org.junit.jupiter.api.Test;
+
+import java.util.Arrays;
+import java.util.List;
 import z.db.data.store.ObjectStore;
 import z.runtime.ZObject;
 
@@ -48,6 +51,43 @@ class ZEngineReplaceClassTest {
         assertEquals(2, engine.callMethod(engine.newObject("Annotated"), "value"));
         engine.dropClass("Annotated");
         assertFalse(engine.annotations().has("Annotated", "Tag"));
+    }
+
+    @Test
+    void commitsMutuallyDependentClassesAtomicallyAndRollsBackOnFailure() {
+        ZEngine engine = ZEngine.withStore(line -> {}, ObjectStore::new);
+        engine.loadSource("public static void main() {}");
+        List<String> names = Arrays.asList("PairA", "PairB");
+        List<String> v1 = Arrays.asList(
+                "public class PairA { public static int offset() { return 1; } "
+                        + "public int value() { return PairB.base() + offset(); } }",
+                "public class PairB { public static int base() { return 10; } "
+                        + "public int value() { return PairA.offset() + 20; } }");
+        assertEquals(Arrays.asList("", ""), engine.commitClasses(names, v1));
+        assertEquals(11, engine.callMethod(engine.newObject("PairA"), "value"));
+        assertEquals(21, engine.callMethod(engine.newObject("PairB"), "value"));
+
+        List<String> v2 = Arrays.asList(
+                "public class PairA { public static int offset() { return 2; } "
+                        + "public int value() { return PairB.base() + offset(); } }",
+                "public class PairB { public static int base() { return 20; } "
+                        + "public int value() { return PairA.offset() + 20; } }");
+        List<String> prev = engine.commitClasses(names, v2);
+        assertEquals(2, prev.size());
+        assertTrue(prev.get(0).contains("class PairA"));
+        assertTrue(prev.get(1).contains("class PairB"));
+        assertEquals(22, engine.callMethod(engine.newObject("PairA"), "value"));
+        assertEquals(22, engine.callMethod(engine.newObject("PairB"), "value"));
+
+        assertThrows(RuntimeException.class, () -> engine.commitClasses(names, Arrays.asList(
+                "public class PairA { public int value() { return PairB.missing(); } }",
+                "public class PairB { public static int base() { return 99; } }")));
+        assertEquals(22, engine.callMethod(engine.newObject("PairA"), "value"));
+        assertEquals(22, engine.callMethod(engine.newObject("PairB"), "value"));
+
+        engine.dropClasses(names);
+        assertThrows(RuntimeException.class, () -> engine.newObject("PairA"));
+        assertThrows(RuntimeException.class, () -> engine.newObject("PairB"));
     }
 
     @Test
