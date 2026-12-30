@@ -300,6 +300,21 @@ public final class ZEngine {
         return kernel.replVariables();
     }
 
+    /** 原子替换当前引擎中的单个类定义，返回旧类源码；新类返回空串。 */
+    public String replaceClass(String className, String source) {
+        return kernel.replaceSingleClass(className, source);
+    }
+
+    /** 删除当前引擎中的单个动态类。 */
+    public void dropClass(String className) {
+        kernel.dropSingleClass(className);
+    }
+
+    /** 当前引擎运行期注解元数据视图。 */
+    public z.runtime.AnnotationStore annotations() {
+        return kernel.annotations();
+    }
+
     /** 宿主调用顶层函数：与 JS 引擎的 invoke 类似，是动态渲染的主要入口。 */
     public Object invoke(String functionName, Object... args) {
         return kernel.invoke(functionName, args);

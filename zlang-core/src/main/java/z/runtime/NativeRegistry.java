@@ -89,6 +89,14 @@ public final class NativeRegistry {
         ZObject newInstance(String className, List<Object> args);
         Object invoke(ZObject object, String methodName, List<Object> args);
         Object invokeStatic(String className, String methodName, List<Object> args);
+        /** 原子替换当前引擎中的单个类定义，返回旧类源码；不存在时返回空串。 */
+        default String replaceClass(String className, String source) {
+            throw new UnsupportedOperationException("当前宿主未启用类替换");
+        }
+        /** 删除当前引擎中的单个动态类，用于新增类发布失败回滚。 */
+        default void dropClass(String className) {
+            throw new UnsupportedOperationException("当前宿主未启用类删除");
+        }
     }
 
     public NativeRegistry() {}
@@ -408,6 +416,7 @@ public final class NativeRegistry {
         registerNetwork(r);
         registerProcess(r);
         registerHost(r);
+        registerClass(r);
         return r;
     }
 
@@ -424,6 +433,22 @@ public final class NativeRegistry {
         r.register("host", "call",
                 Arrays.asList(ZType.STRING, ZType.STRING), ZType.STRING,
                 (a, c) -> newString(c, DEMO_HOST.call(stringArg(a, 0), stringArg(a, 1))));
+    }
+
+    /** 当前引擎单类替换：供内嵌框架执行受控业务发布，返回旧类源码用于回滚。 */
+    private static void registerClass(NativeRegistry r) {
+        r.register("zclass", "replace", Arrays.asList(ZType.STRING, ZType.STRING), ZType.STRING,
+                (a, c) -> {
+                    requireReflector(c);
+                    return newString(c, c.registry.reflector.replaceClass(
+                            stringArg(a, 0), stringArg(a, 1)));
+                });
+        r.register("zclass", "drop", ZType.STRING, ZType.VOID,
+                (a, c) -> {
+                    requireReflector(c);
+                    c.registry.reflector.dropClass(stringArg(a, 0));
+                    return null;
+                });
     }
 
     /** zdb 驱动桥接：Z 服务注册分发入口，Java JDBC 驱动与 Z 内存库双向互通。 */

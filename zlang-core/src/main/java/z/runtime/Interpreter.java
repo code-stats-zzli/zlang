@@ -285,6 +285,12 @@ public final class Interpreter {
         for (Ast.MethodDecl f : decl.functions) functions.put(f.name, f);
     }
 
+    /** 删除动态类定义。 */
+    public void removeClass(String qualifiedName) {
+        classes.remove(qualifiedName);
+        directParents.remove(qualifiedName);
+    }
+
     /** 在持久全局环境上增量执行语句，返回最后一条表达式语句的值。 */
     public Object evalRepl(List<Ast.Stmt> statements) {
         Object last = null;

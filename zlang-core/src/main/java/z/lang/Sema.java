@@ -2277,6 +2277,18 @@ public final class Sema {
             }
         }
 
+        /** 删除动态类及其父类/短名索引。 */
+        public void removeClass(String qualifiedName) {
+            sema.classes.remove(qualifiedName);
+            sema.parentMap.remove(qualifiedName);
+            String shortName = qualifiedName.substring(qualifiedName.lastIndexOf('.') + 1);
+            List<String> shorts = sema.shortNames.get(shortName);
+            if (shorts != null) {
+                shorts.remove(qualifiedName);
+                if (shorts.isEmpty()) sema.shortNames.remove(shortName);
+            }
+        }
+
         /** 为宿主绑定的对象声明会话全局变量类型。 */
         public void defineGlobal(String name, ZType type) {
             globalEnv.define(name, type);

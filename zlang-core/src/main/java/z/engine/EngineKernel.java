@@ -52,6 +52,7 @@ final class EngineKernel {
     private ZbcLibrary library = ZbcLibrary.empty();
     private DependencyCache dependencies;
     private Sema.Session replSession;
+    private NativeRegistry natives;
 
     EngineKernel(Consumer<String> output) {
         this(output, null, null, null, null, false);
@@ -185,27 +186,10 @@ final class EngineKernel {
                 storeSupplier, bridgeRef::get, staticStore, gate, base);
         NativeRegistry threadAware = threads.natives();
         threadAware.setAnnotations(buildAnnotations(merged, libs));
+        natives = threadAware;
         List<Ast.ClassDecl> allSigs = new ArrayList<>(merged.classes);
         allSigs.addAll(libs.signatures());
-        threadAware.setTypeFields(NativeRegistry.typeFieldsOf(allSigs));
-        Map<String, List<String>> methodNames = new LinkedHashMap<>();
-        Map<String, List<String>> memberNames = new LinkedHashMap<>();
-        Map<String, String> returnTypes = new LinkedHashMap<>();
-        for (Ast.ClassDecl c : allSigs) {
-            java.util.Set<String> methods = new java.util.TreeSet<>();
-            for (Ast.MethodDecl m : c.methods) {
-                if ("<clinit>".equals(m.name)) continue;
-                methods.add(m.name);
-                if (m.returnType != null) {
-                    returnTypes.put(c.qualifiedName() + "#" + m.name, m.returnType.descriptor());
-                }
-            }
-            methodNames.put(c.qualifiedName(), new ArrayList<>(methods));
-            java.util.Set<String> fields = new java.util.TreeSet<>();
-            for (Ast.FieldDecl f : c.fields) fields.add(f.name);
-            memberNames.put(c.qualifiedName(), new ArrayList<>(fields));
-        }
-        threadAware.setReflectMetadata(methodNames, memberNames, returnTypes);
+        refreshReflectMetadata(threadAware, allSigs);
         java.util.concurrent.atomic.AtomicReference<Interpreter> interpRef =
                 new java.util.concurrent.atomic.AtomicReference<>();
         Map<String, Bytecode.ClassCode> vmLibrary =
@@ -320,6 +304,12 @@ final class EngineKernel {
                 if (interp == null) throw new IllegalStateException("引擎尚未就绪");
                 return interp.callStatic(full == null ? className : full, methodName, args);
             }
+            @Override public String replaceClass(String className, String source) {
+                return replaceSingleClass(className, source);
+            }
+            @Override public void dropClass(String className) {
+                dropSingleClass(className);
+            }
         });
         Interpreter next = new Interpreter(merged, output, nextHeap, effectiveCount,
                 storeSupplier, threadAware, bridge, staticStore);
@@ -335,41 +325,7 @@ final class EngineKernel {
     private static AnnotationStore buildAnnotations(Ast.Program merged, ZbcLibrary libs) {
         AnnotationStore store = new AnnotationStore();
         java.util.Set<String> sourceRetained = Compiler.sourceRetainedAnnotations(merged.classes);
-        for (Ast.ClassDecl c : merged.classes) {
-            Map<String, Map<String, Map<String, Object>>> methods = new LinkedHashMap<>();
-            Map<String, Map<String, Map<String, Object>>> params = new LinkedHashMap<>();
-            for (Ast.MethodDecl m : c.methods) {
-                if ("<clinit>".equals(m.name)) continue;
-                Map<String, Map<String, Object>> data = Compiler.annotationData(m.annotations, sourceRetained);
-                if (!data.isEmpty()) methods.put(m.name, data);
-                for (int i = 0; i < m.params.size(); i++) {
-                    Map<String, Map<String, Object>> pd =
-                            Compiler.annotationData(m.params.get(i).annotations, sourceRetained);
-                    if (!pd.containsKey("Param")) {
-                        Map<String, Object> synthetic = new LinkedHashMap<>();
-                        synthetic.put("value", m.params.get(i).name);
-                        pd.put("Param", synthetic);
-                    }
-                    if (!pd.isEmpty()) params.put(m.name + "@" + i, pd);
-                }
-            }
-            Map<String, Map<String, Map<String, Object>>> fields = new LinkedHashMap<>();
-            for (Ast.FieldDecl f : c.fields) {
-                Map<String, Map<String, Object>> data = Compiler.annotationData(f.annotations, sourceRetained);
-                if (!data.isEmpty()) fields.put(f.name, data);
-            }
-            store.register(c.qualifiedName(),
-                    Compiler.annotationData(c.annotations, sourceRetained), methods, fields, params);
-            if (c.isAnnotation) {
-                Map<String, Object> defaults = new LinkedHashMap<>();
-                for (Ast.MethodDecl m : c.methods) {
-                    if (m.annotationDefault != null) {
-                        defaults.put(m.name, Compiler.annotationValue(m.annotationDefault));
-                    }
-                }
-                store.registerDefaults(c.qualifiedName(), defaults);
-            }
-        }
+        for (Ast.ClassDecl c : merged.classes) registerClassAnnotations(store, c, sourceRetained);
         for (Bytecode.ClassCode cc : libs.classes().values()) {
             Map<String, Map<String, Map<String, Object>>> methods = new LinkedHashMap<>();
             Map<String, Map<String, Map<String, Object>>> params = new LinkedHashMap<>();
@@ -405,6 +361,67 @@ final class EngineKernel {
             if (cc.isAnnotation) store.registerDefaults(cc.name, cc.annotationDefaults);
         }
         return store;
+    }
+
+    /** 把一个源码类的类/方法/字段/形参注解注册到运行期注解视图。 */
+    private static void registerClassAnnotations(AnnotationStore store, Ast.ClassDecl c,
+                                                 java.util.Set<String> sourceRetained) {
+        Map<String, Map<String, Map<String, Object>>> methods = new LinkedHashMap<>();
+        Map<String, Map<String, Map<String, Object>>> params = new LinkedHashMap<>();
+        for (Ast.MethodDecl m : c.methods) {
+            if ("<clinit>".equals(m.name)) continue;
+            Map<String, Map<String, Object>> data = Compiler.annotationData(m.annotations, sourceRetained);
+            if (!data.isEmpty()) methods.put(m.name, data);
+            for (int i = 0; i < m.params.size(); i++) {
+                Map<String, Map<String, Object>> pd =
+                        Compiler.annotationData(m.params.get(i).annotations, sourceRetained);
+                if (!pd.containsKey("Param")) {
+                    Map<String, Object> synthetic = new LinkedHashMap<>();
+                    synthetic.put("value", m.params.get(i).name);
+                    pd.put("Param", synthetic);
+                }
+                if (!pd.isEmpty()) params.put(m.name + "@" + i, pd);
+            }
+        }
+        Map<String, Map<String, Map<String, Object>>> fields = new LinkedHashMap<>();
+        for (Ast.FieldDecl f : c.fields) {
+            Map<String, Map<String, Object>> data = Compiler.annotationData(f.annotations, sourceRetained);
+            if (!data.isEmpty()) fields.put(f.name, data);
+        }
+        store.register(c.qualifiedName(),
+                Compiler.annotationData(c.annotations, sourceRetained), methods, fields, params);
+        if (c.isAnnotation) {
+            Map<String, Object> defaults = new LinkedHashMap<>();
+            for (Ast.MethodDecl m : c.methods) {
+                if (m.annotationDefault != null) {
+                    defaults.put(m.name, Compiler.annotationValue(m.annotationDefault));
+                }
+            }
+            store.registerDefaults(c.qualifiedName(), defaults);
+        }
+    }
+
+    /** 刷新受限反射元数据（字段、方法名、成员名、返回类型），供发布后 Z 层 ReflectUtil 查询。 */
+    private static void refreshReflectMetadata(NativeRegistry natives, List<Ast.ClassDecl> allSigs) {
+        natives.setTypeFields(NativeRegistry.typeFieldsOf(allSigs));
+        Map<String, List<String>> methodNames = new LinkedHashMap<>();
+        Map<String, List<String>> memberNames = new LinkedHashMap<>();
+        Map<String, String> returnTypes = new LinkedHashMap<>();
+        for (Ast.ClassDecl c : allSigs) {
+            java.util.Set<String> methods = new java.util.TreeSet<>();
+            for (Ast.MethodDecl m : c.methods) {
+                if ("<clinit>".equals(m.name)) continue;
+                methods.add(m.name);
+                if (m.returnType != null) {
+                    returnTypes.put(c.qualifiedName() + "#" + m.name, m.returnType.descriptor());
+                }
+            }
+            methodNames.put(c.qualifiedName(), new ArrayList<>(methods));
+            java.util.Set<String> fields = new java.util.TreeSet<>();
+            for (Ast.FieldDecl f : c.fields) fields.add(f.name);
+            memberNames.put(c.qualifiedName(), new ArrayList<>(fields));
+        }
+        natives.setReflectMetadata(methodNames, memberNames, returnTypes);
     }
 
     Object runMain() {
@@ -586,6 +603,69 @@ final class EngineKernel {
         });
     }
 
+    /** 在当前引擎中原子替换单个类；语义校验失败时保留旧定义，成功时返回旧类源码。 */
+    String replaceSingleClass(String className, String source) {
+        if (className == null || className.trim().isEmpty()) throw new IllegalArgumentException("类名不能为空");
+        if (source == null || source.trim().isEmpty()) throw new IllegalArgumentException("类源码不能为空");
+        return gate.read(() -> {
+            requireLoaded();
+            Ast.Program parsed = Parser.parse(source);
+            if (parsed.classes.size() != 1) throw new IllegalArgumentException("一次只能替换一个类");
+            Ast.ClassDecl replacement = parsed.classes.get(0);
+            if (!replacement.name.equals(className) && !replacement.qualifiedName().equals(className)) {
+                throw new IllegalArgumentException("源码类名与目标类名不一致");
+            }
+            Ast.ClassDecl old = null;
+            for (Ast.ClassDecl c : program.classes) {
+                if (c.name.equals(className) || c.qualifiedName().equals(className)) { old = c; break; }
+            }
+            ensureReplSession().replaceClasses(Collections.singletonList(replacement));
+            interpreter.installDeclarations(new Ast.Program("", Collections.emptyList(),
+                    Collections.singletonList(replacement), Collections.emptyList(), Collections.emptyList()));
+            List<Ast.ClassDecl> merged = new ArrayList<>(program.classes);
+            merged.removeIf(c -> c.qualifiedName().equals(replacement.qualifiedName()));
+            merged.add(replacement);
+            program = new Ast.Program(program.packageName, program.imports, merged,
+                    program.functions, program.externs);
+            AnnotationStore annotations = natives.annotations();
+            annotations.remove(replacement.qualifiedName());
+            registerClassAnnotations(annotations, replacement,
+                    Compiler.sourceRetainedAnnotations(merged));
+            List<Ast.ClassDecl> allSigs = new ArrayList<>(merged);
+            allSigs.addAll(library.signatures());
+            refreshReflectMetadata(natives, allSigs);
+            if (old == null) return "";
+            String pkg = old.qualifiedName().contains(".")
+                    ? old.qualifiedName().substring(0, old.qualifiedName().lastIndexOf('.')) : "";
+            return (pkg.isEmpty() ? "" : "package " + pkg + ";\n")
+                    + z.interop.j8.JavaSourceEmitter.zClassSource(old);
+        });
+    }
+
+    /** 删除单个动态类；供新增类发布失败时回滚。 */
+    void dropSingleClass(String className) {
+        gate.read(() -> {
+            requireLoaded();
+            Ast.ClassDecl target = null;
+            for (Ast.ClassDecl c : program.classes) {
+                if (c.name.equals(className) || c.qualifiedName().equals(className)) { target = c; break; }
+            }
+            if (target == null) return null;
+            String qualifiedName = target.qualifiedName();
+            ensureReplSession().removeClass(qualifiedName);
+            interpreter.removeClass(qualifiedName);
+            List<Ast.ClassDecl> merged = new ArrayList<>(program.classes);
+            merged.removeIf(c -> c.qualifiedName().equals(qualifiedName));
+            program = new Ast.Program(program.packageName, program.imports, merged,
+                    program.functions, program.externs);
+            natives.annotations().remove(qualifiedName);
+            List<Ast.ClassDecl> allSigs = new ArrayList<>(merged);
+            allSigs.addAll(library.signatures());
+            refreshReflectMetadata(natives, allSigs);
+            return null;
+        });
+    }
+
     /** 触发一次对象标记-清除 GC，回收无根引用对象并同步清理统一对象表。 */
     void collect() {
         gate.write(() -> {
@@ -593,6 +673,8 @@ final class EngineKernel {
             return null;
         });
     }
+
+    AnnotationStore annotations() { return natives == null ? new AnnotationStore() : natives.annotations(); }
 
     int gcCount() { return heap == null ? 0 : heap.gcCount(); }
     int liveCount() { return heap == null ? 0 : heap.liveCount(); }

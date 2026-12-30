@@ -53,6 +53,16 @@ public final class AnnotationStore {
         }
     }
 
+    /** 移除单个类的注解元数据（含方法、字段与形参），用于运行期类替换或删除。 */
+    public void remove(String className) {
+        if (className == null) return;
+        classNames.remove(className);
+        String methodPrefix = className + "#";
+        String fieldPrefix = className + ".";
+        entries.keySet().removeIf(key -> key.equals(className)
+                || key.startsWith(methodPrefix) || key.startsWith(fieldPrefix));
+    }
+
     private void put(String key, Map<String, Map<String, Object>> annotations) {
         if (annotations == null || annotations.isEmpty()) return;
         Map<String, Map<String, Object>> copy = new LinkedHashMap<>();
