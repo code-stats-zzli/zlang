@@ -15,6 +15,7 @@
 | [Web 演示台](WEB-DEMO.md) | HTML/JS 演示台功能与 REST API 列表 |
 | [Z 语言推荐文章](RECOMMEND-ARTICLE.md) | 可发布的完整推荐稿：程序即 SQL 数据、严格语义事务、三段实跑与横向对比 |
 | [CSDN 推文稿](CSDN-POST.md) | 《Z 语言：第一门事务型静态语言（TSL，Transactional Static Language）》：发明动机、Spring 内嵌与 zlib 纯 Z Web 框架双实战、实现原理、横向对比、适用场景与缺点边界 |
+| [zlib 能力演示与推荐](ZLIB-DEMO-GUIDE.md) | Beta 之后第一个完整 Z 内部业务框架：能干什么、五个必看演示（含变更集事务发布与失败整体回滚）、核心机制速览与一键复现 |
 
 ## 贡献者
 
