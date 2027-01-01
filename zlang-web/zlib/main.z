@@ -1,0 +1,6 @@
+import z.spring.boot.SpringApplication;
+
+/** zlib 单独 z 入口：以 z.demo 为扫描根包启动 zlib 完整工作台。 */
+public static void main() {
+    SpringApplication.run("z.demo");
+}

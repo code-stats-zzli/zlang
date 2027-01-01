@@ -32,7 +32,7 @@ public static void testFrameworkService() {
 
     JsonValue tree = Json.parse(FrameworkService.sourceTree());
     Assert.assertTrue(tree.field("count").asInt() > 150, "应覆盖全量源码");
-    Assert.assertTrue(FrameworkService.sourceTree().contains("src/z/demo/framework/FrameworkService.z"));
+    Assert.assertTrue(FrameworkService.sourceTree().contains("src/main/z/z/demo/framework/FrameworkService.z"));
 
     JsonValue file = Json.parse(FrameworkService.readFile("dynamic/hello.z"));
     Assert.assertTrue(file.field("ok").asBool());

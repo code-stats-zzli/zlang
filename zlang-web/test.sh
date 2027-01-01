@@ -14,10 +14,10 @@ fi
 OUT="${ZLIB_TEST_OUT:-$ROOT/.zrun-test/lib}"
 mkdir -p "$OUT"
 
-EXPECTED=$(find "$ROOT/src/z" -type f -name '*.z' | wc -l)
+EXPECTED=$(find "$ROOT/src/main/z/z" -type f -name '*.z' | wc -l)
 # ZbcMain 目录模式单次 JVM 编译全部源码；--keep-going 写出已成功单元，类间签名来自 --lib，多轮直至收敛。
 for pass in 1 2 3 4 5; do
-  if LOG=$("$JAVA" -Dfile.encoding=UTF-8 -cp lib/z.jar z.compiler.ZbcMain "$ROOT/src/z" \
+  if LOG=$("$JAVA" -Dfile.encoding=UTF-8 -cp ../zlang-core/target/z.jar z.compiler.ZbcMain "$ROOT/src/main/z/z" \
       --out-dir "$OUT" --lib "$OUT" --stdlib --keep-going 2>&1); then
     RC=0
   else
@@ -36,4 +36,4 @@ for pass in 1 2 3 4 5; do
 done
 
 exec "$JAVA" -Dfile.encoding=UTF-8 -Dsun.stdout.encoding=UTF-8 -Dsun.stderr.encoding=UTF-8 \
-  -cp lib/z.jar z.engine.ZTestMain "$ROOT/tests" --stdlib --net --lib "$OUT" --fs-root "$ROOT"
+  -cp ../zlang-core/target/z.jar z.engine.ZTestMain "$ROOT/tests" --stdlib --net --lib "$OUT" --fs-root "$ROOT"

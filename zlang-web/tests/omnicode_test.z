@@ -45,7 +45,7 @@ public static void testOmniCode() {
 
     JsonValue projects = Json.parse(ProjectStore.listProjects());
     Assert.assertTrue(projects.asArray().size() >= 2, "应内置工作区");
-    JsonValue added = Json.parse(ProjectStore.addProject("omni_test", "src/z"));
+    JsonValue added = Json.parse(ProjectStore.addProject("omni_test", "src/main/z/z"));
     Assert.assertTrue(added.field("ok").asBool(), "应能新增工作区");
     int pid = added.field("id").asInt();
 

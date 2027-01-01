@@ -16,11 +16,11 @@ extern void zclass.dropAll(String classNamesJson);
 /** 变更集发布：无注解类可用、多类互相依赖原子提交、失败整体回滚。 */
 public static void testBusinessPublish() {
     SpringApplication.bootstrap("z.demo", new String[] { "--test" }, false);
-    String helperPath = "src/z/demo/business/BatchHelper.z";
-    String servicePath = "src/z/demo/business/BatchService.z";
-    String controllerPath = "src/z/demo/business/BatchController.z";
-    String plainPath = "src/z/demo/business/PlainProbe.z";
-    String taskPath = "src/z/demo/business/TaskService.z";
+    String helperPath = "src/main/z/z/demo/business/BatchHelper.z";
+    String servicePath = "src/main/z/z/demo/business/BatchService.z";
+    String controllerPath = "src/main/z/z/demo/business/BatchController.z";
+    String plainPath = "src/main/z/z/demo/business/PlainProbe.z";
+    String taskPath = "src/main/z/z/demo/business/TaskService.z";
     String originalTaskSource = Files.readString(taskPath);
     Files.delete(helperPath);
     Files.delete(servicePath);

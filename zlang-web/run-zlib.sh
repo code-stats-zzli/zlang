@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 启动 zlib Web 服务：Z 源码引擎 + --net 服务端 Socket + --fs-root 静态资源沙箱
+# zlib 单独 z 入口：提取内嵌标准库 + 编译 z 类库后独立运行 zlib/main.z
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
@@ -11,7 +11,10 @@ else
   JAVA="java"
 fi
 
-# 把当前 JVM 绝对路径与 Windows UTF-8 代码页前缀注入 Z 后端
+JAR="$ROOT/../zlang-core/target/z.jar"
+LIB="$ROOT/.zrun/lib"
+mkdir -p "$LIB"
+
 CMD_PREFIX=""
 if command -v cygpath >/dev/null 2>&1; then
   CMD_PREFIX="chcp 65001 >nul && "
@@ -22,5 +25,8 @@ else
   JAVA_FOR_Z="$JAVA"
 fi
 
-JAR="$ROOT/../zlang-core/target/z.jar"
-exec "$JAVA" -cp "$JAR" z.engine.Main src/main/z --stdlib --net --process --fs-root . --args "$JAVA_FOR_Z" "$CMD_PREFIX"
+python -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); open(sys.argv[2],'wb').write(z.read('z/stdlib/stdlib.zbc'))" "$JAR" "$LIB/stdlib.zbc"
+"$JAVA" -Dfile.encoding=UTF-8 -cp "$JAR" z.compiler.ZbcMain "$ROOT/src/main/z/z" \
+  --out-dir "$LIB" --lib "$LIB" --stdlib --keep-going
+exec "$JAVA" -cp "$JAR" z.engine.Main zlib/main.z --lib "$LIB" \
+  --net --process --fs-root . --args "$JAVA_FOR_Z" "$CMD_PREFIX"
