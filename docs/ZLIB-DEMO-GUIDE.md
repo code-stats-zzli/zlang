@@ -2,13 +2,15 @@
 
 > **zlib 完整地址：https://gitee.com/zhouzuoli/zlib** ｜ CSDN 完整推荐文：`zlib/docs/CSDN-zlib-推荐文章.md`（另附图片内嵌可直接粘贴版 `zlib/docs/CSDN-zlib-可直接粘贴.html`）
 >
-> 本文是 `zlang` 发布 `v0.9.2-beta` 之后，紧接着对「Z 内部项目能力」的演示与推荐：讲清楚 [`zlib`](https://gitee.com/zhouzuoli/zlib) **能干什么、演示什么、怎么复现**。数据基于 2026-12-31 `zlib` 主干（`e7fe95b`，运行工作台实测 48 个 HTTP 路由 / 16 个 IoC Bean / 169 个 Z 源码文件 / 185 个 AST 类 / 216 个内嵌标准类 / ZBC3 v10，`bash test.sh` 16/16 通过）。
+> 本文是 `zlang` 发布 `v0.9.2-beta` 之后，紧接着对「Z 内部项目能力」的演示与推荐：讲清楚 [`zlib`](https://gitee.com/zhouzuoli/zlib) **能干什么、演示什么、怎么复现**。数据基于 2027-01-01 最新主干（`zlib` `b98e21c`，运行工作台实测 88 个 HTTP 路由 / 18 个 IoC Bean / 181 个 `.z` 源码文件 / 198 个 AST 类 / 216 个内嵌标准类 / ZBC3 v10，`bash test.sh` 17/17 通过）。
+>
+> **最新迁移**：zlib 已完整迁入本仓库 `zlang-web`（`src/main/z` + `resources`，z main 默认、spring 兼容，zlib 保留独立 z 入口；OmniCode 界面与 `omni-code` 完全一致），详见 [`docs/ZLIB-MIGRATION.md`](ZLIB-MIGRATION.md)。
 
 ---
 
 ## 1 一句话定位：能干什么
 
-**zlib 是用 Z 语言自己写出来的完整轻量级 Web 业务框架**：Tomcat 式容器、Spring 式 IoC/MVC、分级日志、MyBatis 注解层、连接池、JDBC 与内存数据库 `zdb`，连同统一开发工作台，全部是 Z 源码（159 个 `src/**/*.z`），**没有任何 Java 业务代码，运行时只依赖一个 `lib/z.jar`**。
+**zlib 是用 Z 语言自己写出来的完整轻量级 Web 业务框架**：Tomcat 式容器、Spring 式 IoC/MVC、分级日志、MyBatis 注解层、连接池、JDBC 与内存数据库 `zdb`，连同统一开发工作台，全部是 Z 源码（169 个 `src/**/*.z`，含 11 个 OmniCode 类），**没有任何 Java 业务代码，运行时只依赖一个 `lib/z.jar`**。
 
 更重要的是，它把 `zlang` 的 TSL（事务型静态语言）语义接到了框架生命周期：
 

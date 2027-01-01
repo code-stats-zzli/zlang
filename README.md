@@ -52,10 +52,15 @@
 
 ```bash
 java -jar dev.zlang-zlang-core-0.9.2-beta.jar --help
-java -jar dev.zlang-zlang-web-demo-0.9.2-beta.jar
-# 浏览器打开 http://localhost:8080 →「内嵌」页签一键跑完 11 步实时改类；
-# 或点「导入 Jar」页签一键跑完 14 步 Java 8 及以下 jar 导入 → 改类 → 业务请求验证
+
+# zlang-web 双入口（默认以 z 为主，与 spring 入口共用 src/main/z 与 resources/）
+cd zlang-web
+bash run.sh            # 默认 z main 入口 → http://127.0.0.1:28080
+bash run-spring.sh     # spring 兼容入口（Spring 仅作宿主，业务仍由 Z 引擎执行）
+bash run-zlib.sh       # zlib 单独 z 入口
 ```
+
+当前 `zlang-web` 已迁入 [`zlib`](https://gitee.com/zhouzuoli/zlib) 的完整工作台与纯 Z OmniCode 原版界面，详见 [zlib 迁移到 zlang-web](docs/ZLIB-MIGRATION.md)。
 
 ![内嵌 tab：默认脚本 → SQL 改类 → 同一对象执行新代码](demos/screenshots/04-embed-live-reclass.png)
 
@@ -158,14 +163,14 @@ java -jar dev.zlang-zlang-web-demo-0.9.2-beta.jar
 | 包（Maven 坐标） | 发行 jar | 说明 |
 | --- | --- | --- |
 | `dev.zlang:zlang-core:0.9.2-beta` | `zlang-core/target/dev.zlang-zlang-core-0.9.2-beta.jar`（兼容别名 `z.jar`） | 零第三方依赖内核 fat jar，内嵌 214 个 Z 标准类；CLI / 嵌入式 `ZEmbed` |
-| `dev.zlang:zlang-web-demo:0.9.2-beta` | `zlang-web/target/dev.zlang-zlang-web-demo-0.9.2-beta.jar` | Spring Boot Web 演示台 fat jar，含「内嵌」与「导入 Jar」tab、全部 HTML/JS 与示例 jar 资源 |
+| `dev.zlang:zlang-web-demo:0.9.2-beta` | `zlang-web/target/dev.zlang-zlang-web-demo-0.9.2-beta.jar` | Spring 宿主兼容入口；主实现已迁入 `zlang-web/src/main/z` + `resources/`，默认以 z main 启动，见 [ZLIB-MIGRATION.md](docs/ZLIB-MIGRATION.md) |
 
 ```bash
 # 内核 CLI
 java -jar zlang-core/target/dev.zlang-zlang-core-0.9.2-beta.jar --help
 
-# Web 演示台（浏览器打开 http://localhost:8080 → 顶层「内嵌」页签）
-java -jar zlang-web/target/dev.zlang-zlang-web-demo-0.9.2-beta.jar
+# zlang-web（默认 z main 入口，浏览器打开 http://127.0.0.1:28080）
+cd zlang-web && bash run.sh
 ```
 
 从源码重建：`./mvnw clean verify`（产物与坐标由 [pom.xml](pom.xml) 统一定义）。
@@ -590,7 +595,7 @@ java -cp zlang-core/target/z.jar z.SourceMain examples/v2/main.z  # 源码直跑
 bash stdlib/test.sh                              # 61 个 Z 源码级标准库测试
 ```
 
-Windows PowerShell / CMD 使用 `.\mvnw.cmd clean verify`。Web 演示台：`java -jar zlang-web/target/dev.zlang-zlang-web-demo-0.9.2-beta.jar`，浏览器打开 `http://localhost:8080`。
+Windows PowerShell / CMD 使用 `.\mvnw.cmd clean verify`。当前 Web 工作台（双入口，默认 z main）：`cd zlang-web && bash run.sh` 或 `bash run-spring.sh`，浏览器打开 `http://127.0.0.1:28080`；详见 [ZLIB-MIGRATION.md](docs/ZLIB-MIGRATION.md)。历史「内嵌 / 导入 Jar」演示台接口已归档到 `zlang-web/legacy-java/`。
 
 ## Z 语言语法与 SQL 操作
 
@@ -646,6 +651,8 @@ java -jar zlang-core/target/dev.zlang-zlang-core-0.9.2-beta.jar --sql --dir .zru
 | Z + SQL 混输 / 嵌入式调用 / 已知边界 | [完整手册 · 第四～六章](docs/Z-SYNTAX-SQL-COOKBOOK.md) · [shell-session.zsh](examples/cookbook/shell-session.zsh) |
 
 ## Web 演示效果
+
+> 说明：以下为历史 zlang-web 演示台界面说明；当前 `zlang-web` 已迁移为 zlib 工作台 + 原版 OmniCode 界面，见 [docs/ZLIB-MIGRATION.md](docs/ZLIB-MIGRATION.md)。
 
 启动 Web 演示台后访问 `http://localhost:8080`，顶层提供「Z + SQL 交互终端」「运行态」「内嵌」「关于 Z」四个入口（详见 [docs/WEB-DEMO.md](docs/WEB-DEMO.md)）：
 
@@ -731,7 +738,7 @@ java -jar zlang-core/target/dev.zlang-zlang-core-0.9.2-beta.jar --sql --dir .zru
 
 > **机制速览**：zlang `zclass.commit/dropAll` 负责多类语义校验、原子安装、注解与反射元数据同步；zlib `BusinessPublisher` + `publishBatch` 负责 IoC 两阶段注册注入、路由重建与失败逆序恢复。完整步骤与命令见 **[zlib 能力演示与推荐指南](docs/ZLIB-DEMO-GUIDE.md)**，设计与边界见 `zlib/docs/BUSINESS-PUBLISH.md`，含可跳转目录的 CSDN 完整推荐文见 `zlib/docs/CSDN-zlib-推荐文章.md`（另附图片内嵌可直接粘贴版 `zlib/docs/CSDN-zlib-可直接粘贴.html`）。
 
-**依赖与同步**：`zlib` 主干配套 `zlang` 的 `v0.9.x` 主干（ZBC3 v10、216 个 Z 源码标准类内嵌于 `lib/z.jar`），与本仓库 `v0.9.2-beta`（ZBC3 v9、214 个标准类）**并非同一内核版本**；以 `zlib` 仓库自带的 `lib/z.jar` 为准，内核升级后执行 `bash sync-lib.sh ../zlang` 同步。
+**依赖与同步**：`zlib` 主干配套 `zlang` 的 `v0.9.x` 主干（ZBC3 v10、216 个 Z 源码标准类内嵌于 `lib/z.jar`）；现已将 zlib 全栈功能迁移到 `zlang-web/src/main/z` + `resources/`，与 `zlang-core/target/z.jar` 共用同一内核 jar。独立仓库仍可通过 `bash sync-lib.sh ../zlang` 同步内核。
 
 **启动**：解压发行包后 `bash run.sh`（Windows 双击 `run.bat` / IDEA 运行配置 `Zlib Web Demo`），访问 `http://127.0.0.1:28080`（需 `--net --process --fs-root .` 显式授权）。控制器、Bean、业务逻辑、DAO 乃至框架组件本身都是 Z 类，发布后继续由容器管理，校验失败整体回滚，服务不重启。
 
@@ -750,7 +757,7 @@ java -jar zlang-core/target/dev.zlang-zlang-core-0.9.2-beta.jar --sql --dir .zru
 | 提出概念 | **WWAIC**（Whole-Week AI Engineering，全周项目 AI 工程） | 一周内将项目完整上下文一次性交给 AI、直接生成可运行完整系统的开发范式，首个实证为 CodeStats | [CodeStats](https://gitee.com/zhouzuoli/code-stats) |
 | 项目 | **CodeStats** | 完全自研的轻量级 Java Web 平台：Mini Tomcat / Mini Spring / Mini MVC / Mini MyBatis，集成 zdb、zlang 运行态、MUCP、AI Agent、3D 可视化与工具台 | [code-stats](https://gitee.com/zhouzuoli/code-stats) |
 | 项目 | **Omni Agent**（omni-code） | Spring Boot 后端驱动的 Java Agent：77 项自有 `domain.action` 能力、分层记忆、对抗验证与结构化 AST 编辑 | [omni-code](https://gitee.com/zhouzuoli/omni-code) |
-| 项目 | **zlib** | `v0.9.1-beta` 已发版；最新主干 159 个 `.z`、48 个路由、`zlite + zedit` 6 页签工作台，变更集事务发布后仍被 IoC/MVC 管理且可整体回滚，仅依赖 `lib/z.jar` | [zlib](https://gitee.com/zhouzuoli/zlib) · [演示指南](docs/ZLIB-DEMO-GUIDE.md) |
+| 项目 | **zlib** | `v0.9.1-beta` 已发版；最新主干 181 个 `.z`、88 个路由、`zlite + zedit` 7 页签工作台 + 与 `omni-code` 完全一致的 OmniCode 界面，配置归拢 `resources/`，已迁入 `zlang-web`（z main 默认 / spring 兼容 / zlib 独立入口），见 [ZLIB-MIGRATION.md](docs/ZLIB-MIGRATION.md) | [zlib](https://gitee.com/zhouzuoli/zlib) · [演示指南](docs/ZLIB-DEMO-GUIDE.md) |
 | 项目 | **zedit** | 纯 JS 零依赖统一前端基座：模型驱动块级编辑器 + Agent 流式对话工作台 + 可视化组件，单文件 `zedit.min.js` | [zedit](https://gitee.com/zhouzuoli/zedit) |
 | 项目 | **zlite** | 纯 JS 类 Vue 响应式前端框架：模板编译、组件化、路由、71 个 UI 组件与 107 枚 SVG 图标，单文件 `zlite.min.js` | [zlite](https://gitee.com/zhouzuoli/zlite) |
 | 项目 | **zlang** | Z 语言内核、214 个 Z 源码标准类、`ZEmbed` 嵌入式与 Spring 内嵌实时改类演示、Web 演示台 | [zlang](https://gitee.com/zhouzuoli/zlang) |
