@@ -1,23 +1,16 @@
 package z.web;
 
-import org.springframework.boot.SpringApplication;
-import org.springframework.boot.autoconfigure.SpringBootApplication;
-
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 
 /**
- * Spring 兼容启动入口（双入口之一，默认以 z 为主）。
+ * 唯一启动入口：默认启动 Z 语言项目（z.engine.Main → src/main/z/main.z）。
  *
- * Spring 仅作宿主容器，不启动自身 Tomcat（spring.main.web-application-type=none）；
- * 全部业务、HTTP 路由与静态资源由 src/main/z 的纯 Z 引擎提供，
- * 与 z main 入口共用同一份 Z 源码、resources/ 配置和前端。
- *
- * 兼容 IDEA 直接运行：工作目录可能是 zlang 根目录、zlang-web 目录或 jar 所在目录，
- * 这里按候选路径自动定位 zlang-web 模块根（可用 -Dzlang.web.home 显式指定）。
+ * 不启动 Java Spring 容器；Spring 仅体现在 application.properties 等配置格式兼容，
+ * 由 Z 侧 z.spring.config.ConfigLoader 读取，业务、IoC、HTTP 路由全部由 Z 引擎提供。
+ * 兼容 IDEA 直接运行：自动按候选路径定位 zlang-web 模块根（可用 -Dzlang.web.home 显式指定）。
  */
-@SpringBootApplication
 public class ZWebApplication {
     public static void main(String[] args) {
         Path moduleRoot = locateModuleRoot();
@@ -26,7 +19,6 @@ public class ZWebApplication {
                 Files.exists(Paths.get(System.getProperty("java.home"), "bin", "java.exe"))
                         ? "java.exe" : "java");
 
-        SpringApplication.run(ZWebApplication.class, args);
         z.engine.Main.main(new String[] {
             base + java.io.File.separator + "src" + java.io.File.separator
                     + "main" + java.io.File.separator + "z",
@@ -62,7 +54,7 @@ public class ZWebApplication {
         try {
             Path loc = Paths.get(ZWebApplication.class.getProtectionDomain()
                     .getCodeSource().getLocation().toURI()).toAbsolutePath().normalize();
-            if (Files.isRegularFile(loc)) loc = loc.getParent(); // fat jar 所在目录
+            if (Files.isRegularFile(loc)) loc = loc.getParent(); // jar 所在目录
             if ("classes".equals(loc.getFileName().toString())) {
                 Path target = loc.getParent();
                 if (target != null && "target".equals(target.getFileName().toString())) {
