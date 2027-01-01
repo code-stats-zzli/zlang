@@ -1,5 +1,51 @@
 # Z 语言发行说明
 
+## v0.9.3-beta（当前版本）
+
+> 公开测试版（Beta）。组织标识 `dev.zlang`，版本 `0.9.3-beta`，ZBC3 v10，`z.stdlib 3.5.0`，216 个 Z 源码标准类；Git 标签 `v0.9.3-beta`。
+> **本版本核心：三种运行形态的真实场景演示 + 三个独立发行包 `zlang` / `web` / `zweb`**，全部基于当前仓库真实项目代码与运行态服务，附 4 张真实运行截图（详见 [三场景演示文档](docs/THREE-SCENARIOS.md)）。
+
+### 这次发行包含什么（三个包）
+
+| 包 | 文件 | 说明 |
+|---|---|---|
+| **zlang**（内核） | `dev.zlang-zlang-core-0.9.3-beta.jar`（兼容别名 `z.jar`） | 零第三方依赖内核 fat jar，内嵌 216 个 Z 标准类、ZBC3 v10；`ZEmbed` / `ZEngine` / CLI / TSL-J8 导入导出 |
+| **web**（三场景演示台） | `dev.zlang-zlang-web-embed-0.9.3-beta.jar` | Spring Boot Web 演示台（8080）：真实演示「① 内嵌脚本」「② 内嵌 Spring」，并真实探测「③ Z 语言服务自己」；含 `/embed/*` 与 `/api/scenarios/*` 真实接口、TSL-J8 示例 jar 与 4 张实拍截图 |
+| **zweb**（z + zlib + 前端整合包） | `dist/zweb-v0.9.3-beta.zip` | 解压即跑：`lib/z.jar` + `src/main/z/`（zlib 全栈纯 Z 实现）+ `resources/`（配置与 zlite/zedit/原版 OmniCode 前端）+ `run.sh`，**唯一 z main 入口**（28080），兼容 Spring 风格配置、不启动 Java Spring 容器 |
+| **整包** | `dist/zlang-v0.9.3-beta.zip`、`dist/web-v0.9.3-beta.zip`、`dist/zweb-v0.9.3-beta.zip`、`dist/zlang-suite-v0.9.3-beta.zip` | 独立包与整包均附 `SHA256SUMS.txt` 与启动脚本 |
+
+### v0.9.3-beta 相对 v0.9.2-beta 的主要变化
+
+- **三种运行形态真实演示**（`web/` 新模块 + `docs/THREE-SCENARIOS.md`）：
+  - **内嵌脚本**：`ZEmbedService` 执行 `embed-init.sql` 并固定持有 ZObject，SQL 实时改类 / 回滚后同一对象按新定义分派（`v1: hello ZLang` → `v2: 你好 ZLang` → `times(21)=42` → `ROLLBACK` 恢复）；
+  - **内嵌 Spring**：`ZEmbedController` + `ZScenarioController` 提供 `/embed/*` 与 `/api/scenarios/*` REST 边界，演示页「一键跑 Spring 内嵌链路」逐步展示 8 步真实请求与响应；
+  - **Z 语言服务自己**：`zweb` 由 `z.engine.Main` 单一入口运行纯 Z 全栈服务，88 路由 / 18 Bean / 182 `.z` / 13 项 OmniCode 能力，原版 `omni-code` 界面与 `Zedit.mountWorkbench` 完全一致；`web` 通过 `/api/scenarios/zweb/probe` 真实探测其运行态。
+- **zlib 全栈迁入 zlang-web**：IoC / MVC / MyBatis / 连接池 / JDBC / zdb / 动态业务变更集事务发布 / 统一工作台全部纯 Z 实现；配置与前端归拢 `zlang-web/resources/`，`sources.roots`、`business.root` 可配置；日志路径改为相对 fs-root 沙箱解析。
+- **单一入口收拢**：`zlang-web` 移除 Java Spring 容器启动，仅保留 `ZWebApplication` 转调 `z.engine.Main`，自动定位 `zlang-web` 模块根（IDEA 以仓库根为工作目录可直接运行）；Spring 仅体现在 `application.properties` 等配置格式兼容。
+
+### 快速启动
+
+```bash
+# 内核 CLI
+java -jar dev.zlang-zlang-core-0.9.3-beta.jar --help
+
+# Web 三场景演示台（8080）
+java -jar dev.zlang-zlang-web-embed-0.9.3-beta.jar
+# http://127.0.0.1:8080/?tab=overview
+
+# zweb 整合包（28080，z + zlib + 前端）
+cd zweb && bash run.sh
+# http://127.0.0.1:28080/
+```
+
+### 本版本验证结果
+
+- `./mvnw verify`：内核 249 + web 42 JUnit 用例通过；zlib 迁入的 Z 源码级测试 `zlang-web/test.sh` **17 通过, 0 失败**（169/169 类库单元）。
+- 真实服务验证：`/embed/info` → `mode=memory, classes=7, fixedOid=1`；`/embed/object/call` 改类前后返回 `v1: hello ZLang` → `v2: 你好 ZLang`；`/api/scenarios/zweb/probe` → `ok=true` 且 OmniCode 13 项能力；zweb `/api/framework/overview` → 88 路由 / 18 Bean / 182 `.z` / 198 AST 类。
+- 真实截图：`demos/screenshots/v093-00-overview.png`、`v093-01-embed-script.png`、`v093-02-embed-spring.png`、`v093-03-zweb-service.png`。
+
+---
+
 ## v0.9.2-beta（当前版本）
 
 > 公开测试版（Beta）。组织标识 `dev.zlang`，版本 `0.9.2-beta`，ZBC3 v9，`z.stdlib 3.5.0`，214 个 Z 源码标准类；Git 标签 `v0.9.2-beta`。**本版本核心新增 TSL-J8：Java 8 及以下 jar 加载与双向互操作**，自 `feat/tsl-java8` 分支合入 `master`；其余能力沿用 v0.9.1-beta（历史说明见下文）。
