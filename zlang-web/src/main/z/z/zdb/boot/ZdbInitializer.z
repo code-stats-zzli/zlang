@@ -1,0 +1,48 @@
+package z.zdb.boot;
+
+import z.log.core.Logger;
+import z.log.LoggerFactory;
+import z.spring.annotation.Component;
+import z.spring.boot.runner.ApplicationRunner;
+import z.util.JsonBuilder;
+import z.util.JsonUtil;
+import z.zdb.config.ZdbConfig;
+import z.zdb.service.ZdbService;
+import std.io.Files;
+import std.json.Json;
+import std.json.JsonValue;
+
+/** 启动期初始化 Z 语言内存数据库：注册桥接、打开默认库、执行建表脚本。 */
+@Component
+public class ZdbInitializer implements ApplicationRunner {
+    private Logger log = LoggerFactory.getLogger("z.zdb.boot");
+
+    public void run(String[] args) {
+        ZdbConfig config = new ZdbConfig();
+        if (!config.enabled()) {
+            this.log.info("zdb disabled by zdb.properties");
+            return;
+        }
+        String url = config.url();
+        String open = ZdbService.dispatch("open", new JsonBuilder().field("url", url).build());
+        if (!JsonUtil.parse(open).field("ok").asBool()) {
+            this.log.error("zdb 打开失败: " + open);
+            return;
+        }
+        String schema = config.schemaFile();
+        if (Files.exists(schema) && Files.isFile(schema)) {
+            String sql = Files.readString(schema);
+            String response = ZdbService.dispatch("execute",
+                    new JsonBuilder().field("url", url).field("sql", sql).build());
+            JsonValue parsed = JsonUtil.parse(response);
+            if (parsed.field("ok").asBool()) {
+                this.log.info("zdb schema 已加载: " + schema);
+            } else {
+                this.log.warn("zdb schema 加载跳过: " + JsonUtil.str(parsed, "error", ""));
+            }
+        }
+        String drivers = ZdbService.dispatch("drivers", "{}");
+        this.log.info("zdb initialized: backend=zdb, driver=" + config.driver()
+                + ", url=" + url + ", drivers=" + drivers);
+    }
+}

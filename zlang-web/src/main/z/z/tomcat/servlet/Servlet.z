@@ -1,0 +1,9 @@
+package z.tomcat.servlet;
+
+import z.tomcat.connector.Request;
+import z.tomcat.connector.Response;
+
+/** Servlet 契约：返回 null 表示不处理，交由容器后续组件接管。 */
+public interface Servlet {
+    Response service(Request request);
+}

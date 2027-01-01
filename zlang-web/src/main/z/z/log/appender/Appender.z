@@ -1,0 +1,60 @@
+package z.log.appender;
+
+import z.log.Level;
+import z.log.core.LogEvent;
+import z.log.filter.Filter;
+import z.log.filter.FilterResult;
+import z.log.layout.Layout;
+import z.log.layout.PatternLayout;
+import std.util.ArrayList;
+
+/** 日志输出器基类：name + Layout + Filter 链 + threshold，与 code-stats-dev Appender 对齐。 */
+public class Appender {
+    protected String name;
+    protected Layout layout;
+    protected ArrayList filters;
+    protected int threshold;
+
+    public Appender() {
+        this(new PatternLayout());
+    }
+
+    public Appender(Layout layout) {
+        this.name = "";
+        this.layout = layout == null ? new PatternLayout() : layout;
+        this.filters = new ArrayList();
+        this.threshold = Level.TRACE;
+    }
+
+    public void setName(String name) { this.name = name; }
+    public String name() { return this.name; }
+    public void setLayout(Layout layout) {
+        this.layout = layout == null ? new PatternLayout() : layout;
+    }
+    public Layout layout() { return this.layout; }
+    public void setThreshold(int level) { this.threshold = level; }
+    public void addFilter(Filter filter) { this.filters.add(filter); }
+
+    public void doAppend(LogEvent event) {
+        if (!Level.isGreaterOrEqual(event.level(), this.threshold)) return;
+        int i = 0;
+        while (i < this.filters.size()) {
+            Filter filter = (Filter) this.filters.get(i);
+            int result = filter.decide(event);
+            if (result == FilterResult.DENY) return;
+            if (result == FilterResult.ACCEPT) break;
+            i = i + 1;
+        }
+        this.append(event);
+    }
+
+    public String format(LogEvent event) {
+        return this.layout.format(event);
+    }
+
+    public void append(LogEvent event) {
+    }
+
+    public void close() {
+    }
+}

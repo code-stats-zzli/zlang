@@ -1,0 +1,16 @@
+import std.json.Json;
+import std.json.JsonValue;
+
+/** 动态新增业务示例：无需重启，保存后即可 GET/POST /api/business/hello 调用。 */
+public static String handle(String args) {
+    JsonValue input = Json.parse(args);
+    String name = input.field("name").isNull() ? "zlib" : input.field("name").asString();
+    int times = input.field("times").isNull() ? 1 : input.field("times").asInt();
+    if (times < 1) times = 1;
+    return "{\"ok\":true,\"greeting\":\"Hello, " + name + "!\",\"times\":" + times
+            + ",\"engine\":\"zlite + zedit + zlang\"}";
+}
+
+public static void main() {
+    print(handle("{\"name\":\"zlib\",\"times\":2}"));
+}

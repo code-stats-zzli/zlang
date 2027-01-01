@@ -1,0 +1,21 @@
+package z.zdb.sql.lexer;
+
+/** SQL 词法记号类型。 */
+public class TokenType {
+    public static final int EOF = 0;
+    public static final int KEYWORD = 1;
+    public static final int IDENT = 2;
+    public static final int INT_LIT = 3;
+    public static final int STR_LIT = 4;
+    public static final int LPAREN = 5;
+    public static final int RPAREN = 6;
+    public static final int COMMA = 7;
+    public static final int STAR = 8;
+    public static final int SEMI = 9;
+    public static final int EQ = 10;
+    public static final int NE = 11;
+    public static final int LT = 12;
+    public static final int GT = 13;
+    public static final int LE = 14;
+    public static final int GE = 15;
+}

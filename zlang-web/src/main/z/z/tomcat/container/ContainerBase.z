@@ -1,0 +1,101 @@
+package z.tomcat.container;
+
+import z.tomcat.core.LifecycleState;
+import z.tomcat.core.LifecycleEvent;
+import z.tomcat.core.LifecycleListener;
+import z.log.core.Logger;
+import z.log.LoggerFactory;
+import z.util.TimeUtil;
+import std.util.ArrayList;
+
+/** 容器基类：维护父子关系、生命周期状态与监听器，启停按层级向下传播。 */
+public class ContainerBase implements Container {
+    protected String name;
+    protected Container parent;
+    protected ArrayList childList;
+    protected ArrayList listeners;
+    protected String state;
+    protected Logger log;
+
+    public ContainerBase(String name) {
+        this.name = name;
+        this.parent = null;
+        this.childList = new ArrayList();
+        this.listeners = new ArrayList();
+        this.state = LifecycleState.NEW;
+        this.log = LoggerFactory.getLogger("z.tomcat.container");
+    }
+
+    public String name() { return this.name; }
+    public Container parent() { return this.parent; }
+    public void setParent(Container parent) { this.parent = parent; }
+    public String state() { return this.state; }
+
+    public void addChild(Container child) {
+        child.setParent(this);
+        this.childList.add(child);
+    }
+
+    public Container[] children() {
+        Container[] out = new Container[this.childList.size()];
+        int i = 0;
+        while (i < this.childList.size()) {
+            out[i] = (Container) this.childList.get(i);
+            i = i + 1;
+        }
+        return out;
+    }
+
+    public void addLifecycleListener(LifecycleListener listener) {
+        this.listeners.add(listener);
+    }
+
+    protected void fireEvent(String type) {
+        LifecycleEvent event = new LifecycleEvent(type, this.name, TimeUtil.nowMillis());
+        int i = 0;
+        while (i < this.listeners.size()) {
+            ((LifecycleListener) this.listeners.get(i)).lifecycleEvent(event);
+            i = i + 1;
+        }
+    }
+
+    public void init() {
+        this.state = LifecycleState.INITIALIZED;
+        this.fireEvent("INIT");
+        int i = 0;
+        while (i < this.childList.size()) {
+            ((Container) this.childList.get(i)).init();
+            i = i + 1;
+        }
+    }
+
+    public void start() {
+        this.state = LifecycleState.STARTING;
+        this.fireEvent("BEFORE_START");
+        int i = 0;
+        while (i < this.childList.size()) {
+            ((Container) this.childList.get(i)).start();
+            i = i + 1;
+        }
+        this.state = LifecycleState.STARTED;
+        this.fireEvent("START");
+        this.log.info(this.name + " started [" + this.state + "]");
+    }
+
+    public void stop() {
+        this.state = LifecycleState.STOPPING;
+        int i = this.childList.size() - 1;
+        while (i >= 0) {
+            ((Container) this.childList.get(i)).stop();
+            i = i - 1;
+        }
+        this.state = LifecycleState.STOPPED;
+        this.fireEvent("STOP");
+    }
+
+    public void destroy() {
+        this.stop();
+        this.state = LifecycleState.DESTROYED;
+        this.fireEvent("DESTROY");
+    }
+}

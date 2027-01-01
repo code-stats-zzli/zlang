@@ -1,0 +1,27 @@
+package z.zdb.sql.lexer;
+
+/** 单个 SQL Token：类型、文本与源码位置。 */
+public class Token {
+    private int type;
+    private String text;
+    private int pos;
+
+    public Token(int type, String text, int pos) {
+        this.type = type;
+        this.text = text;
+        this.pos = pos;
+    }
+
+    public int type() { return this.type; }
+    public String text() { return this.text; }
+    public int pos() { return this.pos; }
+
+    public boolean is(int type) { return this.type == type; }
+    public boolean isKeyword(String word) {
+        return this.type == TokenType.KEYWORD && this.text.equals(word.toUpper());
+    }
+
+    public String toString() {
+        return this.text + "@" + this.pos;
+    }
+}

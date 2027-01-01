@@ -1,0 +1,5 @@
+package z.spring.mybatis.annotation;
+
+/** 标记 Mapper 接口，由 MapperRegistry 创建动态代理并注册为 IOC Bean。 */
+public @interface Mapper {
+}

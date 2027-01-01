@@ -1,0 +1,143 @@
+package z.zdb.common;
+
+import std.lang.Boolean;
+import std.lang.Integer;
+import std.lang.Long;
+
+extern String object.typeOf(Object value);
+extern String object.toString(Object value);
+
+/**
+ * 类型化值封装：type + 规范化文本 data，负责比较与类型转换（0.1.0 不支持 NULL）。
+ * Z 引擎中以此方式保存原生值，可直接参与 JSON 序列化与 JDBC 文本协议。
+ */
+public class Value {
+    private int type;
+    private String data;
+
+    private Value(int type, String data) {
+        if (data == null) throw new ZdbException("Value 的 data 不能为 null（0.1.0 不支持 NULL）");
+        this.type = type;
+        this.data = data;
+    }
+
+    public static Value ofInt(int v) { return new Value(DataType.INT, Integer.toString(v)); }
+    public static Value ofLong(long v) { return new Value(DataType.BIGINT, Long.toString(v)); }
+    public static Value ofVarchar(String v) { return new Value(DataType.VARCHAR, v); }
+    public static Value ofBoolean(boolean v) {
+        return new Value(DataType.BOOLEAN, v ? "true" : "false");
+    }
+    public static Value ofNull() {
+        return new Value(DataType.NULL, "");
+    }
+    public boolean isNull() { return this.type == DataType.NULL; }
+
+    public static Value ofObject(Object o) {
+        if (o == null) throw new ZdbException("无法推断 null 值的类型");
+        String kind = object.typeOf(o);
+        if (kind.equals("int") || kind.equals("Integer")) {
+            return ofInt(Integer.parseInt(object.toString(o)));
+        }
+        if (kind.equals("long") || kind.equals("Long")) {
+            return ofLong(Long.parse(object.toString(o)));
+        }
+        if (kind.equals("boolean") || kind.equals("Boolean")) {
+            return ofBoolean(Boolean.parseBoolean(object.toString(o)));
+        }
+        if (kind.equals("String")) return ofVarchar((String) o);
+        if (kind.equals("Value")) return (Value) o;
+        throw new ZdbException("无法推断值的类型: " + kind);
+    }
+
+    public static Value parse(int type, String text) {
+        String value = text.trim();
+        if (type == DataType.INT) {
+            try { return ofInt(Integer.parseInt(value)); }
+            catch (Exception e) { throw new ZdbException("无法把 '" + text + "' 解析为 INT"); }
+        }
+        if (type == DataType.BIGINT) {
+            try { return ofLong(Long.parse(value)); }
+            catch (Exception e) { throw new ZdbException("无法把 '" + text + "' 解析为 BIGINT"); }
+        }
+        if (type == DataType.VARCHAR) return ofVarchar(text);
+        if (type == DataType.BOOLEAN) {
+            String upper = value.toUpper();
+            if (upper.equals("TRUE")) return ofBoolean(true);
+            if (upper.equals("FALSE")) return ofBoolean(false);
+            throw new ZdbException("无法把 '" + text + "' 解析为 BOOLEAN");
+        }
+        if (type == DataType.NULL) return ofNull();
+        throw new ZdbException("不支持的类型: " + DataType.name(type));
+    }
+
+    public int type() { return this.type; }
+    public String data() { return this.data; }
+    public int asInt() { return Integer.parseInt(this.data); }
+    public long asLong() { return Long.parse(this.data); }
+    public String asString() { return this.data; }
+    public boolean asBoolean() { return this.data.equals("true"); }
+
+    /** JDBC 传输用 Java 原生对象文本。 */
+    public String nativeText() {
+        if (this.type == DataType.VARCHAR) return this.data;
+        return this.data;
+    }
+
+    public Value castTo(int target) {
+        if (this.type == target || this.isNull()) return this;
+        if (DataType.isNumeric(this.type) && DataType.isNumeric(target)) {
+            return target == DataType.INT ? ofInt(this.asInt()) : ofLong(this.asLong());
+        }
+        throw new ZdbException("不能把 " + DataType.name(this.type) + " 转换为 " + DataType.name(target));
+    }
+
+    public int compareTo(Value other) {
+        if (other == null) throw new ZdbException("不能与 null Value 比较");
+        if (this.isNull() || other.isNull()) {
+            if (this.isNull() && other.isNull()) return 0;
+            return this.isNull() ? -1 : 1;
+        }
+        if (DataType.isNumeric(this.type) && DataType.isNumeric(other.type)) {
+            long a = this.asLong();
+            long b = other.asLong();
+            if (a < b) return -1;
+            if (a > b) return 1;
+            return 0;
+        }
+        if (this.type != other.type) {
+            throw new ZdbException("类型不匹配，无法比较: "
+                    + DataType.name(this.type) + " vs " + DataType.name(other.type));
+        }
+        if (this.type == DataType.VARCHAR) return this.data.compareTo(other.data);
+        if (this.type == DataType.BOOLEAN) {
+            boolean a = this.asBoolean();
+            boolean b = other.asBoolean();
+            if (a == b) return 0;
+            return a ? 1 : -1;
+        }
+        throw new ZdbException("不可比较的类型: " + DataType.name(this.type));
+    }
+
+    public boolean equalsValue(Value other) {
+        if (other == null) return false;
+        if (this.isNull() || other.isNull()) return this.isNull() && other.isNull();
+        if (DataType.isNumeric(this.type) && DataType.isNumeric(other.type)) {
+            return this.asLong() == other.asLong();
+        }
+        return this.type == other.type && this.data.equals(other.data);
+    }
+
+    public String display() {
+        if (this.isNull()) return "NULL";
+        if (this.type == DataType.BOOLEAN) return this.asBoolean() ? "true" : "false";
+        if (this.type == DataType.INT) return Integer.toString(this.asInt());
+        if (this.type == DataType.BIGINT) return Long.toString(this.asLong());
+        return this.data;
+    }
+
+    public String toString() {
+        if (this.isNull()) return "NULL";
+        if (this.type == DataType.VARCHAR) return "'" + this.data + "'";
+        return this.display();
+    }
+}

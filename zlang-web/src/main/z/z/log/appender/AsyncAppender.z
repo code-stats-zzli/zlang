@@ -1,0 +1,40 @@
+package z.log.appender;
+
+import z.log.Level;
+import z.log.core.LogEvent;
+import std.util.ArrayList;
+
+/**
+ * 异步输出器：Z 引擎为单线程求值模型，采用有界缓冲队列批量刷新到 delegate，
+ * 队列满时丢弃并告警，避免阻塞请求线程；close 时强制刷空。
+ */
+public class AsyncAppender extends Appender {
+    private static ArrayList queue = new ArrayList();
+    private Appender delegate;
+    private int queueSize;
+
+    public AsyncAppender(Appender delegate, int queueSize) {
+        super();
+        this.delegate = delegate;
+        this.queueSize = queueSize > 0 ? queueSize : 256;
+    }
+
+    public void append(LogEvent event) {
+        queue.add(event);
+        if (queue.size() >= this.queueSize) this.flush();
+    }
+
+    public void flush() {
+        int i = 0;
+        while (i < queue.size()) {
+            this.delegate.doAppend((LogEvent) queue.get(i));
+            i = i + 1;
+        }
+        queue = new ArrayList();
+    }
+
+    public void close() {
+        this.flush();
+        this.delegate.close();
+    }
+}

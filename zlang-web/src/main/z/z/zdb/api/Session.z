@@ -1,0 +1,53 @@
+package z.zdb.api;
+
+import z.zdb.engine.DatabaseEngine;
+import z.zdb.sql.exec.Executor;
+import z.zdb.sql.lexer.Lexer;
+import z.zdb.sql.parser.Parser;
+import z.zdb.sql.ast.Statement;
+import z.zdb.txn.Transaction;
+import std.util.ArrayList;
+
+/** 会话门面：解析分号分隔的多条 SQL 并顺序执行，共享显式事务状态。 */
+public class Session {
+    private DatabaseEngine engine;
+    private Executor executor;
+    private boolean closed;
+
+    public Session(DatabaseEngine engine) {
+        this.engine = engine;
+        this.executor = new Executor(engine);
+        this.closed = false;
+    }
+
+    public boolean isClosed() { return this.closed; }
+    public boolean inTransaction() {
+        return this.engine.transactionManager().current() != null;
+    }
+
+    public ArrayList executeAll(String sql) {
+        if (this.closed) throw new RuntimeException("会话已关闭");
+        ArrayList results = new ArrayList();
+        Parser parser = new Parser(new Lexer(sql));
+        ArrayList statements = parser.parseAll();
+        int i = 0;
+        while (i < statements.size()) {
+            results.add(this.executor.execute((Statement) statements.get(i)));
+            i = i + 1;
+        }
+        return results;
+    }
+
+    public ResultSet execute(String sql) {
+        ArrayList results = this.executeAll(sql);
+        if (results.size() == 0) return ResultSet.empty(-1);
+        return (ResultSet) results.get(results.size() - 1);
+    }
+
+    public void close() {
+        if (this.closed) return;
+        Transaction txn = this.engine.transactionManager().current();
+        if (txn != null) this.engine.transactionManager().rollback(txn);
+        this.closed = true;
+    }
+}

@@ -1,0 +1,103 @@
+package z.spring.beans.factory;
+
+import std.util.HashMap;
+import z.util.MapUtil;
+import z.util.StringUtil;
+import z.util.ReflectUtil;
+
+/** 默认可列举 Bean 工厂：维护 BeanDefinition 注册表与单例缓存，支持按名称/类型查找。 */
+public class DefaultListableBeanFactory implements BeanFactory {
+    private HashMap<String, BeanDefinition> definitions;
+    private HashMap<String, Object> singletons;
+
+    public DefaultListableBeanFactory() {
+        this.definitions = new HashMap<String, BeanDefinition>();
+        this.singletons = new HashMap<String, Object>();
+    }
+
+    public void registerBeanDefinition(BeanDefinition definition) {
+        this.definitions.put(definition.name(), definition);
+    }
+
+    public BeanDefinition definition(String name) {
+        return (BeanDefinition) this.definitions.get(name);
+    }
+
+    public BeanDefinition[] definitions() {
+        Object[] raw = this.definitions.values();
+        BeanDefinition[] out = new BeanDefinition[raw.length];
+        int i = 0;
+        while (i < raw.length) {
+            out[i] = (BeanDefinition) raw[i];
+            i = i + 1;
+        }
+        return out;
+    }
+
+    public void removeBeanDefinition(String name) {
+        this.definitions.remove(name);
+        this.singletons.remove(name);
+    }
+
+    /** 按类名查找 BeanDefinition，用于发布后更新 Controller 路由。 */
+    public BeanDefinition definitionByClass(String className) {
+        BeanDefinition[] all = this.definitions();
+        int i = 0;
+        while (i < all.length) {
+            if (all[i].className().equals(className)) return all[i];
+            i = i + 1;
+        }
+        return null;
+    }
+
+    public boolean containsBean(String name) {
+        return this.definitions.containsKey(name);
+    }
+
+    public String[] beanNames() {
+        return MapUtil.keysAsStrings(this.definitions);
+    }
+
+    public Object getBean(String name) {
+        if (StringUtil.isEmpty(name)) return null;
+        Object singleton = this.singletons.get(name);
+        if (singleton != null) return singleton;
+        BeanDefinition def = this.definition(name);
+        if (def == null) return null;
+        return def.instance();
+    }
+
+    public void registerSingleton(String name, Object instance) {
+        this.singletons.put(name, instance);
+        BeanDefinition def = this.definition(name);
+        if (def != null) def.setInstance(instance);
+    }
+
+    public Object getBeanByType(String className) {
+        if (StringUtil.isEmpty(className)) return null;
+        BeanDefinition[] all = this.definitions();
+        int i = 0;
+        while (i < all.length) {
+            if (all[i].className().equals(className) && all[i].instance() != null) {
+                return all[i].instance();
+            }
+            i = i + 1;
+        }
+        String simple = ReflectUtil.simpleName(className);
+        i = 0;
+        BeanDefinition fallback = null;
+        while (i < all.length) {
+            if (this.sameType(all[i].className(), className, simple) && all[i].instance() != null) {
+                if (all[i].primary()) return all[i].instance();
+                if (fallback == null) fallback = all[i];
+            }
+            i = i + 1;
+        }
+        return fallback == null ? null : fallback.instance();
+    }
+
+    private boolean sameType(String actual, String expected, String expectedSimple) {
+        if (actual.equals(expected) || actual.equals(expectedSimple)) return true;
+        return actual.endsWith("." + expectedSimple);
+    }
+}

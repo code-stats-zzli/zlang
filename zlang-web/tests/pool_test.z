@@ -1,0 +1,53 @@
+import z.spring.jdbc.DataSourceUtils;
+import z.spring.pool.PooledConnection;
+import z.spring.pool.SimpleDataSource;
+import z.zdb.service.ZdbService;
+import std.test.Assert;
+import std.util.HashMap;
+
+extern long jdbc.prepare(long handle, String sql);
+extern void jdbc.setObject(long stmt, int index, Object value);
+extern String jdbc.execute(long stmt);
+extern void jdbc.closeStatement(long stmt);
+
+/** 验证连接池预热、借还复用、上限与 DataSourceUtils 统计。 */
+public static void testSimpleDataSourcePool() {
+    // 触发 ZdbService 静态块，注册 Java JDBC -> Z 内存库 桥接
+    ZdbService.dispatch("drivers", "{}");
+
+    HashMap stats = DataSourceUtils.getPoolStats();
+    Assert.assertEquals("2", String.valueOf(stats.get("idle")), "minIdle=2 预热");
+    Assert.assertEquals("10", String.valueOf(stats.get("max")), "maxActive=10");
+
+    PooledConnection c1 = DataSourceUtils.getConnection();
+    PooledConnection c2 = DataSourceUtils.getConnection();
+    Assert.assertEquals("0", String.valueOf(DataSourceUtils.getPoolStats().get("idle")), "借出后空闲为 0");
+    Assert.assertEquals("2", String.valueOf(DataSourceUtils.getPoolStats().get("active")), "活跃连接为 2");
+    long h1 = c1.handle();
+    long create = jdbc.prepare(h1, "CREATE TABLE IF NOT EXISTS pool_probe (id INT PRIMARY KEY, name VARCHAR(32));");
+    jdbc.execute(create);
+    jdbc.closeStatement(create);
+    long ins = jdbc.prepare(h1, "INSERT INTO pool_probe (id, name) VALUES (1, 'zlib');");
+    String insJson = jdbc.execute(ins);
+    jdbc.closeStatement(ins);
+    Assert.assertTrue(insJson.contains("\"updateCount\":1"), "经池化 JDBC 句柄写入 zdb: " + insJson);
+    long stmt = jdbc.prepare(h1, "SELECT COUNT(*) AS cnt FROM pool_probe;");
+    String json = jdbc.execute(stmt);
+    jdbc.closeStatement(stmt);
+    Assert.assertTrue(json.contains("\"cnt\":\"1\""), "经池化 JDBC 句柄查询 zdb: " + json);
+
+    c1.close();
+    c2.close();
+    Assert.assertEquals("2", String.valueOf(DataSourceUtils.getPoolStats().get("idle")), "归还后空闲恢复 2");
+    Assert.assertEquals("0", String.valueOf(DataSourceUtils.getPoolStats().get("active")), "活跃归零");
+
+    SimpleDataSource small = SimpleDataSource.of(
+            "jdbc:zdb:memory:zlib", "", "", 1, 1, 1, 1000L, "");
+    PooledConnection a = small.getConnection();
+    long first = a.handle();
+    a.close();
+    PooledConnection b = small.getConnection();
+    Assert.assertEquals(first, b.handle(), "归还后应复用同一底层连接句柄");
+    b.close();
+    small.close();
+}

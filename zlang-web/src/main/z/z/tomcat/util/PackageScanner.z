@@ -1,0 +1,22 @@
+package z.tomcat.util;
+
+import z.util.ReflectUtil;
+import z.util.StringUtil;
+import std.util.ArrayList;
+
+/** 运行态类路径扫描器：按包前缀列出已加载 Z 类。 */
+public class PackageScanner {
+    public static String[] scan(String prefix) {
+        ArrayList found = new ArrayList();
+        String[] all = ReflectUtil.loadedClasses();
+        int i = 0;
+        while (i < all.length) {
+            if (StringUtil.startsWith(all[i], prefix)) found.add(all[i]);
+            i = i + 1;
+        }
+        String[] out = new String[found.size()];
+        i = 0;
+        while (i < found.size()) { out[i] = (String) found.get(i); i = i + 1; }
+        return out;
+    }
+}

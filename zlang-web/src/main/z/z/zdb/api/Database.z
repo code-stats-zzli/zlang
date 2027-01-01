@@ -1,0 +1,28 @@
+package z.zdb.api;
+
+import z.zdb.engine.DatabaseEngine;
+
+/** 内存数据库门面：每个实例完全隔离，可创建多个会话。 */
+public class Database {
+    private DatabaseEngine engine;
+
+    public Database() {
+        this.engine = new DatabaseEngine();
+    }
+
+    public static Database openInMemory() {
+        return new Database();
+    }
+
+    public Session createSession() {
+        return new Session(this.engine);
+    }
+
+    public DatabaseEngine engine() {
+        return this.engine;
+    }
+
+    public void close() {
+        this.engine.close();
+    }
+}

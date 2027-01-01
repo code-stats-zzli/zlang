@@ -1,0 +1,6 @@
+import z.spring.boot.SpringApplication;
+
+/** zlib 启动入口：与 code-stats-dev Bootstrap 一致，仅委托 SpringApplication.run 执行完整启动链。 */
+public static void main() {
+    SpringApplication.run("z.demo");
+}

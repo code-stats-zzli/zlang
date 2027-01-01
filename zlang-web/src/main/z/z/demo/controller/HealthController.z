@@ -1,0 +1,27 @@
+package z.demo.controller;
+
+import z.demo.DemoService;
+import z.spring.annotation.Autowired;
+import z.spring.annotation.GetMapping;
+import z.spring.annotation.RestController;
+import z.tomcat.connector.Request;
+import z.tomcat.connector.Response;
+import std.util.HashMap;
+
+/** 健康检查与运行时信息，保留旧版兼容入口。 */
+@RestController
+public class HealthController {
+    @Autowired
+    private DemoService demo;
+
+    @GetMapping("/api/health")
+    public Response health(Request request, HashMap<String, String> vars) {
+        return Response.json(this.demo.health());
+    }
+
+    @GetMapping("/api/zlang/info")
+    public Response info(Request request, HashMap<String, String> vars) {
+        return Response.json("{\"ok\":true,\"language\":\"Z\",\"project\":\"zlib\","
+            + "\"runtime\":\"zlang-core\",\"stdlib\":215}");
+    }
+}

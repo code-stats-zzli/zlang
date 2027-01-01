@@ -1,0 +1,26 @@
+package z.tomcat.container;
+
+import z.tomcat.connector.Connector;
+
+/** Service 容器：组合一个 Connector 与一个 Engine。 */
+public class StandardService extends ContainerBase {
+    private Connector connector;
+
+    public StandardService(String name) {
+        super(name);
+        this.connector = null;
+    }
+
+    public void setConnector(Connector connector) {
+        this.connector = connector;
+    }
+
+    public Connector connector() {
+        return this.connector;
+    }
+
+    /** 显式启动连接器（accept 循环阻塞，由 Catalina 在容器就绪后调用）。 */
+    public void startConnector() {
+        if (this.connector != null) this.connector.start();
+    }
+}

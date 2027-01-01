@@ -1,0 +1,50 @@
+package z.util;
+
+import std.util.HashMap;
+import std.lang.StringBuilder;
+
+/** HTTP 通用工具：状态码描述、响应头构造与查询串拼装。 */
+public class HttpUtil {
+    public static String reason(int status) {
+        if (status == 200) return "OK";
+        if (status == 201) return "Created";
+        if (status == 204) return "No Content";
+        if (status == 301) return "Moved Permanently";
+        if (status == 304) return "Not Modified";
+        if (status == 400) return "Bad Request";
+        if (status == 401) return "Unauthorized";
+        if (status == 403) return "Forbidden";
+        if (status == 404) return "Not Found";
+        if (status == 405) return "Method Not Allowed";
+        if (status == 413) return "Payload Too Large";
+        if (status == 500) return "Internal Server Error";
+        if (status == 503) return "Service Unavailable";
+        return "OK";
+    }
+
+    public static String headers(HashMap<String, String> headers) {
+        StringBuilder sb = new StringBuilder();
+        String[] keys = MapUtil.keysAsStrings(headers);
+        int i = 0;
+        while (i < keys.length) {
+            sb.append(keys[i]).append(": ").append(headers.get(keys[i])).append("\r\n");
+            i = i + 1;
+        }
+        return sb.toString();
+    }
+
+    public static String withQuery(String path, HashMap<String, String> params) {
+        String[] keys = MapUtil.keysAsStrings(params);
+        if (keys.length == 0) return path;
+        StringBuilder sb = StringBuilder.of(path);
+        sb.append(StringUtil.indexOf(path, "?") < 0 ? "?" : "&");
+        int i = 0;
+        while (i < keys.length) {
+            if (i > 0) sb.append("&");
+            sb.append(UrlUtil.encode(keys[i])).append("=")
+              .append(UrlUtil.encode((String) params.get(keys[i])));
+            i = i + 1;
+        }
+        return sb.toString();
+    }
+}

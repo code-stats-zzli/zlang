@@ -1,0 +1,99 @@
+package z.zdb.sql.ast;
+
+import z.zdb.common.Row;
+import z.zdb.common.Value;
+import z.zdb.common.ZdbException;
+
+/** WHERE 表达式树：列引用、字面量与比较/逻辑运算，按行求值。 */
+public class Expression {
+    public static final int COLUMN = 0;
+    public static final int LITERAL = 1;
+    public static final int BINARY = 2;
+
+    public static final int AND = 1;
+    public static final int OR = 2;
+    public static final int EQ = 3;
+    public static final int NE = 4;
+    public static final int LT = 5;
+    public static final int GT = 6;
+    public static final int LE = 7;
+    public static final int GE = 8;
+    public static final int IS_NULL = 9;
+    public static final int IS_NOT_NULL = 10;
+
+    private int kind;
+    private int op;
+    private String name;
+    private Value literal;
+    private Expression left;
+    private Expression right;
+
+    private Expression(int kind) {
+        this.kind = kind;
+        this.op = 0;
+        this.name = "";
+        this.literal = null;
+        this.left = null;
+        this.right = null;
+    }
+
+    public static Expression column(String name) {
+        Expression e = new Expression(COLUMN);
+        e.name = name;
+        return e;
+    }
+
+    public static Expression literal(Value value) {
+        Expression e = new Expression(LITERAL);
+        e.literal = value;
+        return e;
+    }
+
+    public static Expression binary(int op, Expression left, Expression right) {
+        Expression e = new Expression(BINARY);
+        e.op = op;
+        e.left = left;
+        e.right = right;
+        return e;
+    }
+
+    public int kind() { return this.kind; }
+    public int op() { return this.op; }
+    public String name() { return this.name; }
+    public Value literal() { return this.literal; }
+    public Expression left() { return this.left; }
+    public Expression right() { return this.right; }
+
+    public Value eval(Row row) {
+        if (this.kind == LITERAL) return this.literal;
+        if (this.kind == COLUMN) return row.get(this.name);
+        if (this.op == IS_NULL) return Value.ofBoolean(this.left.eval(row).isNull());
+        if (this.op == IS_NOT_NULL) return Value.ofBoolean(!this.left.eval(row).isNull());
+        if (this.op == AND) {
+            boolean a = this.left.eval(row).asBoolean();
+            if (!a) return Value.ofBoolean(false);
+            return Value.ofBoolean(this.right.eval(row).asBoolean());
+        }
+        if (this.op == OR) {
+            boolean a = this.left.eval(row).asBoolean();
+            if (a) return Value.ofBoolean(true);
+            return Value.ofBoolean(this.right.eval(row).asBoolean());
+        }
+        Value a = this.left.eval(row);
+        Value b = this.right.eval(row);
+        if (a.isNull() || b.isNull()) return Value.ofBoolean(false);
+        int cmp;
+        try {
+            cmp = a.compareTo(b);
+        } catch (Exception e) {
+            throw new ZdbException("WHERE 比较失败: " + e.getMessage());
+        }
+        if (this.op == EQ) return Value.ofBoolean(cmp == 0);
+        if (this.op == NE) return Value.ofBoolean(cmp != 0);
+        if (this.op == LT) return Value.ofBoolean(cmp < 0);
+        if (this.op == GT) return Value.ofBoolean(cmp > 0);
+        if (this.op == LE) return Value.ofBoolean(cmp <= 0);
+        if (this.op == GE) return Value.ofBoolean(cmp >= 0);
+        throw new ZdbException("未知运算符: " + this.op);
+    }
+}

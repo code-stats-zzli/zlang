@@ -1,0 +1,146 @@
+package z.demo.omnicode;
+
+import std.lang.System;
+import std.lang.StringBuilder;
+import std.json.Json;
+import std.json.JsonValue;
+import std.util.ArrayList;
+import z.util.JsonBuilder;
+import z.util.JsonUtil;
+import z.util.StringUtil;
+
+/** 分层记忆：工作记忆（会话内）+ 情节记忆（事件/重要性/时间衰减）+ 语义记忆（事实/置信度/命中强化）。 */
+public class MemoryStore {
+    private static ArrayList episodic = new ArrayList();
+    private static ArrayList semantic = new ArrayList();
+    private static ArrayList working = new ArrayList();
+    private static int seq = 0;
+
+    public static void remember(String kind, String text, int importance, String tags) {
+        seq = seq + 1;
+        String id = "mem-" + String.valueOf(seq);
+        long now = System.currentTimeMillis();
+        String entry = new JsonBuilder()
+                .field("id", id)
+                .field("kind", kind)
+                .field("text", text)
+                .number("importance", importance)
+                .number("confidence", importance >= 7 ? 90 : 70)
+                .number("hits", 0)
+                .number("createdAt", now)
+                .field("tags", tags)
+                .build();
+        if (kind.equals("semantic")) semantic.add(Json.parse(entry));
+        else episodic.add(Json.parse(entry));
+    }
+
+    public static void working(String text) {
+        working.add(text);
+        if (working.size() > 20) working.remove(0);
+    }
+
+    /** 按当前问题做词元相关性检索：词元重合 + 重要性 + 时间衰减；注入前不无条件塞满上下文。 */
+    public static String recall(String query, int limit) {
+        String[] tokens = StringUtil.split(StringUtil.lower(query == null ? "" : query), " ");
+        ArrayList scored = new ArrayList();
+        scoreList(semantic, tokens, scored, 1.0);
+        scoreList(episodic, tokens, scored, 0.7);
+        sortDesc(scored);
+        int max = limit <= 0 ? 5 : limit;
+        if (scored.size() < max) max = scored.size();
+        StringBuilder sb = StringBuilder.of("[");
+        int i = 0;
+        while (i < max) {
+            JsonValue hit = (JsonValue) scored.get(i);
+            if (i > 0) sb.append(",");
+            sb.append(Json.stringify(hit.field("entry")));
+            incrementHits(hit.field("entry"));
+            i = i + 1;
+        }
+        return sb.append("]").toString();
+    }
+
+    private static void scoreList(ArrayList list, String[] tokens, ArrayList out, double weight) {
+        int i = 0;
+        while (i < list.size()) {
+            JsonValue item = (JsonValue) list.get(i);
+            String text = StringUtil.lower(JsonUtil.str(item, "text", ""));
+            String tags = StringUtil.lower(JsonUtil.str(item, "tags", ""));
+            int overlap = 0;
+            int t = 0;
+            while (t < tokens.length) {
+                String token = tokens[t].trim();
+                if (token.length() >= 2 && (StringUtil.contains(text, token) || StringUtil.contains(tags, token))) {
+                    overlap = overlap + 1;
+                }
+                t = t + 1;
+            }
+            double age = (double) (System.currentTimeMillis() - (long) item.field("createdAt").asDouble()) / 3600000.0;
+            double decay = 1.0 / (1.0 + age / 24.0);
+            double score = (overlap * 20.0 + JsonUtil.intOf(item, "importance", 5)) * weight * decay;
+            if (overlap > 0 || JsonUtil.intOf(item, "importance", 5) >= 8) {
+                out.add(Json.parse(new JsonBuilder()
+                        .number("score", (int) score)
+                        .raw("entry", Json.stringify(item))
+                        .build()));
+            }
+            i = i + 1;
+        }
+    }
+
+    private static void sortDesc(ArrayList scored) {
+        int i = 1;
+        while (i < scored.size()) {
+            JsonValue cur = (JsonValue) scored.get(i);
+            int j = i - 1;
+            while (j >= 0 && ((JsonValue) scored.get(j)).field("score").asInt() < cur.field("score").asInt()) {
+                scored.set(j + 1, scored.get(j));
+                j = j - 1;
+            }
+            scored.set(j + 1, cur);
+            i = i + 1;
+        }
+    }
+
+    private static void incrementHits(JsonValue item) {
+        int hits = JsonUtil.intOf(item, "hits", 0) + 1;
+        item.putField("hits", JsonValue.ofInt(hits));
+        int conf = JsonUtil.intOf(item, "confidence", 70) + 1;
+        if (conf > 99) conf = 99;
+        item.putField("confidence", JsonValue.ofInt(conf));
+    }
+
+    public static String snapshot() {
+        return new JsonBuilder()
+                .bool("ok", true)
+                .number("episodic", episodic.size())
+                .number("semantic", semantic.size())
+                .number("working", working.size())
+                .raw("episodes", JsonUtil.arrayOf(toJsonArray(episodic)))
+                .raw("facts", JsonUtil.arrayOf(toJsonArray(semantic)))
+                .build();
+    }
+
+    private static ArrayList toJsonArray(ArrayList source) {
+        ArrayList out = new ArrayList();
+        int i = 0;
+        while (i < source.size()) {
+            out.add(Json.stringify((JsonValue) source.get(i)));
+            i = i + 1;
+        }
+        return out;
+    }
+
+    public static String consolidate() {
+        int i = 0;
+        while (i < episodic.size()) {
+            JsonValue ep = (JsonValue) episodic.get(i);
+            if (JsonUtil.intOf(ep, "importance", 5) >= 7) {
+                remember("semantic", JsonUtil.str(ep, "text", ""),
+                        JsonUtil.intOf(ep, "importance", 7), JsonUtil.str(ep, "tags", ""));
+            }
+            i = i + 1;
+        }
+        return snapshot();
+    }
+}

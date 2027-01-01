@@ -1,0 +1,69 @@
+import z.demo.framework.FrameworkService;
+import z.spring.boot.SpringApplication;
+import z.spring.config.ConfigLoader;
+import z.util.JsonUtil;
+import std.io.Files;
+import std.json.Json;
+import std.json.JsonValue;
+import std.test.Assert;
+
+/** 统一页面后端服务测试：概况 / 路由 / 源码 / AST / 内存库 / 动态业务代码。 */
+public static void testFrameworkService() {
+    ConfigLoader.reload("resources/application.properties");
+    ConfigLoader.setProperty("server.port", "0");
+    SpringApplication app = SpringApplication.bootstrap("z.demo", new String[0], false);
+    JsonValue overview = Json.parse(FrameworkService.overview());
+    Assert.assertTrue(overview.field("ok").asBool(), "overview 应成功");
+    Assert.assertTrue(overview.field("routes").asInt() >= 46, "路由数应包含框架接口");
+    Assert.assertEquals(216, overview.field("stdlibCount").asInt());
+    Assert.assertTrue(overview.field("astClasses").asInt() > 100, "AST 类数量应大于 100");
+
+    JsonValue routes = Json.parse(FrameworkService.routes());
+    Assert.assertTrue(routes.field("count").asInt() >= 46);
+    boolean foundDynamic = false;
+    ArrayList routeList = routes.field("routes").asArray();
+    int i = 0;
+    while (i < routeList.size()) {
+        JsonValue r = (JsonValue) routeList.get(i);
+        if (r.field("path").asString().equals("/api/business/{name}")) foundDynamic = true;
+        i = i + 1;
+    }
+    Assert.assertTrue(foundDynamic, "应注册动态业务路由");
+
+    JsonValue tree = Json.parse(FrameworkService.sourceTree());
+    Assert.assertTrue(tree.field("count").asInt() > 150, "应覆盖全量源码");
+    Assert.assertTrue(FrameworkService.sourceTree().contains("src/z/demo/framework/FrameworkService.z"));
+
+    JsonValue file = Json.parse(FrameworkService.readFile("dynamic/hello.z"));
+    Assert.assertTrue(file.field("ok").asBool());
+    Assert.assertTrue(file.field("content").asString().contains("public static String handle"));
+    Assert.assertTrue(file.field("editable").asBool());
+
+    JsonValue ast = Json.parse(FrameworkService.astTree());
+    Assert.assertTrue(ast.field("ok").asBool());
+    Assert.assertTrue(ast.field("classCount").asInt() > 100);
+    Assert.assertTrue(FrameworkService.astTree().contains("FrameworkController"));
+
+    JsonValue db = Json.parse(FrameworkService.dbTables());
+    Assert.assertTrue(db.field("ok").asBool());
+    Assert.assertTrue(FrameworkService.dbTables().contains("biz_task"), "应列出业务表");
+    Assert.assertTrue(db.field("poolMax").asInt() >= 1);
+
+    String args = "{\"name\":\"zlib\"}";
+    JsonValue hello = Json.parse(FrameworkService.callBusiness("hello", args));
+    Assert.assertTrue(hello.field("ok").asBool(), "动态业务应可执行: " + JsonUtil.stringify(hello));
+    Assert.assertTrue(JsonUtil.stringify(hello).contains("Hello, zlib!"), "应返回动态业务结果");
+
+    String badSave = FrameworkService.saveFile("dynamic/tmp_probe.z", "public class {");
+    Assert.assertTrue(badSave.contains("ok\":false"), "非法语法应拒绝保存");
+
+    String probe = "public static String handle(String args) { return \"{\\\"ok\\\":true,\\\"probe\\\":42}\"; }\n"
+            + "public static void main() { print(handle(\"{}\")); }\n";
+    JsonValue saved = Json.parse(FrameworkService.saveFile("dynamic/tmp_probe.z", probe));
+    Assert.assertTrue(saved.field("ok").asBool(), "合法动态业务应保存: " + JsonUtil.stringify(saved));
+    JsonValue called = Json.parse(FrameworkService.callBusiness("tmp_probe", "{}"));
+    Assert.assertTrue(called.field("return").asString().contains("\"probe\":42"),
+            "新建业务应立即可调用: " + JsonUtil.stringify(called));
+    Files.delete("dynamic/tmp_probe.z");
+    app.stop();
+}

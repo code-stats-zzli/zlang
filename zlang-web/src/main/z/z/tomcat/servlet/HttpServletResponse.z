@@ -1,0 +1,10 @@
+package z.tomcat.servlet;
+
+import z.tomcat.connector.Response;
+
+/** Servlet 风格响应对象，便于与 Servlet 容器 API 对齐。 */
+public class HttpServletResponse extends Response {
+    public HttpServletResponse() {
+        super(200, "text/plain; charset=UTF-8", "");
+    }
+}

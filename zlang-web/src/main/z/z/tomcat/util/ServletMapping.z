@@ -1,0 +1,23 @@
+package z.tomcat.util;
+
+import std.util.HashMap;
+
+/** Servlet 路径映射表，支持精确路径与 /* 通配。 */
+public class ServletMapping {
+    private HashMap<String, String> mapping;
+
+    public ServletMapping() {
+        this.mapping = new HashMap<String, String>();
+    }
+
+    public void add(String pattern, String servletName) {
+        this.mapping.put(pattern, servletName);
+    }
+
+    public String find(String path) {
+        Object exact = this.mapping.get(path);
+        if (exact != null) return (String) exact;
+        Object wildcard = this.mapping.get("/*");
+        return wildcard == null ? null : (String) wildcard;
+    }
+}

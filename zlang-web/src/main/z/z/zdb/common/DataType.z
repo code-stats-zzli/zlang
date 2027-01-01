@@ -1,0 +1,32 @@
+package z.zdb.common;
+
+/** 列数据类型：与 code-stats-dev DataType 枚举语义一致（Z 以常量类表达）。 */
+public class DataType {
+    public static final int INT = 0;
+    public static final int BIGINT = 1;
+    public static final int VARCHAR = 2;
+    public static final int BOOLEAN = 3;
+    public static final int NULL = 4;
+
+    public static String name(int type) {
+        if (type == INT) return "INT";
+        if (type == BIGINT) return "BIGINT";
+        if (type == VARCHAR) return "VARCHAR";
+        if (type == BOOLEAN) return "BOOLEAN";
+        if (type == NULL) return "NULL";
+        return "UNKNOWN";
+    }
+
+    public static int fromSql(String word) {
+        String upper = word.toUpper();
+        if (upper.equals("INT") || upper.equals("INTEGER") || upper.equals("INT32")) return INT;
+        if (upper.equals("BIGINT") || upper.equals("LONG") || upper.equals("INT64")) return BIGINT;
+        if (upper.equals("VARCHAR") || upper.equals("STRING") || upper.equals("TEXT")) return VARCHAR;
+        if (upper.equals("BOOLEAN") || upper.equals("BOOL")) return BOOLEAN;
+        throw new RuntimeException("不支持的数据类型: " + word);
+    }
+
+    public static boolean isNumeric(int type) {
+        return type == INT || type == BIGINT;
+    }
+}

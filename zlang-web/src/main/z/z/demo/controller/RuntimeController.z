@@ -1,0 +1,40 @@
+package z.demo.controller;
+
+import z.demo.DemoService;
+import z.spring.annotation.Autowired;
+import z.spring.annotation.GetMapping;
+import z.spring.annotation.PostMapping;
+import z.spring.annotation.RestController;
+import z.tomcat.connector.Request;
+import z.tomcat.connector.Response;
+import z.util.StringUtil;
+import std.util.HashMap;
+
+/** 运行态快照、智能补全与对象关系图。 */
+@RestController
+public class RuntimeController {
+    @Autowired
+    private DemoService demo;
+
+    @PostMapping("/api/completions")
+    public Response completions(Request request, HashMap<String, String> vars) {
+        return Response.json(this.demo.withSession("completions", request));
+    }
+
+    @GetMapping("/api/status")
+    public Response status(Request request, HashMap<String, String> vars) {
+        String sessionId = request.param("sessionId", "");
+        if (StringUtil.isEmpty(sessionId)) {
+            return Response.json(this.demo.health());
+        }
+        String args = "{\"sessionId\":" + z.util.JsonUtil.quote(sessionId) + "}";
+        return Response.json(this.demo.unwrap("status", args, "status"));
+    }
+
+    @GetMapping("/api/graph")
+    public Response graph(Request request, HashMap<String, String> vars) {
+        String sessionId = request.param("sessionId", "");
+        String args = "{\"sessionId\":" + z.util.JsonUtil.quote(sessionId) + "}";
+        return Response.json(this.demo.unwrap("graph", args, "graph"));
+    }
+}

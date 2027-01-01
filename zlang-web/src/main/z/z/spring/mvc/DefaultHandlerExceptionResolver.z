@@ -1,0 +1,11 @@
+package z.spring.mvc;
+
+import z.tomcat.connector.Response;
+import z.util.ExceptionUtil;
+
+/** 默认异常解析器：转换为 500 JSON 响应。 */
+public class DefaultHandlerExceptionResolver implements HandlerExceptionResolver {
+    public Response resolve(Exception e) {
+        return Response.error(500, ExceptionUtil.describeWithType(e));
+    }
+}

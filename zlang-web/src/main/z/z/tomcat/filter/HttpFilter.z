@@ -1,0 +1,9 @@
+package z.tomcat.filter;
+
+import z.tomcat.connector.Request;
+import z.tomcat.connector.Response;
+
+/** Servlet 过滤器契约，与 code-stats-dev filter.Filter（改名避免与 z.log.filter.Filter 冲突） 对齐。 */
+public interface HttpFilter {
+    Response doFilter(Request request, FilterChain chain);
+}

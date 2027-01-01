@@ -1,0 +1,92 @@
+package z.log.appender;
+
+import z.log.core.LogEvent;
+import z.log.layout.Layout;
+import std.io.Files;
+import std.lang.System;
+import std.text.Strings;
+
+extern void io.err(String text);
+
+/** 文件输出器：路径不可写时依次回退到 user.dir/logs 与 user.home/logs。 */
+public class FileAppender extends Appender {
+    protected String filePath;
+    private boolean initialized;
+
+    public FileAppender(String filePath) {
+        super();
+        this.filePath = resolveWritableFile(filePath);
+        this.initialized = false;
+    }
+
+    public FileAppender(String filePath, Layout layout) {
+        super(layout);
+        this.filePath = resolveWritableFile(filePath);
+        this.initialized = false;
+    }
+
+    public String path() { return this.filePath; }
+
+    private static String resolveWritableFile(String configured) {
+        String path = configured == null || configured.length() == 0
+                ? "logs/app.log" : configured;
+        if (ensureParentAndWritable(path)) return path;
+        String name = baseName(path);
+        String root = System.getProperty("user.dir");
+        if (root == null) root = ".";
+        String fallback1 = root + "/logs/" + name;
+        if (ensureParentAndWritable(fallback1)) {
+            io.err("[FileAppender] 配置路径不可用: " + path + "，已回退到: " + fallback1);
+            return fallback1;
+        }
+        String home = System.getProperty("user.home");
+        if (home == null) home = ".";
+        String fallback2 = home + "/logs/" + name;
+        if (ensureParentAndWritable(fallback2)) {
+            io.err("[FileAppender] 配置路径不可用: " + path + "，已回退到: " + fallback2);
+            return fallback2;
+        }
+        return path;
+    }
+
+    private static String baseName(String path) {
+        int slash = Strings.lastIndexOf(path, "/");
+        int back = Strings.lastIndexOf(path, "\\");
+        if (back > slash) slash = back;
+        if (slash < 0) return path;
+        return Strings.substring(path, slash + 1, path.length());
+    }
+
+    private static boolean ensureParentAndWritable(String path) {
+        try {
+            int slash = Strings.lastIndexOf(path, "/");
+            int back = Strings.lastIndexOf(path, "\\");
+            if (back > slash) slash = back;
+            if (slash > 0) {
+                String parent = Strings.substring(path, 0, slash);
+                if (!Files.exists(parent)) Files.createDirectories(parent);
+            }
+            if (!Files.exists(path)) Files.appendString(path, "");
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    protected void ensureParent() {
+        if (this.initialized) return;
+        ensureParentAndWritable(this.filePath);
+        this.initialized = true;
+    }
+
+    public void append(LogEvent event) {
+        if (this.filePath == null || this.filePath.length() == 0) return;
+        this.ensureParent();
+        String line = this.format(event);
+        if (line.length() > 0 && line.charAt(line.length() - 1) != '\n') line = line + "\n";
+        Files.appendString(this.filePath, line);
+    }
+
+    public void close() {
+    }
+}

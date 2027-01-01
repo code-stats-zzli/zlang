@@ -1,0 +1,29 @@
+package z.spring.mvc;
+
+import z.tomcat.connector.Request;
+import z.util.StringUtil;
+import std.util.HashMap;
+import std.json.JsonValue;
+
+/**
+ * 控制器参数绑定：统一向处理器方法注入 (Request, pathVars)。
+ * Request 提供 @RequestParam / @RequestBody / @RequestHeader 语义，pathVars 提供 @PathVariable 语义。
+ */
+public class ParamBinder {
+    public static Object[] bind(HandlerMethod handler, Request request) {
+        HashMap<String, String> vars = handler.pathVariables(request.path);
+        return new Object[] {request, vars};
+    }
+
+    public static String requestParam(Request request, String name, String fallback) {
+        return request.param(name, fallback);
+    }
+
+    public static JsonValue requestBody(Request request) {
+        return request.json();
+    }
+
+    public static String pathVariable(HashMap<String, String> vars, String name) {
+        return StringUtil.trim(z.util.MapUtil.str(vars, name, ""));
+    }
+}

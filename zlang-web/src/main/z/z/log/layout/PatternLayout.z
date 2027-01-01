@@ -1,0 +1,175 @@
+package z.log.layout;
+
+import z.log.core.LogEvent;
+import std.lang.Long;
+import std.lang.StringBuilder;
+import std.time.LocalDateTime;
+import std.time.Time;
+
+/**
+ * 模式布局：与 code-stats-dev PatternLayout 格式一致。
+ * 默认 pattern：%d{yyyy-MM-dd HH:mm:ss.SSS} [%t] %-5level %logger - %msg%n
+ * 支持 %d{...} / %date、%t / %thread、%[-N]level / %p、%logger / %c、
+ * %msg / %m / %message、%n、%ex、%%；有异常且无 %ex 时自动追加堆栈文本。
+ */
+public class PatternLayout implements Layout {
+    public static final String DEFAULT_PATTERN =
+            "%d{yyyy-MM-dd HH:mm:ss.SSS} [%t] %-5level %logger - %msg%n";
+
+    private String pattern;
+
+    public PatternLayout() {
+        this(DEFAULT_PATTERN);
+    }
+
+    public PatternLayout(String pattern) {
+        this.pattern = pattern == null || pattern.length() == 0 ? DEFAULT_PATTERN : pattern;
+    }
+
+    public String pattern() {
+        return this.pattern;
+    }
+
+    public String format(LogEvent event) {
+        StringBuilder sb = new StringBuilder();
+        boolean hasExplicitEx = false;
+        int i = 0;
+        int total = this.pattern.length();
+        while (i < total) {
+            char ch = this.pattern.charAt(i);
+            if (ch != '%' || i + 1 >= total) {
+                sb.appendChar(ch);
+                i = i + 1;
+                continue;
+            }
+            int j = i + 1;
+            String width = "";
+            if (j < total && this.pattern.charAt(j) == '-') {
+                int k = j + 1;
+                while (k < total && isDigit(this.pattern.charAt(k))) k = k + 1;
+                if (k > j + 1) {
+                    width = this.pattern.substring(j + 1, k);
+                    j = k;
+                }
+            }
+            int keyStart = j;
+            while (j < total && isWordChar(this.pattern.charAt(j))) j = j + 1;
+            String key = this.pattern.substring(keyStart, j);
+            String option = "";
+            if (j < total && this.pattern.charAt(j) == '{') {
+                int rel = Strings.indexOf(Strings.substring(this.pattern, j + 1), "}");
+                int close = rel < 0 ? -1 : j + 1 + rel;
+                if (close > j) {
+                    option = this.pattern.substring(j + 1, close);
+                    j = close + 1;
+                }
+            }
+            if (key.length() == 0 && width.length() == 0) {
+                // %% 转义
+                if (j < total && this.pattern.charAt(j) == '%') {
+                    sb.appendChar('%');
+                    i = j + 1;
+                } else {
+                    sb.appendChar('%');
+                    i = i + 1;
+                }
+                continue;
+            }
+            if (key.equals("ex")) hasExplicitEx = true;
+            sb.append(this.convert(event, key, option, width));
+            i = j;
+        }
+        if (!hasExplicitEx && event.throwableText().length() > 0) {
+            sb.appendChar('\n');
+            sb.append(event.throwableText());
+        }
+        return sb.toString();
+    }
+
+    private String convert(LogEvent event, String key, String option, String width) {
+        if (key.equals("d") || key.equals("date")) {
+            return formatDate(event.timestamp(), option);
+        }
+        if (key.equals("t") || key.equals("thread")) {
+            return event.thread();
+        }
+        if (key.equals("level") || key.equals("p")) {
+            String name = event.levelName();
+            if (width.length() > 0) {
+                int target = Integer.parseInt(width);
+                while (name.length() < target) name = name + " ";
+            }
+            return name;
+        }
+        if (key.equals("logger") || key.equals("c")) {
+            return event.logger();
+        }
+        if (key.equals("msg") || key.equals("m") || key.equals("message")) {
+            return event.message();
+        }
+        if (key.equals("n")) {
+            return "\n";
+        }
+        if (key.equals("ex")) {
+            return event.throwableText();
+        }
+        return "%" + key;
+    }
+
+    private String formatDate(long timestamp, String option) {
+        String pattern = option.length() == 0 ? "yyyy-MM-dd HH:mm:ss.SSS" : option;
+        long offset = Time.localOffsetMillis();
+        LocalDateTime dt = LocalDateTime.fromMillis(timestamp + offset);
+        int year = dt.getYear();
+        int month = dt.getMonth();
+        int day = dt.getDayOfMonth();
+        int hour = dt.getHour();
+        int minute = dt.getMinute();
+        int second = dt.getSecond();
+        int milli = dt.getMilli();
+
+        StringBuilder sb = new StringBuilder();
+        int i = 0;
+        while (i < pattern.length()) {
+            char c = pattern.charAt(i);
+            int count = 0;
+            while (i + count < pattern.length() && pattern.charAt(i + count) == c) count = count + 1;
+            if (c == 'y' || c == 'M' || c == 'd' || c == 'H' || c == 'h'
+                    || c == 'm' || c == 's' || c == 'S') {
+                String text = "";
+                if (c == 'y') text = pad(year, count);
+                else if (c == 'M') text = pad(month, count);
+                else if (c == 'd') text = pad(day, count);
+                else if (c == 'H' || c == 'h') text = pad(hour, count);
+                else if (c == 'm') text = pad(minute, count);
+                else if (c == 's') text = pad(second, count);
+                else text = pad(milli, count);
+                sb.append(text);
+            } else {
+                int k = 0;
+                while (k < count) {
+                    sb.appendChar(c);
+                    k = k + 1;
+                }
+            }
+            i = i + count;
+        }
+        return sb.toString();
+    }
+
+    private String pad(int value, int width) {
+        String text = Long.toString(value);
+        int target = width > 4 ? 4 : width;
+        while (text.length() < target) text = "0" + text;
+        if (target == 2 && text.length() > 2) text = text.substring(text.length() - 2, text.length());
+        return text;
+    }
+
+    private static boolean isDigit(char c) {
+        return c >= '0' && c <= '9';
+    }
+
+    private static boolean isWordChar(char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || isDigit(c);
+    }
+}

@@ -1,0 +1,52 @@
+package z.zdb.txn;
+
+import z.zdb.common.ZdbException;
+import z.zdb.lock.LockManager;
+import std.util.ArrayList;
+
+/** 事务管理器：BEGIN / COMMIT / ROLLBACK，回滚按 undo 日志恢复表快照。 */
+public class TransactionManager {
+    private LockManager lockManager;
+    private int nextId;
+    private Transaction current;
+
+    public TransactionManager(LockManager lockManager) {
+        this.lockManager = lockManager;
+        this.nextId = 1;
+        this.current = null;
+    }
+
+    public Transaction current() { return this.current; }
+
+    public Transaction begin() {
+        if (this.current != null) throw new ZdbException("已有活动事务，不能重复 BEGIN");
+        this.current = new Transaction(this.nextId);
+        this.nextId = this.nextId + 1;
+        return this.current;
+    }
+
+    public void commit(Transaction txn) {
+        this.require(txn);
+        txn.finish();
+        this.lockManager.releaseByTransaction(txn.id());
+        if (this.current == txn) this.current = null;
+    }
+
+    public void rollback(Transaction txn) {
+        this.require(txn);
+        ArrayList logs = txn.undoLogs();
+        int i = logs.size() - 1;
+        while (i >= 0) {
+            UndoLog log = (UndoLog) logs.get(i);
+            log.table().restore(log.before());
+            i = i - 1;
+        }
+        txn.finish();
+        this.lockManager.releaseByTransaction(txn.id());
+        if (this.current == txn) this.current = null;
+    }
+
+    private void require(Transaction txn) {
+        if (txn == null || !txn.active()) throw new ZdbException("没有活动事务");
+    }
+}

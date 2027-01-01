@@ -1,0 +1,17 @@
+package z.spring.mybatis.parse;
+
+import std.util.ArrayList;
+
+/** 解析后的 SQL：#{name} 已替换为 ?，paramNames 记录出现顺序。 */
+public class ParsedSql {
+    private String sql;
+    private ArrayList paramNames;
+
+    public ParsedSql(String sql, ArrayList paramNames) {
+        this.sql = sql;
+        this.paramNames = paramNames;
+    }
+
+    public String sql() { return this.sql; }
+    public ArrayList paramNames() { return this.paramNames; }
+}

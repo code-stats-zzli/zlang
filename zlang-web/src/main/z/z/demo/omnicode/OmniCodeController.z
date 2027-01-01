@@ -1,0 +1,125 @@
+package z.demo.omnicode;
+
+import z.spring.annotation.GetMapping;
+import z.spring.annotation.PostMapping;
+import z.spring.annotation.RestController;
+import z.tomcat.connector.Request;
+import z.tomcat.connector.Response;
+import z.util.JsonBuilder;
+import z.util.JsonUtil;
+import std.json.Json;
+import std.json.JsonValue;
+import std.util.HashMap;
+
+/** OmniCode 演示控制器：能力、工作区/会话、分层记忆、准确层与 Agent 循环，全部由 Z 源码实现。 */
+@RestController
+public class OmniCodeController {
+
+    @GetMapping("/api/omnicode/info")
+    public Response info(Request request, HashMap<String, String> vars) {
+        CapabilityRegistry.init();
+        ProjectStore.init();
+        return Response.json(new JsonBuilder()
+                .bool("ok", true)
+                .field("name", "OmniCode")
+                .field("language", "Z / TSL")
+                .field("runtime", "zlib demo/omnicode")
+                .field("dependency", "lib/z.jar only")
+                .raw("domains", CapabilityRegistry.domains())
+                .raw("tools", CapabilityRegistry.list(""))
+                .build());
+    }
+
+    @GetMapping("/api/omnicode/tools")
+    public Response tools(Request request, HashMap<String, String> vars) {
+        return Response.json(CapabilityRegistry.list(request.param("domain", "")));
+    }
+
+    @PostMapping("/api/omnicode/tool/call")
+    public Response call(Request request, HashMap<String, String> vars) {
+        JsonValue body = Json.parse(request.body == null || request.body.length() == 0 ? "{}" : request.body);
+        return Response.json(CapabilityRegistry.call(JsonUtil.str(body, "name", ""), body.field("args")));
+    }
+
+    @GetMapping("/api/omnicode/project/list")
+    public Response projectList(Request request, HashMap<String, String> vars) {
+        return Response.json(new JsonBuilder().bool("ok", true)
+                .raw("projects", ProjectStore.listProjects()).build());
+    }
+
+    @PostMapping("/api/omnicode/project/add")
+    public Response projectAdd(Request request, HashMap<String, String> vars) {
+        JsonValue body = Json.parse(request.body == null || request.body.length() == 0 ? "{}" : request.body);
+        return Response.json(ProjectStore.addProject(JsonUtil.str(body, "name", ""),
+                JsonUtil.str(body, "root", ".")));
+    }
+
+    @PostMapping("/api/omnicode/project/remove")
+    public Response projectRemove(Request request, HashMap<String, String> vars) {
+        JsonValue body = Json.parse(request.body == null || request.body.length() == 0 ? "{}" : request.body);
+        return Response.json(ProjectStore.removeProject(JsonUtil.intOf(body, "id", -1)));
+    }
+
+    @GetMapping("/api/omnicode/session/list")
+    public Response sessionList(Request request, HashMap<String, String> vars) {
+        int projectId = Integer.parseInt(request.param("projectId", "0"));
+        return Response.json(new JsonBuilder().bool("ok", true)
+                .raw("sessions", ProjectStore.listSessions(projectId)).build());
+    }
+
+    @GetMapping("/api/omnicode/session/get")
+    public Response sessionGet(Request request, HashMap<String, String> vars) {
+        int id = Integer.parseInt(request.param("id", "0"));
+        return Response.json(ProjectStore.getSession(id));
+    }
+
+    @PostMapping("/api/omnicode/session/save")
+    public Response sessionSave(Request request, HashMap<String, String> vars) {
+        JsonValue body = Json.parse(request.body == null || request.body.length() == 0 ? "{}" : request.body);
+        return Response.json(ProjectStore.saveSession(JsonUtil.intOf(body, "projectId", 1),
+                JsonUtil.str(body, "title", ""), JsonUtil.stringify(body.field("messages"))));
+    }
+
+    @PostMapping("/api/omnicode/session/delete")
+    public Response sessionDelete(Request request, HashMap<String, String> vars) {
+        JsonValue body = Json.parse(request.body == null || request.body.length() == 0 ? "{}" : request.body);
+        return Response.json(ProjectStore.deleteSession(JsonUtil.intOf(body, "id", -1)));
+    }
+
+    @GetMapping("/api/omnicode/memory")
+    public Response memory(Request request, HashMap<String, String> vars) {
+        return Response.json(MemoryStore.snapshot());
+    }
+
+    @GetMapping("/api/omnicode/memory/recall")
+    public Response memoryRecall(Request request, HashMap<String, String> vars) {
+        return Response.json(new JsonBuilder().bool("ok", true)
+                .raw("hits", MemoryStore.recall(request.param("q", ""),
+                        Integer.parseInt(request.param("limit", "5")))).build());
+    }
+
+    @PostMapping("/api/omnicode/memory/fact")
+    public Response memoryFact(Request request, HashMap<String, String> vars) {
+        JsonValue body = Json.parse(request.body == null || request.body.length() == 0 ? "{}" : request.body);
+        MemoryStore.remember(JsonUtil.str(body, "kind", "semantic"), JsonUtil.str(body, "text", ""),
+                JsonUtil.intOf(body, "importance", 8), JsonUtil.str(body, "tags", "fact"));
+        return Response.json(MemoryStore.snapshot());
+    }
+
+    @PostMapping("/api/omnicode/memory/consolidate")
+    public Response memoryConsolidate(Request request, HashMap<String, String> vars) {
+        return Response.json(MemoryStore.consolidate());
+    }
+
+    @GetMapping("/api/omnicode/accuracy")
+    public Response accuracy(Request request, HashMap<String, String> vars) {
+        return Response.json(AccuracyGuard.demoReport());
+    }
+
+    @PostMapping("/api/omnicode/chat")
+    public Response chat(Request request, HashMap<String, String> vars) {
+        JsonValue body = Json.parse(request.body == null || request.body.length() == 0 ? "{}" : request.body);
+        return Response.json(AgentLoop.run(JsonUtil.str(body, "question", ""),
+                JsonUtil.intOf(body, "projectId", 1)));
+    }
+}

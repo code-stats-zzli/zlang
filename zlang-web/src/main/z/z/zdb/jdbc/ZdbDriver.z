@@ -1,0 +1,57 @@
+package z.zdb.jdbc;
+
+import z.zdb.ZdbEngine;
+import z.zdb.api.ResultSet;
+import std.util.ArrayList;
+import std.util.HashMap;
+
+/** 默认 Z 内存数据库驱动：URL jdbc:zdb:memory[:标识]，每个 URL 对应独立内存库。 */
+public class ZdbDriver implements Driver {
+    private HashMap engines;
+
+    public ZdbDriver() {
+        this.engines = new HashMap();
+    }
+
+    public String prefix() { return "jdbc:zdb:"; }
+
+    public boolean accepts(String url) {
+        return url != null && url.startsWith(this.prefix());
+    }
+
+    public ArrayList execute(String url, String sql) {
+        ZdbEngine engine = (ZdbEngine) this.engines.get(url);
+        if (engine == null) {
+            engine = ZdbEngine.openInMemory();
+            this.engines.put(url, engine);
+        }
+        return engine.execute(sql);
+    }
+
+    public void close(String url) {
+        ZdbEngine engine = (ZdbEngine) this.engines.get(url);
+        if (engine != null) {
+            engine.close();
+            this.engines.remove(url);
+        }
+    }
+
+    public boolean inTransaction(String url) {
+        ZdbEngine engine = (ZdbEngine) this.engines.get(url);
+        return engine != null && engine.inTransaction();
+    }
+
+    public String[] tables(String url) {
+        ZdbEngine engine = (ZdbEngine) this.engines.get(url);
+        if (engine == null) return new String[0];
+        return engine.database().engine().catalog().listTables();
+    }
+
+    public String[] databases() {
+        Object[] keys = this.engines.keys();
+        String[] names = new String[keys.length];
+        int i = 0;
+        while (i < keys.length) { names[i] = (String) keys[i]; i = i + 1; }
+        return names;
+    }
+}

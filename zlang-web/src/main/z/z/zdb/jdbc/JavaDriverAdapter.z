@@ -1,0 +1,40 @@
+package z.zdb.jdbc;
+
+import z.zdb.api.ResultSet;
+import z.zdb.util.ZdbJson;
+import std.util.ArrayList;
+
+extern String zdb.java.execute(String url, String sql);
+extern void zdb.java.close(String url);
+
+/** 外部 Java JDBC 驱动适配器：通过 zdb.java.* 原生把 SQL 委托给 java.sql.DriverManager。 */
+public class JavaDriverAdapter implements Driver {
+    private String prefix;
+
+    public JavaDriverAdapter(String prefix) {
+        this.prefix = prefix;
+    }
+
+    public String prefix() { return this.prefix; }
+
+    public boolean accepts(String url) {
+        return url != null && url.startsWith(this.prefix);
+    }
+
+    public ArrayList execute(String url, String sql) {
+        String json = zdb.java.execute(url, sql);
+        return ZdbJson.resultSetsFromJson(json);
+    }
+
+    public void close(String url) {
+        zdb.java.close(url);
+    }
+
+    public boolean inTransaction(String url) { return false; }
+
+    public String[] tables(String url) { return new String[0]; }
+
+    public String[] databases() {
+        return new String[0];
+    }
+}

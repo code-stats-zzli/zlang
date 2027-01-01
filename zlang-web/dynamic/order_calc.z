@@ -1,0 +1,22 @@
+import std.json.Json;
+import std.json.JsonValue;
+
+/** 动态新增业务示例：订单金额计算（数量 × 单价 × 折扣），经 /api/business/order_calc 调用。 */
+public static String handle(String args) {
+    JsonValue input = Json.parse(args);
+    String sku = input.field("sku").isNull() ? "Z-LITE" : input.field("sku").asString();
+    int qty = input.field("qty").isNull() ? 1 : input.field("qty").asInt();
+    int price = input.field("price").isNull() ? 100 : input.field("price").asInt();
+    int discount = input.field("discount").isNull() ? 100 : input.field("discount").asInt();
+    if (qty < 1 || price < 0 || discount < 1 || discount > 100) {
+        return "{\"ok\":false,\"error\":\"qty>=1, price>=0, discount 1..100\"}";
+    }
+    int total = (qty * price * discount) / 100;
+    return "{\"ok\":true,\"sku\":\"" + sku + "\",\"qty\":" + qty
+            + ",\"price\":" + price + ",\"discount\":" + discount
+            + ",\"total\":" + total + "}";
+}
+
+public static void main() {
+    print(handle("{\"sku\":\"ZL-01\",\"qty\":3,\"price\":199,\"discount\":90}"));
+}

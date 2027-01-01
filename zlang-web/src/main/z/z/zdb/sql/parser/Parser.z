@@ -1,0 +1,328 @@
+package z.zdb.sql.parser;
+
+import z.zdb.common.Column;
+import z.zdb.common.DataType;
+import z.zdb.common.Value;
+import z.zdb.common.ZdbException;
+import z.zdb.sql.ast.Expression;
+import z.zdb.sql.ast.Statement;
+import z.zdb.sql.lexer.Lexer;
+import z.zdb.sql.lexer.Token;
+import z.zdb.sql.lexer.TokenType;
+import std.lang.Integer;
+import std.lang.Long;
+import std.util.ArrayList;
+import std.util.HashMap;
+
+/** 递归下降 Parser：CREATE TABLE / INSERT / SELECT / UPDATE / DELETE / BEGIN / COMMIT / ROLLBACK。 */
+public class Parser {
+    private Lexer lexer;
+    private Token current;
+    private Token lookahead;
+
+    public Parser(Lexer lexer) {
+        this.lexer = lexer;
+        this.current = lexer.next();
+        this.lookahead = lexer.next();
+    }
+
+    public ArrayList parseAll() {
+        ArrayList statements = new ArrayList();
+        while (!this.current.is(TokenType.EOF)) {
+            if (this.current.is(TokenType.SEMI)) {
+                this.advance();
+                continue;
+            }
+            statements.add(this.parseStatement());
+            if (this.current.is(TokenType.SEMI)) this.advance();
+        }
+        return statements;
+    }
+
+    public Statement parseStatement() {
+        if (this.current.isKeyword("CREATE")) return this.parseCreateTable();
+        if (this.current.isKeyword("INSERT")) return this.parseInsert();
+        if (this.current.isKeyword("SELECT")) return this.parseSelect();
+        if (this.current.isKeyword("UPDATE")) return this.parseUpdate();
+        if (this.current.isKeyword("DELETE")) return this.parseDelete();
+        if (this.current.isKeyword("BEGIN")) { this.advance(); return Statement.of(Statement.BEGIN); }
+        if (this.current.isKeyword("COMMIT")) { this.advance(); return Statement.of(Statement.COMMIT); }
+        if (this.current.isKeyword("ROLLBACK")) { this.advance(); return Statement.of(Statement.ROLLBACK); }
+        throw this.syntaxError("期望 CREATE/INSERT/SELECT/UPDATE/DELETE/BEGIN/COMMIT/ROLLBACK，实际是 " + this.current);
+    }
+
+    private Statement parseCreateTable() {
+        this.expectKeyword("CREATE");
+        this.expectKeyword("TABLE");
+        boolean ifNotExists = false;
+        if (this.acceptKeyword("IF")) {
+            this.expectKeyword("NOT");
+            this.expectKeyword("EXISTS");
+            ifNotExists = true;
+        }
+        String table = this.expectIdent().text();
+        this.expect(TokenType.LPAREN, "(");
+        ArrayList columns = new ArrayList();
+        while (true) {
+            columns.add(this.parseColumnDef());
+            if (!this.accept(TokenType.COMMA)) break;
+        }
+        this.expect(TokenType.RPAREN, ")");
+        return Statement.createTable(table, columns, ifNotExists);
+    }
+
+    private Column parseColumnDef() {
+        String name = this.expectIdent().text();
+        Token typeToken = this.current;
+        this.advance();
+        if (!typeToken.is(TokenType.KEYWORD)) throw this.syntaxError("期望数据类型，实际是 " + typeToken);
+        int type = DataType.fromSql(typeToken.text());
+        int length = 0;
+        if (type == DataType.VARCHAR && (typeToken.text().equals("VARCHAR") || this.current.is(TokenType.LPAREN))) {
+            this.expect(TokenType.LPAREN, "(");
+            Token n = this.expect(TokenType.INT_LIT, "VARCHAR 长度");
+            length = Integer.parseInt(n.text());
+            this.expect(TokenType.RPAREN, ")");
+            if (length <= 0) throw this.syntaxError("VARCHAR 长度必须为正整数");
+        }
+        boolean primaryKey = false;
+        if (this.acceptKeyword("PRIMARY")) {
+            this.expectKeyword("KEY");
+            primaryKey = true;
+        }
+        return new Column(name, type, length, primaryKey);
+    }
+
+    private Statement parseInsert() {
+        this.expectKeyword("INSERT");
+        this.expectKeyword("INTO");
+        String table = this.expectIdent().text();
+        ArrayList insertColumns = new ArrayList();
+        if (this.current.is(TokenType.LPAREN)) {
+            this.advance();
+            while (true) {
+                insertColumns.add(this.expectIdent().text());
+                if (!this.accept(TokenType.COMMA)) break;
+            }
+            this.expect(TokenType.RPAREN, ")");
+        }
+        this.expectKeyword("VALUES");
+        this.expect(TokenType.LPAREN, "(");
+        ArrayList values = new ArrayList();
+        if (!this.current.is(TokenType.RPAREN)) {
+            while (true) {
+                values.add(this.parseLiteral());
+                if (!this.accept(TokenType.COMMA)) break;
+            }
+        }
+        this.expect(TokenType.RPAREN, ")");
+        return Statement.insert(table, insertColumns, values);
+    }
+
+    private Statement parseSelect() {
+        this.expectKeyword("SELECT");
+        ArrayList columns = new ArrayList();
+        ArrayList aliases = new ArrayList();
+        String aggregate = "";
+        String aggregateArg = "";
+        String aggregateAlias = "";
+        boolean selectAll = false;
+        if (this.current.isKeyword("COUNT")) {
+            this.advance();
+            this.expect(TokenType.LPAREN, "(");
+            if (this.current.is(TokenType.STAR)) {
+                aggregateArg = "*";
+                this.advance();
+            } else {
+                aggregateArg = this.expectIdent().text();
+            }
+            this.expect(TokenType.RPAREN, ")");
+            aggregate = "COUNT";
+            if (this.acceptKeyword("AS")) aggregateAlias = this.expectIdent().text();
+        } else if (this.current.is(TokenType.STAR)) {
+            this.advance();
+            selectAll = true;
+        } else {
+            while (true) {
+                columns.add(this.expectIdent().text());
+                if (this.acceptKeyword("AS")) aliases.add(this.expectIdent().text());
+                else aliases.add("");
+                if (!this.accept(TokenType.COMMA)) break;
+            }
+        }
+        this.expectKeyword("FROM");
+        String table = this.expectIdent().text();
+        Expression where = null;
+        if (this.acceptKeyword("WHERE")) where = this.parseOr();
+        String orderBy = "";
+        boolean orderDesc = false;
+        if (this.acceptKeyword("ORDER")) {
+            this.expectKeyword("BY");
+            orderBy = this.expectIdent().text();
+            if (this.acceptKeyword("DESC")) orderDesc = true;
+            else this.acceptKeyword("ASC");
+        }
+        int limit = -1;
+        int offset = 0;
+        if (this.acceptKeyword("LIMIT")) {
+            limit = Integer.parseInt(this.expect(TokenType.INT_LIT, "LIMIT 行数").text());
+            if (this.acceptKeyword("OFFSET")) {
+                offset = Integer.parseInt(this.expect(TokenType.INT_LIT, "OFFSET 行数").text());
+            }
+            if (limit < 0 || offset < 0) throw this.syntaxError("LIMIT/OFFSET 不能为负数");
+        }
+        if (aggregate.length() > 0 && aggregateAlias.length() > 0) {
+            columns.add(aggregate);
+            aliases.add(aggregateAlias);
+        }
+        return Statement.select(columns, aliases, selectAll, table, where,
+                aggregate, aggregateArg, orderBy, orderDesc, limit, offset);
+    }
+
+    private Statement parseUpdate() {
+        this.expectKeyword("UPDATE");
+        String table = this.expectIdent().text();
+        this.expectKeyword("SET");
+        HashMap assignments = new HashMap();
+        while (true) {
+            String column = this.expectIdent().text();
+            this.expect(TokenType.EQ, "=");
+            assignments.put(column, this.parseLiteral());
+            if (!this.accept(TokenType.COMMA)) break;
+        }
+        Expression where = null;
+        if (this.acceptKeyword("WHERE")) where = this.parseOr();
+        return Statement.update(table, assignments, where);
+    }
+
+    private Statement parseDelete() {
+        this.expectKeyword("DELETE");
+        this.expectKeyword("FROM");
+        String table = this.expectIdent().text();
+        Expression where = null;
+        if (this.acceptKeyword("WHERE")) where = this.parseOr();
+        return Statement.delete(table, where);
+    }
+
+    private Expression parseOr() {
+        Expression expr = this.parseAnd();
+        while (this.current.isKeyword("OR")) {
+            this.advance();
+            expr = Expression.binary(Expression.OR, expr, this.parseAnd());
+        }
+        return expr;
+    }
+
+    private Expression parseAnd() {
+        Expression expr = this.parseComparison();
+        while (this.current.isKeyword("AND")) {
+            this.advance();
+            expr = Expression.binary(Expression.AND, expr, this.parseComparison());
+        }
+        return expr;
+    }
+
+    private Expression parseComparison() {
+        Expression left = this.parseFactor();
+        if (this.acceptKeyword("IS")) {
+            boolean negated = this.acceptKeyword("NOT");
+            this.expectKeyword("NULL");
+            return Expression.binary(negated ? Expression.IS_NOT_NULL : Expression.IS_NULL,
+                    left, Expression.literal(Value.ofNull()));
+        }
+        int op = 0;
+        if (this.current.is(TokenType.EQ)) op = Expression.EQ;
+        else if (this.current.is(TokenType.NE)) op = Expression.NE;
+        else if (this.current.is(TokenType.LT)) op = Expression.LT;
+        else if (this.current.is(TokenType.GT)) op = Expression.GT;
+        else if (this.current.is(TokenType.LE)) op = Expression.LE;
+        else if (this.current.is(TokenType.GE)) op = Expression.GE;
+        if (op != 0) {
+            this.advance();
+            return Expression.binary(op, left, this.parseFactor());
+        }
+        return left;
+    }
+
+    private Expression parseFactor() {
+        if (this.current.is(TokenType.IDENT)) {
+            String name = this.current.text();
+            this.advance();
+            return Expression.column(name);
+        }
+        if (this.current.is(TokenType.LPAREN)) {
+            this.advance();
+            Expression inner = this.parseOr();
+            this.expect(TokenType.RPAREN, ")");
+            return inner;
+        }
+        if (this.current.is(TokenType.INT_LIT) || this.current.is(TokenType.STR_LIT)
+                || this.current.isKeyword("TRUE") || this.current.isKeyword("FALSE")
+                || this.current.isKeyword("NULL")) {
+            return Expression.literal(this.parseLiteral());
+        }
+        throw this.syntaxError("期望标识符/字面量/(表达式)，实际是 " + this.current);
+    }
+
+    private Value parseLiteral() {
+        Token t = this.current;
+        if (t.is(TokenType.INT_LIT)) {
+            this.advance();
+            try { return Value.ofLong(Long.parse(t.text())); }
+            catch (Exception e) { throw this.syntaxError("整数字面量越界: " + t.text()); }
+        }
+        if (t.is(TokenType.STR_LIT)) {
+            this.advance();
+            return Value.ofVarchar(t.text());
+        }
+        if (t.isKeyword("TRUE") || t.isKeyword("FALSE")) {
+            this.advance();
+            return Value.ofBoolean(t.isKeyword("TRUE"));
+        }
+        if (t.isKeyword("NULL")) {
+            this.advance();
+            return Value.ofNull();
+        }
+        if (t.is(TokenType.KEYWORD)) {
+            this.advance();
+            return Value.ofVarchar(t.text());
+        }
+        throw this.syntaxError("期望字面量，实际是 " + t);
+    }
+
+    private void advance() {
+        this.current = this.lookahead;
+        this.lookahead = this.lexer.next();
+    }
+
+    private boolean accept(int type) {
+        if (this.current.is(type)) { this.advance(); return true; }
+        return false;
+    }
+
+    private boolean acceptKeyword(String word) {
+        if (this.current.isKeyword(word)) { this.advance(); return true; }
+        return false;
+    }
+
+    private Token expect(int type, String description) {
+        Token t = this.current;
+        if (!t.is(type)) throw this.syntaxError("期望 " + description + "，实际是 " + t);
+        this.advance();
+        return t;
+    }
+
+    private Token expectIdent() {
+        return this.expect(TokenType.IDENT, "标识符");
+    }
+
+    private void expectKeyword(String word) {
+        Token t = this.current;
+        if (!t.isKeyword(word)) throw this.syntaxError("期望关键字 " + word + "，实际是 " + t);
+        this.advance();
+    }
+
+    private ZdbException syntaxError(String message) {
+        return new ZdbException("语法错误 @ " + this.current.pos() + ": " + message);
+    }
+}

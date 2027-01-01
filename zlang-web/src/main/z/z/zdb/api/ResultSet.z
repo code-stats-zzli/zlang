@@ -1,0 +1,67 @@
+package z.zdb.api;
+
+import z.zdb.common.Row;
+import z.zdb.common.Value;
+import z.zdb.util.ZdbJson;
+import std.util.ArrayList;
+
+/** 查询结果 / DML 影响行数：游标从 -1 开始，列下标从 0 开始。 */
+public class ResultSet {
+    private String[] columnNames;
+    private ArrayList rows;
+    private int updateCount;
+    private int cursor;
+    private boolean closed;
+
+    public ResultSet(String[] columnNames, ArrayList rows) {
+        this.columnNames = columnNames;
+        this.rows = rows;
+        this.updateCount = -1;
+        this.cursor = -1;
+        this.closed = false;
+    }
+
+    public static ResultSet empty(int updateCount) {
+        return new ResultSet(new String[0], new ArrayList(), updateCount);
+    }
+
+    private ResultSet(String[] columnNames, ArrayList rows, int updateCount) {
+        this.columnNames = columnNames;
+        this.rows = rows;
+        this.updateCount = updateCount;
+        this.cursor = -1;
+        this.closed = false;
+    }
+
+    public String[] columnNames() { return this.columnNames; }
+    public ArrayList rows() { return this.rows; }
+    public int getUpdateCount() { return this.updateCount; }
+    public boolean isClosed() { return this.closed; }
+
+    public boolean next() {
+        if (this.closed || this.cursor + 1 >= this.rows.size()) return false;
+        this.cursor = this.cursor + 1;
+        return true;
+    }
+
+    public Row getRow() {
+        return (Row) this.rows.get(this.cursor);
+    }
+
+    public String getString(int columnIndex) {
+        return this.getRow().get(columnIndex).display();
+    }
+
+    public String getString(String columnName) {
+        return this.getRow().get(columnName).display();
+    }
+
+    public void close() {
+        this.closed = true;
+    }
+
+    /** 序列化为 JSON，供 Java JDBC 驱动桥接消费。 */
+    public String toJson() {
+        return ZdbJson.resultSetJson(this);
+    }
+}

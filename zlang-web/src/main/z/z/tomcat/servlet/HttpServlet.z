@@ -1,0 +1,21 @@
+package z.tomcat.servlet;
+
+import z.tomcat.connector.Request;
+import z.tomcat.connector.Response;
+
+/** HTTP Servlet 基类：按方法分发到 doGet / doPost。 */
+public class HttpServlet implements Servlet {
+    public Response service(Request request) {
+        if (request.method.equals("GET")) return this.doGet(request);
+        if (request.method.equals("POST")) return this.doPost(request);
+        return Response.error(405, "method not allowed: " + request.method);
+    }
+
+    public Response doGet(Request request) {
+        return Response.error(405, "GET not implemented");
+    }
+
+    public Response doPost(Request request) {
+        return Response.error(405, "POST not implemented");
+    }
+}

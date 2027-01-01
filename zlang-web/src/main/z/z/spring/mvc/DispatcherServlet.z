@@ -1,0 +1,61 @@
+package z.spring.mvc;
+
+import z.tomcat.connector.Request;
+import z.tomcat.connector.Response;
+import z.log.core.Logger;
+import z.log.LoggerFactory;
+import z.util.StringUtil;
+import z.util.TimeUtil;
+import z.util.ExceptionUtil;
+import z.tomcat.servlet.Servlet;
+
+/** 前端控制器：匹配 HandlerMethod、绑定参数、调用控制器并序列化返回值。 */
+public class DispatcherServlet implements Servlet {
+    private RequestMappingHandlerMapping mapping;
+    private HandlerExceptionResolver exceptionResolver;
+    private Logger log;
+
+    public DispatcherServlet() {
+        this.exceptionResolver = new DefaultHandlerExceptionResolver();
+        this.log = LoggerFactory.getLogger("z.spring.mvc");
+    }
+
+    public void init(RequestMappingHandlerMapping mapping) {
+        this.mapping = mapping;
+        this.log.info("DispatcherServlet 初始化完成");
+    }
+
+    /** 返回 null 表示无匹配路由，由容器的静态资源处理器接管。 */
+    public Response service(Request request) {
+        long start = TimeUtil.nowMillis();
+        boolean accessLog = this.shouldLog(request.path);
+        if (accessLog) this.log.info(request.method + " " + request.path);
+        HandlerMethod handler = this.mapping.find(request.method, request.path);
+        if (handler == null) return null;
+        try {
+            Object result = handler.invoke(request);
+            Response response = this.toResponse(result);
+            if (accessLog) {
+                this.log.info("完成 " + request.method + " " + request.path
+                        + " -> " + response.status + " (" + TimeUtil.elapsed(start) + "ms)");
+            }
+            return response;
+        } catch (Exception e) {
+            this.log.error("处理失败 " + request.method + " " + request.path + ": " + ExceptionUtil.describe(e));
+            return this.exceptionResolver.resolve(e);
+        }
+    }
+
+    private Response toResponse(Object result) {
+        if (result == null) return Response.json("{\"ok\":true}");
+        if (result instanceof Response) return (Response) result;
+        if (result instanceof String) return Response.json((String) result);
+        return Response.json(String.valueOf(result));
+    }
+
+    private boolean shouldLog(String path) {
+        if (StringUtil.startsWith(path, "/api/status")) return false;
+        if (StringUtil.startsWith(path, "/api/graph")) return false;
+        return true;
+    }
+}

@@ -1,0 +1,12 @@
+package z.tomcat.core;
+
+/** 容器生命周期状态，与 code-stats-dev core.LifecycleState 对齐。 */
+public class LifecycleState {
+    public static final String NEW = "NEW";
+    public static final String INITIALIZED = "INITIALIZED";
+    public static final String STARTING = "STARTING";
+    public static final String STARTED = "STARTED";
+    public static final String STOPPING = "STOPPING";
+    public static final String STOPPED = "STOPPED";
+    public static final String DESTROYED = "DESTROYED";
+}

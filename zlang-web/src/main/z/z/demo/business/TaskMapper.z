@@ -1,0 +1,39 @@
+package z.demo.business;
+
+import z.spring.mybatis.annotation.Delete;
+import z.spring.mybatis.annotation.Insert;
+import z.spring.mybatis.annotation.Mapper;
+import z.spring.mybatis.annotation.Param;
+import z.spring.mybatis.annotation.Select;
+import z.spring.mybatis.annotation.Update;
+import std.util.ArrayList;
+
+/**
+ * 任务 Mapper：注解 SQL 经 SqlParser 转成 JDBC ? 占位符，
+ * 由动态代理委派 JdbcTemplate → 连接池 → JDBC → zdb。
+ */
+@Mapper
+public interface TaskMapper {
+    @Insert("INSERT INTO biz_task (id, title, status, priority, owner_name, note) "
+            + "VALUES (#{id}, #{title}, #{status}, #{priority}, #{ownerName}, #{note})")
+    int insert(TaskItem item);
+
+    @Select("SELECT id, title, status, priority, owner_name, note FROM biz_task WHERE id = #{id}")
+    TaskItem findById(@Param("id") int id);
+
+    @Select("SELECT id, title, status, priority, owner_name, note FROM biz_task ORDER BY id ASC LIMIT #{limit}")
+    ArrayList<TaskItem> findAll(@Param("limit") int limit);
+
+    @Select("SELECT id, title, status, priority, owner_name, note FROM biz_task "
+            + "WHERE status = #{status} ORDER BY priority DESC LIMIT #{limit}")
+    ArrayList<TaskItem> findByStatus(@Param("status") String status, @Param("limit") int limit);
+
+    @Select("SELECT COUNT(*) AS total FROM biz_task WHERE status = #{status}")
+    int countByStatus(@Param("status") String status);
+
+    @Update("UPDATE biz_task SET status = #{status}, note = #{note} WHERE id = #{id}")
+    int updateStatus(@Param("id") int id, @Param("status") String status, @Param("note") String note);
+
+    @Delete("DELETE FROM biz_task WHERE id = #{id}")
+    int deleteById(@Param("id") int id);
+}

@@ -1,0 +1,27 @@
+package z.demo.controller;
+
+import z.demo.DemoService;
+import z.spring.annotation.Autowired;
+import z.spring.annotation.GetMapping;
+import z.spring.annotation.PostMapping;
+import z.spring.annotation.RestController;
+import z.tomcat.connector.Request;
+import z.tomcat.connector.Response;
+import std.util.HashMap;
+
+/** 已编译 .zbc 类库清单与会话挂载。 */
+@RestController
+public class LibraryController {
+    @Autowired
+    private DemoService demo;
+
+    @GetMapping("/api/library")
+    public Response library(Request request, HashMap<String, String> vars) {
+        return Response.json(this.demo.unwrap("library", "{}", "libraries"));
+    }
+
+    @PostMapping("/api/library/load")
+    public Response load(Request request, HashMap<String, String> vars) {
+        return Response.json(this.demo.withSession("library/load", request));
+    }
+}

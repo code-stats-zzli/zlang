@@ -1,0 +1,46 @@
+package z.util;
+
+import std.json.JsonValue;
+import std.lang.StringBuilder;
+
+/** 有序 JSON 对象构造器：避免手写引号与逗号拼接。 */
+public class JsonBuilder {
+    private StringBuilder sb;
+    private int count;
+
+    public JsonBuilder() {
+        this.sb = StringBuilder.of("{");
+        this.count = 0;
+    }
+
+    public JsonBuilder raw(String key, String rawJson) {
+        if (this.count > 0) this.sb.append(",");
+        this.sb.append(JsonUtil.quote(key)).append(":").append(rawJson == null ? "null" : rawJson);
+        this.count = this.count + 1;
+        return this;
+    }
+
+    public JsonBuilder field(String key, String value) {
+        return this.raw(key, value == null ? "null" : JsonUtil.quote(value));
+    }
+
+    public JsonBuilder number(String key, int value) {
+        return this.raw(key, String.valueOf(value));
+    }
+
+    public JsonBuilder number(String key, long value) {
+        return this.raw(key, std.lang.Long.toString(value));
+    }
+
+    public JsonBuilder bool(String key, boolean value) {
+        return this.raw(key, value ? "true" : "false");
+    }
+
+    public JsonBuilder value(String key, JsonValue value) {
+        return this.raw(key, JsonUtil.stringify(value));
+    }
+
+    public String build() {
+        return this.sb.append("}").toString();
+    }
+}

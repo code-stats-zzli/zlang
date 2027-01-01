@@ -1,0 +1,235 @@
+package z.demo.framework;
+
+import z.spring.context.AnnotationConfigApplicationContext;
+import z.spring.context.SpringContextHolder;
+import z.spring.mvc.RequestMappingHandlerMapping;
+import z.util.JsonBuilder;
+import z.util.JsonUtil;
+import z.util.StringUtil;
+import std.io.Files;
+import std.reflect.Annotations;
+import std.json.Json;
+import std.json.JsonValue;
+import std.util.ArrayList;
+import std.util.HashMap;
+
+extern String ast.parse(String source);
+extern String zclass.commit(String classNamesJson, String sourcesJson);
+extern void zclass.dropAll(String classNamesJson);
+
+/**
+ * 业务类变更集发布器：一次提交多文件多类，支持类间互相依赖与无注解业务类。
+ * 内核原子提交 → IoC 批量注册/撤销 → 路由替换 → 文件落盘；任一步失败整体逆序恢复。
+ */
+public class BusinessPublisher {
+    private static final String PREFIX = "src/z/demo/business/";
+    private static final String PKG = "z.demo.business.";
+
+    /** 单类发布入口：委托给变更集事务，保留原有响应字段。 */
+    public static String publish(String path, String content) {
+        String changes = "[" + new JsonBuilder()
+                .field("path", path)
+                .field("content", content)
+                .build() + "]";
+        String result = publishBatch(changes);
+        JsonValue parsed = Json.parse(result);
+        if (!parsed.field("ok").asBool()) return result;
+        JsonValue first = (JsonValue) parsed.field("classes").asArray().get(0);
+        return new JsonBuilder()
+                .bool("ok", true)
+                .field("className", JsonUtil.str(first, "className", ""))
+                .field("bean", JsonUtil.str(first, "bean", ""))
+                .field("path", JsonUtil.str(first, "path", ""))
+                .field("message", JsonUtil.str(first, "message", ""))
+                .build();
+    }
+
+    /**
+     * 变更集发布：JSON 数组元素为 {"path": "...", "content": "..."}。
+     * 只要语法与语义正确即可发布；带容器注解的类注册 Bean，无注解类直接作为业务类装载。
+     */
+    public static String publishBatch(String changesJson) {
+        ArrayList plans = null;
+        ArrayList classNames = new ArrayList();
+        ArrayList sources = new ArrayList();
+        ArrayList oldNames = new ArrayList();
+        ArrayList oldSourcesList = new ArrayList();
+        ArrayList newNames = new ArrayList();
+        ArrayList beanSnapshots = new ArrayList();
+        ArrayList routeSnapshots = new ArrayList();
+        ArrayList touched = new ArrayList();
+        boolean kernelCommitted = false;
+        boolean filesWritten = false;
+        try {
+            JsonValue changes = Json.parse(changesJson == null ? "" : changesJson);
+            if (!changes.isArray()) return JsonUtil.error("变更集必须是 JSON 数组");
+            ArrayList items = changes.asArray();
+            if (items.size() == 0) return JsonUtil.error("变更集不能为空");
+
+            plans = new ArrayList();
+            int i = 0;
+            while (i < items.size()) {
+                JsonValue item = (JsonValue) items.get(i);
+                String path = JsonUtil.str(item, "path", "");
+                String content = JsonUtil.str(item, "content", "");
+                if (!StringUtil.startsWith(path, PREFIX)
+                        || !StringUtil.endsWith(path, ".z") || StringUtil.indexOf(path, "..") >= 0) {
+                    return JsonUtil.error("仅允许发布 src/z/demo/business/ 下的 .z 类: " + path);
+                }
+                if (content.length() == 0) return JsonUtil.error("源码不能为空: " + path);
+                JsonValue ast = Json.parse(ast.parse(content));
+                if (!ast.field("ok").asBool()) {
+                    return JsonUtil.error("语法检查失败: " + JsonUtil.str(ast, "error", ""));
+                }
+                ArrayList classes = ast.field("classes").asArray();
+                if (classes.size() != 1) return JsonUtil.error("每个文件只能包含一个类: " + path);
+                String className = JsonUtil.str((JsonValue) classes.get(0), "qualifiedName", "");
+                if (!StringUtil.startsWith(className, PKG)) {
+                    return JsonUtil.error("业务类必须位于 z.demo.business 包: " + className);
+                }
+                if (classNames.indexOf(className) >= 0) {
+                    return JsonUtil.error("变更集存在重复类: " + className);
+                }
+                HashMap plan = new HashMap();
+                plan.put("path", path);
+                plan.put("content", content);
+                plan.put("className", className);
+                boolean existed = Files.exists(path);
+                plan.put("existed", existed);
+                if (existed) plan.put("oldFile", Files.readString(path));
+                plans.add(plan);
+                classNames.add(className);
+                sources.add(content);
+                i = i + 1;
+            }
+
+            AnnotationConfigApplicationContext context =
+                    (AnnotationConfigApplicationContext) SpringContextHolder.getContext();
+            RequestMappingHandlerMapping mapping = SpringContextHolder.getMapping();
+            if (context == null || mapping == null) return JsonUtil.error("IoC 容器或 MVC 路由表尚未初始化");
+
+            i = 0;
+            while (i < plans.size()) {
+                HashMap plan = (HashMap) plans.get(i);
+                Files.writeString(String.valueOf(plan.get("path")), String.valueOf(plan.get("content")));
+                i = i + 1;
+            }
+            filesWritten = true;
+
+            JsonValue committed = Json.parse(zclass.commit(
+                    JsonUtil.arrayOf(classNames), JsonUtil.arrayOf(sources)));
+            if (!committed.isArray()) {
+                throw new IllegalArgumentException(JsonUtil.str(committed, "error", "内核提交失败"));
+            }
+            ArrayList previous = committed.asArray();
+            kernelCommitted = true;
+
+            ArrayList managed = new ArrayList();
+            i = 0;
+            while (i < plans.size()) {
+                String className = String.valueOf(((HashMap) plans.get(i)).get("className"));
+                touched.add(className);
+                routeSnapshots.add(mapping.controllerRoutes(className));
+                if (context.isManaged(className)) {
+                    managed.add(className);
+                } else {
+                    String previousSource = ((JsonValue) previous.get(i)).asString();
+                    if (previousSource.length() > 0) {
+                        HashMap snap = context.unpublishClass(className);
+                        if (snap != null) beanSnapshots.add(snap);
+                    }
+                }
+                String prev = ((JsonValue) previous.get(i)).asString();
+                if (prev.length() > 0) {
+                    oldNames.add(className);
+                    oldSourcesList.add(prev);
+                } else {
+                    newNames.add(className);
+                }
+                i = i + 1;
+            }
+            if (managed.size() > 0) {
+                ArrayList created = context.publishBatch(managed);
+                i = 0;
+                while (i < created.size()) {
+                    beanSnapshots.add(created.get(i));
+                    i = i + 1;
+                }
+            }
+            i = 0;
+            while (i < touched.size()) {
+                String className = String.valueOf(touched.get(i));
+                if (context.isManaged(className)
+                        && (Annotations.hasClass(className, "RestController")
+                            || Annotations.hasClass(className, "Controller"))) {
+                    mapping.replaceController(className);
+                }
+                i = i + 1;
+            }
+            FrameworkService.invalidateAst();
+
+            ArrayList results = new ArrayList();
+            i = 0;
+            while (i < plans.size()) {
+                HashMap plan = (HashMap) plans.get(i);
+                String className = String.valueOf(plan.get("className"));
+                String bean = context.isManaged(className)
+                        ? (context.definitionByClass(className) == null
+                            ? "" : context.definitionByClass(className).name()) : "";
+                results.add(Json.parse(new JsonBuilder()
+                        .bool("ok", true)
+                        .field("className", className)
+                        .field("bean", bean)
+                        .field("path", String.valueOf(plan.get("path")))
+                        .field("message", bean.length() > 0
+                                ? "类定义、Bean 与路由已发布" : "类定义已发布（无容器注解，未注册 Bean）")
+                        .build()));
+                i = i + 1;
+            }
+            return new JsonBuilder()
+                    .bool("ok", true)
+                    .number("count", plans.size())
+                    .raw("classes", JsonUtil.arrayOf(results))
+                    .build();
+        } catch (Exception e) {
+            if (beanSnapshots.size() > 0) {
+                try {
+                    ((AnnotationConfigApplicationContext) SpringContextHolder.getContext())
+                            .restoreBatch(beanSnapshots);
+                } catch (Exception ignored) { }
+            }
+            int r = 0;
+            while (r < routeSnapshots.size()) {
+                try {
+                    SpringContextHolder.getMapping().restoreController(
+                            String.valueOf(touched.get(r)),
+                            (ArrayList) routeSnapshots.get(r));
+                } catch (Exception ignored) { }
+                r = r + 1;
+            }
+            if (kernelCommitted) {
+                try {
+                    if (oldNames.size() > 0) zclass.commit(
+                            JsonUtil.arrayOf(oldNames), JsonUtil.arrayOf(oldSourcesList));
+                    if (newNames.size() > 0) zclass.dropAll(JsonUtil.arrayOf(newNames));
+                } catch (Exception ignored) { }
+            }
+            if (filesWritten && plans != null) {
+                int f = 0;
+                while (f < plans.size()) {
+                    HashMap plan = (HashMap) plans.get(f);
+                    try {
+                        String path = String.valueOf(plan.get("path"));
+                        if (String.valueOf(plan.get("existed")).equals("true")) {
+                            Files.writeString(path, String.valueOf(plan.get("oldFile")));
+                        } else if (Files.exists(path)) {
+                            Files.delete(path);
+                        }
+                    } catch (Exception ignored) { }
+                    f = f + 1;
+                }
+            }
+            return JsonUtil.error("发布失败，已回滚: " + e.getMessage());
+        }
+    }
+}

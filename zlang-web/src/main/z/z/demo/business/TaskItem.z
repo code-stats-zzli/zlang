@@ -1,0 +1,18 @@
+package z.demo.business;
+
+/** 业务实体：任务条目；owner_name 列经 BeanRowMapper 下划线转驼峰映射为 ownerName。 */
+public class TaskItem {
+    public int id;
+    public String title;
+    public String status;
+    public int priority;
+    public String ownerName;
+    public String note;
+
+    public int id() { return this.id; }
+    public String title() { return this.title; }
+    public String status() { return this.status; }
+    public int priority() { return this.priority; }
+    public String ownerName() { return this.ownerName; }
+    public String note() { return this.note; }
+}

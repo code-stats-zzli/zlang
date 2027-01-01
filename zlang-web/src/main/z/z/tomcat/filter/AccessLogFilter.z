@@ -1,0 +1,34 @@
+package z.tomcat.filter;
+
+import z.tomcat.connector.Request;
+import z.tomcat.connector.Response;
+import z.log.core.Logger;
+import z.log.LoggerFactory;
+import z.util.StringUtil;
+import z.util.TimeUtil;
+
+/** 访问日志过滤器：记录状态码与耗时，默认静默高频轮询接口。 */
+public class AccessLogFilter implements HttpFilter {
+    private Logger log;
+
+    public AccessLogFilter() {
+        this.log = LoggerFactory.getLogger("z.tomcat.access");
+    }
+
+    public Response doFilter(Request request, FilterChain chain) {
+        long start = TimeUtil.nowMillis();
+        Response response = chain.doFilter(request);
+        // 返回 null 表示无匹配路由，最终状态码由 StandardContext 的静态资源处理器记录。
+        if (response != null && this.shouldLog(request.path)) {
+            this.log.info(request.method + " " + request.path + " " + response.status
+                    + " " + TimeUtil.elapsed(start) + "ms");
+        }
+        return response;
+    }
+
+    private boolean shouldLog(String path) {
+        if (StringUtil.startsWith(path, "/api/status")) return false;
+        if (StringUtil.startsWith(path, "/api/graph")) return false;
+        return true;
+    }
+}

@@ -1,0 +1,18 @@
+package z.tomcat.container;
+
+import z.tomcat.servlet.Servlet;
+
+/** Wrapper 容器：包装单个 Servlet（DispatcherServlet）。 */
+public class StandardWrapper extends ContainerBase {
+    private Servlet servlet;
+    private String mapping;
+
+    public StandardWrapper(String name, Servlet servlet, String mapping) {
+        super(name);
+        this.servlet = servlet;
+        this.mapping = mapping;
+    }
+
+    public Servlet servlet() { return this.servlet; }
+    public String mapping() { return this.mapping; }
+}

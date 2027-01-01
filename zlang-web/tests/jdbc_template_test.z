@@ -1,0 +1,65 @@
+import z.spring.jdbc.JdbcTemplate;
+import z.zdb.service.ZdbService;
+import std.test.Assert;
+import std.util.ArrayList;
+import std.util.HashMap;
+
+public class JdbcProbe {
+    public int id;
+    public String name;
+    public int age;
+}
+
+/** JdbcTemplate 全方法测试：update/query/queryOne/queryForList/queryForObject/queryForMapList/batchUpdate。 */
+public static void testJdbcTemplate() {
+    ZdbService.dispatch("drivers", "{}");
+    JdbcTemplate.update("CREATE TABLE IF NOT EXISTS jdbc_probe "
+            + "(id INT PRIMARY KEY, name VARCHAR(32), age INT, note VARCHAR(64));", new Object[0]);
+    JdbcTemplate.update("DELETE FROM jdbc_probe WHERE id >= 0;", new Object[0]);
+
+    Assert.assertEquals(1, JdbcTemplate.update(
+            "INSERT INTO jdbc_probe (id, name, age) VALUES (?, ?, ?);",
+            new Object[] {1, "Alice", 30}));
+    ArrayList batch = new ArrayList();
+    batch.add(new Object[] {2, "Bob", 25});
+    batch.add(new Object[] {3, "Carol", 40});
+    int[] counts = JdbcTemplate.batchUpdate(
+            "INSERT INTO jdbc_probe (id, name, age) VALUES (?, ?, ?);", batch);
+    Assert.assertEquals(2, counts.length);
+    Assert.assertEquals(1, counts[0]);
+    Assert.assertEquals(1, counts[1]);
+
+    ArrayList all = JdbcTemplate.queryForMapList(
+            "SELECT id, name, age FROM jdbc_probe ORDER BY id ASC;", new Object[0]);
+    Assert.assertEquals(3, all.size());
+    HashMap first = (HashMap) all.get(0);
+    Assert.assertEquals("Alice", first.get("name"));
+
+    ArrayList beans = JdbcTemplate.queryForList(
+            "SELECT id, name, age FROM jdbc_probe WHERE age >= ? ORDER BY age DESC;",
+            new Object[] {26}, "JdbcProbe");
+    Assert.assertEquals(2, beans.size());
+    JdbcProbe top = (JdbcProbe) beans.get(0);
+    Assert.assertEquals(3, top.id);
+    Assert.assertEquals("Carol", top.name);
+    Assert.assertEquals(40, top.age);
+
+    JdbcProbe one = (JdbcProbe) JdbcTemplate.queryForObject(
+            "SELECT id, name, age FROM jdbc_probe WHERE id = ?;", new Object[] {2}, "JdbcProbe");
+    Assert.assertEquals("Bob", one.name);
+    Assert.assertEquals(25, one.age);
+
+    Object scalar = JdbcTemplate.queryOne(
+            "SELECT COUNT(*) AS cnt FROM jdbc_probe;", new Object[0],
+            new z.spring.jdbc.BeanRowMapper("String"));
+    Assert.assertEquals("3", scalar);
+
+    Assert.assertEquals(1, JdbcTemplate.update(
+            "UPDATE jdbc_probe SET note = ? WHERE id = ?;", new Object[] {"vip", 1}));
+    Assert.assertEquals(1, JdbcTemplate.update(
+            "UPDATE jdbc_probe SET note = ? WHERE id = ?;", new Object[] {null, 1}));
+    ArrayList nullRows = JdbcTemplate.queryForMapList(
+            "SELECT COUNT(*) AS cnt FROM jdbc_probe WHERE note IS NULL;", new Object[0]);
+    HashMap cntRow = (HashMap) nullRows.get(0);
+    Assert.assertEquals("3", cntRow.get("cnt"));
+}

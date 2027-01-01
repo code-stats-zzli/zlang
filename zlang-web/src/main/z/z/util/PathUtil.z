@@ -1,0 +1,64 @@
+package z.util;
+
+import std.text.Strings;
+import std.lang.StringBuilder;
+
+/** 路径工具：规范化分隔符、相对路径安全校验、扩展名提取。 */
+public class PathUtil {
+    public static String normalize(String path) {
+        if (path == null) return "";
+        return Strings.replace(path, "\\", "/");
+    }
+
+    public static String join(String parent, String child) {
+        String p = Strings.trim(normalize(parent));
+        String c = Strings.trim(normalize(child));
+        while (Strings.endsWith(p, "/")) p = Strings.substring(p, 0, p.length() - 1);
+        while (Strings.startsWith(c, "/")) c = Strings.substring(c, 1, c.length());
+        if (p.length() == 0) return c;
+        if (c.length() == 0) return p;
+        return p.concat("/").concat(c);
+    }
+
+    public static String basename(String path) {
+        String p = normalize(path);
+        int slash = Strings.lastIndexOf(p, "/");
+        return slash < 0 ? p : Strings.substring(p, slash + 1, p.length());
+    }
+
+    public static String extension(String path) {
+        String name = basename(path);
+        int dot = Strings.lastIndexOf(name, ".");
+        return dot < 0 ? "" : Strings.lower(Strings.substring(name, dot + 1, name.length()));
+    }
+
+    /** 静态资源路径安全化：去掉前导 /，拒绝 ..、反斜杠与空字节，空路径映射 index.html。 */
+    public static String safeRelative(String path) {
+        String p = normalize(path);
+        int q = Strings.indexOf(p, "?");
+        if (q >= 0) p = Strings.substring(p, 0, q);
+        while (Strings.startsWith(p, "/")) p = Strings.substring(p, 1, p.length());
+        if (Strings.contains(p, "..") || Strings.contains(p, "\\") || Strings.contains(p, "\0")) return null;
+        if (Strings.indexOf(p, ":") >= 0) return null;
+        if (p.length() == 0) return "index.html";
+        return p;
+    }
+
+    /** 去掉首尾斜杠，供路由规范化使用。 */
+    public static String trimSlashes(String path) {
+        String p = normalize(path);
+        while (Strings.startsWith(p, "/")) p = Strings.substring(p, 1, p.length());
+        while (Strings.endsWith(p, "/")) p = Strings.substring(p, 0, p.length() - 1);
+        return p;
+    }
+
+    public static String[] segments(String path) {
+        return Strings.split(trimSlashes(path), "/");
+    }
+
+    public static String parent(String path) {
+        String p = normalize(path);
+        int slash = Strings.lastIndexOf(p, "/");
+        return slash < 0 ? "" : Strings.substring(p, 0, slash);
+    }
+}

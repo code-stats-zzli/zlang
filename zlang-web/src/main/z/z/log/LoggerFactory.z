@@ -1,0 +1,49 @@
+package z.log;
+
+import z.log.config.Configuration;
+import z.log.core.Logger;
+import std.util.HashMap;
+
+extern void io.print(String text);
+
+/** Logger 工厂：启动时加载 log-config.xml，并按 Logger 名缓存实例（与 code-stats-dev 一致）。 */
+public class LoggerFactory {
+    private static Configuration config = new Configuration();
+    private static HashMap loggers = new HashMap();
+
+    static {
+        String status = config.status();
+        if (status.startsWith("loaded:")) {
+            getLogger("z.log.LoggerFactory").info("成功加载配置文件 log-config.xml");
+        }
+    }
+
+    public static Configuration configuration() {
+        return config;
+    }
+
+    public static Logger getLogger(String name) {
+        Object found = loggers.get(name);
+        if (found != null) return (Logger) found;
+        Logger logger = new Logger(name);
+        loggers.put(name, logger);
+        return logger;
+    }
+
+    public static Logger getLogger(Class clazz) {
+        return getLogger(clazz.getName());
+    }
+
+    public static void setRootLevel(int level) {
+        config.root().level = level;
+    }
+
+    public static void reload(String path) {
+        config = new Configuration();
+        config.load(path);
+        loggers = new HashMap();
+    }
+
+    public static void shutdown() {
+    }
+}

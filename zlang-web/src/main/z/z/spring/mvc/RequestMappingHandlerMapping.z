@@ -1,0 +1,160 @@
+package z.spring.mvc;
+
+import z.spring.context.ApplicationContext;
+import z.spring.beans.factory.BeanDefinition;
+import z.log.core.Logger;
+import z.log.LoggerFactory;
+import z.util.ReflectUtil;
+import z.util.StringUtil;
+import std.reflect.Annotations;
+import std.util.ArrayList;
+import std.util.HashMap;
+
+extern String object.typeOf(Object value);
+
+/** 注解路由映射：扫描 @Controller/@RestController 中的 @GetMapping/@PostMapping/@RequestMapping。 */
+public class RequestMappingHandlerMapping implements HandlerMapping {
+    private ArrayList handlers;
+    private Logger log;
+    private ApplicationContext context;
+
+    public RequestMappingHandlerMapping() {
+        this.handlers = new ArrayList();
+        this.log = LoggerFactory.getLogger("z.spring.mvc");
+    }
+
+    public void init(ApplicationContext context) {
+        this.context = context;
+        String[] names = context.beanNames();
+        int i = 0;
+        while (i < names.length) {
+            BeanDefinition def = context.beanFactory().definition(names[i]);
+            if (def == null || def.instance() == null) { i = i + 1; continue; }
+            String className = def.className();
+            if (!Annotations.hasClass(className, "RestController")
+                    && !Annotations.hasClass(className, "Controller")) {
+                i = i + 1;
+                continue;
+            }
+            this.registerController(className, def.instance());
+            i = i + 1;
+        }
+        this.log.info("路由映射完成: " + this.handlers.size() + " 个 HandlerMethod");
+    }
+
+    /** 发布或替换单个 Controller 的路由；按类移除旧 HandlerMethod。 */
+    public void replaceController(String className) {
+        if (this.context == null) return;
+        BeanDefinition def = this.context.beanFactory().definitionByClass(className);
+        if (def == null || def.instance() == null) return;
+        int i = 0;
+        while (i < this.handlers.size()) {
+            HandlerMethod old = (HandlerMethod) this.handlers.get(i);
+            if (object.typeOf(old.controller()).equals(className)) this.handlers.remove(i);
+            else i = i + 1;
+        }
+        this.registerController(className, def.instance());
+    }
+
+    /** 发布失败时按类快照恢复旧路由。 */
+    public void restoreController(String className, ArrayList snapshot) {
+        int i = 0;
+        while (i < this.handlers.size()) {
+            HandlerMethod current = (HandlerMethod) this.handlers.get(i);
+            if (object.typeOf(current.controller()).equals(className)) this.handlers.remove(i);
+            else i = i + 1;
+        }
+        i = 0;
+        while (i < snapshot.size()) {
+            this.handlers.add(snapshot.get(i));
+            i = i + 1;
+        }
+    }
+
+    public ArrayList controllerRoutes(String className) {
+        ArrayList snapshot = new ArrayList();
+        int i = 0;
+        while (i < this.handlers.size()) {
+            HandlerMethod handler = (HandlerMethod) this.handlers.get(i);
+            if (object.typeOf(handler.controller()).equals(className)) snapshot.add(handler);
+            i = i + 1;
+        }
+        return snapshot;
+    }
+
+    private void registerController(String className, Object controller) {
+        if (!Annotations.hasClass(className, "RestController")
+                && !Annotations.hasClass(className, "Controller")) return;
+        String basePath = Annotations.value(className, "RequestMapping", "value");
+        String[] methods = ReflectUtil.methodNames(className);
+        int j = 0;
+        while (j < methods.length) {
+            String name = methods[j];
+            if (Annotations.hasMethod(className, name, "GetMapping")) {
+                this.register("GET", join(basePath, Annotations.methodValue(className, name, "GetMapping", "value")),
+                        controller, name);
+            } else if (Annotations.hasMethod(className, name, "PostMapping")) {
+                this.register("POST", join(basePath, Annotations.methodValue(className, name, "PostMapping", "value")),
+                        controller, name);
+            } else if (Annotations.hasMethod(className, name, "RequestMapping")) {
+                String verb = Annotations.methodValue(className, name, "RequestMapping", "method");
+                if (StringUtil.isEmpty(verb)) verb = "GET";
+                this.register(verb.toUpper(),
+                        join(basePath, Annotations.methodValue(className, name, "RequestMapping", "value")),
+                        controller, name);
+            }
+            j = j + 1;
+        }
+    }
+
+    private void register(String method, String path, Object controller, String methodName) {
+        this.handlers.add(new HandlerMethod(method, path, controller, methodName));
+        this.log.info("映射 " + method + " " + path + " -> " + methodName);
+    }
+
+    public HandlerMethod find(String method, String path) {
+        HandlerMethod variable = null;
+        int i = 0;
+        while (i < this.handlers.size()) {
+            HandlerMethod h = (HandlerMethod) this.handlers.get(i);
+            if (h.matches(method, path)) {
+                if (StringUtil.indexOf(h.pattern(), "{") < 0) return h;
+                if (variable == null) variable = h;
+            }
+            i = i + 1;
+        }
+        return variable;
+    }
+
+    public int size() {
+        return this.handlers.size();
+    }
+
+    /** 导出已注册路由清单，供统一页面的「API 接口」页签浏览与在线调试。 */
+    public ArrayList routes() {
+        ArrayList out = new ArrayList();
+        int i = 0;
+        while (i < this.handlers.size()) {
+            HandlerMethod h = (HandlerMethod) this.handlers.get(i);
+            HashMap item = new HashMap();
+            item.put("method", h.method());
+            item.put("path", h.pattern());
+            item.put("controller", object.typeOf(h.controller()));
+            item.put("handler", h.methodName());
+            item.put("dynamic", StringUtil.startsWith(h.pattern(), "/api/business/"));
+            out.add(item);
+            i = i + 1;
+        }
+        return out;
+    }
+
+    private static String join(String base, String child) {
+        String b = base == null ? "" : base.trim();
+        String c = child == null ? "" : child.trim();
+        while (b.endsWith("/")) b = b.substring(0, b.length() - 1);
+        while (c.startsWith("/")) c = c.substring(1, c.length());
+        if (b.length() == 0) return "/" + c;
+        if (c.length() == 0) return b;
+        return b + "/" + c;
+    }
+}

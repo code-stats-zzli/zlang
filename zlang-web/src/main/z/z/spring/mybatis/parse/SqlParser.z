@@ -1,0 +1,37 @@
+package z.spring.mybatis.parse;
+
+import std.lang.StringBuilder;
+import std.util.ArrayList;
+
+/** 解析 MyBatis 风格 #{name} 占位符，替换为 JDBC ? 并返回有序参数名列表。 */
+public class SqlParser {
+    public static ParsedSql parse(String sql) {
+        StringBuilder out = StringBuilder.of("");
+        ArrayList names = new ArrayList();
+        if (sql == null) return new ParsedSql("", names);
+        int i = 0;
+        while (i < sql.length()) {
+            if (sql.charAt(i) == '#' && i + 1 < sql.length() && sql.charAt(i + 1) == '{') {
+                int end = i + 2;
+                while (end < sql.length() && sql.charAt(end) != '}') end = end + 1;
+                if (end < sql.length() && end > i + 2) {
+                    names.add(SqlParser.trim(sql.substring(i + 2, end)));
+                    out.append("?");
+                    i = end + 1;
+                    continue;
+                }
+            }
+            out.append(sql.substring(i, i + 1));
+            i = i + 1;
+        }
+        return new ParsedSql(out.toString(), names);
+    }
+
+    private static String trim(String s) {
+        int start = 0;
+        int end = s.length();
+        while (start < end && s.charAt(start) == ' ') start = start + 1;
+        while (end > start && s.charAt(end - 1) == ' ') end = end - 1;
+        return s.substring(start, end);
+    }
+}

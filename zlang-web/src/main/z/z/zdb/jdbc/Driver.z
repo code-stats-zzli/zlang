@@ -1,0 +1,15 @@
+package z.zdb.jdbc;
+
+import z.zdb.api.ResultSet;
+import std.util.ArrayList;
+
+/** Z 侧数据库驱动 SPI：URL 前缀匹配、执行 SQL、释放连接，与 java.sql.Driver 语义对应。 */
+public interface Driver {
+    String prefix();
+    boolean accepts(String url);
+    ArrayList execute(String url, String sql);
+    void close(String url);
+    boolean inTransaction(String url);
+    String[] tables(String url);
+    String[] databases();
+}

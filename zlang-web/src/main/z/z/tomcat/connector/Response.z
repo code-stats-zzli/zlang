@@ -1,0 +1,94 @@
+package z.tomcat.connector;
+
+import z.util.HttpUtil;
+import z.util.JsonUtil;
+import z.util.MimeTypes;
+import std.codec.Charsets;
+import std.net.Socket;
+import std.util.ArrayList;
+import std.util.HashMap;
+
+/** HTTP 响应对象：状态码、内容类型、自定义响应头、Cookie 与 HTTP/1.1 序列化。 */
+public class Response {
+    public int status;
+    public String contentType;
+    public String body;
+    public HashMap<String, String> headers;
+    public ArrayList<String> cookies;
+
+    public Response(int status, String contentType, String body) {
+        this.status = status;
+        this.contentType = contentType;
+        this.body = body == null ? "" : body;
+        this.headers = new HashMap<String, String>();
+        this.cookies = new ArrayList<String>();
+    }
+
+    public static Response json(String body) {
+        return new Response(200, "application/json", body);
+    }
+
+    public static Response okJson(String key, String rawJson) {
+        return json(JsonUtil.wrapOk(key, rawJson));
+    }
+
+    public static Response text(String body) {
+        return new Response(200, "text/plain; charset=UTF-8", body);
+    }
+
+    public static Response html(String body) {
+        return new Response(200, "text/html; charset=UTF-8", body);
+    }
+
+    public static Response file(String path, String content) {
+        return new Response(200, MimeTypes.of(path) + "; charset=UTF-8", content);
+    }
+
+    public static Response notFound(String message) {
+        return new Response(404, "text/plain; charset=UTF-8", message);
+    }
+
+    public static Response error(int status, String message) {
+        return new Response(status, "application/json; charset=UTF-8",
+                JsonUtil.error(message));
+    }
+
+    public Response header(String name, String value) {
+        this.headers.put(name, value);
+        return this;
+    }
+
+    public Response cookie(String name, String value) {
+        this.cookies.add(z.util.UrlUtil.cookie(name, value));
+        return this;
+    }
+
+    public void sendTo(Socket client) {
+        this.sendTo(client, false);
+    }
+
+    /** 单次写入完整响应；HEAD 请求只发送响应头，避免浏览器预检时因多余响应体触发断连。 */
+    public void sendTo(Socket client, boolean headOnly) {
+        int length = Charsets.utf8(this.body).length;
+        String head = "HTTP/1.1 " + this.status + " " + HttpUtil.reason(this.status) + "\r\n"
+            + "Content-Type: " + this.contentType + "\r\n"
+            + "Content-Length: " + length + "\r\n"
+            + HttpUtil.headers(this.headers);
+        int i = 0;
+        while (i < this.cookies.size()) {
+            head = head + "Set-Cookie: " + (String) this.cookies.get(i) + "\r\n";
+            i = i + 1;
+        }
+        head = head + "Connection: close\r\n\r\n";
+        client.writeText(headOnly ? head : head + this.body);
+    }
+
+    public static void sseStart(Socket client) {
+        client.writeText("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=UTF-8\r\n"
+            + "Cache-Control: no-cache\r\nConnection: close\r\n\r\n");
+    }
+
+    public static void sseEvent(Socket client, String event, String data) {
+        client.writeText("event: " + event + "\r\ndata: " + data + "\r\n\r\n");
+    }
+}

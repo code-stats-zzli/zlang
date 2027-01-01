@@ -1,0 +1,344 @@
+package z.log.config;
+
+import z.log.Level;
+import z.log.appender.Appender;
+import z.log.appender.AsyncAppender;
+import z.log.appender.ConsoleAppender;
+import z.log.appender.FileAppender;
+import z.log.appender.RollingFileAppender;
+import z.log.filter.Filter;
+import z.log.filter.LevelRangeFilter;
+import z.log.layout.Layout;
+import z.log.layout.PatternLayout;
+import std.io.Files;
+import std.lang.Integer;
+import std.lang.Long;
+import std.lang.StringBuilder;
+import std.lang.System;
+import std.text.Strings;
+import std.util.ArrayList;
+import std.util.HashMap;
+
+/**
+ * log-config.xml 配置加载器（与 code-stats-dev Configuration 结构一致）：
+ * property / appender / layout / filter / param / logger / root / appender-ref。
+ * 支持 ${property}、${user.dir}、${user.home}、${java.io.tmpdir}，按父包继承 LoggerConfig。
+ */
+public class Configuration {
+    private HashMap properties;
+    private HashMap appenders;
+    private HashMap loggerConfigs;
+    private LoggerConfig rootConfig;
+    private String status;
+
+    public Configuration() {
+        this.properties = new HashMap();
+        this.appenders = new HashMap();
+        this.loggerConfigs = new HashMap();
+        this.rootConfig = new LoggerConfig("ROOT", Level.INFO, true);
+        this.status = "default";
+        this.load("resources/log-config.xml");
+    }
+
+    public String status() { return this.status; }
+
+    public void load(String path) {
+        if (!Files.exists(path) && Files.exists("resources/" + path)) path = "resources/" + path;
+        if (!Files.exists(path) || !Files.isFile(path)) return;
+        try {
+            this.loadXml(Files.readString(path));
+            this.status = "loaded:" + path;
+        } catch (Exception e) {
+            this.status = "failed:" + e.getMessage();
+            io.err("[LoggerFactory] 加载配置文件失败，使用默认控制台配置。原因: " + e.getMessage());
+            this.useDefaultConsoleConfig();
+        }
+    }
+
+    private void loadXml(String raw) {
+        String text = this.stripDeclarations(raw);
+        ArrayList stack = new ArrayList();
+        String appenderName = "";
+        String appenderClass = "";
+        HashMap appenderParams = new HashMap();
+        String layoutClass = "";
+        HashMap layoutParams = new HashMap();
+        String filterClass = "";
+        HashMap filterParams = new HashMap();
+        Layout pendingLayout = null;
+        ArrayList pendingFilters = new ArrayList();
+        LoggerConfig currentLogger = null;
+        String pendingProperty = "";
+        StringBuilder textBuf = new StringBuilder();
+
+        int i = 0;
+        int total = text.length();
+        while (i < total) {
+            int relOpen = Strings.indexOf(Strings.substring(text, i), "<");
+            int open = relOpen < 0 ? -1 : i + relOpen;
+            if (open < 0) break;
+            if (open > i) {
+                String content = Strings.trim(text.substring(i, open));
+                if (content.length() > 0) textBuf.append(content);
+            }
+            int relClose = Strings.indexOf(Strings.substring(text, open + 1), ">");
+            int close = relClose < 0 ? -1 : open + 1 + relClose;
+            if (close < 0) break;
+            String rawTag = Strings.trim(text.substring(open + 1, close));
+            if (rawTag.length() == 0) {
+                i = close + 1;
+                continue;
+            }
+            if (rawTag.charAt(0) == '/') {
+                String endTag = Strings.trim(Strings.substring(rawTag, 1, rawTag.length()));
+                if (endTag.equals("property") && pendingProperty.length() > 0) {
+                    this.properties.put(pendingProperty, Strings.trim(textBuf.toString()));
+                    pendingProperty = "";
+                } else if (endTag.equals("layout")) {
+                    pendingLayout = this.createLayout(layoutClass, layoutParams);
+                    layoutClass = "";
+                    layoutParams = new HashMap();
+                } else if (endTag.equals("filter")) {
+                    Filter f = this.createFilter(filterClass, filterParams);
+                    if (f != null) pendingFilters.add(f);
+                    filterClass = "";
+                    filterParams = new HashMap();
+                } else if (endTag.equals("appender")) {
+                    Appender a = this.createAppender(appenderClass, appenderParams);
+                    if (a != null) {
+                        a.setName(appenderName);
+                        if (pendingLayout != null) a.setLayout(pendingLayout);
+                        int k = 0;
+                        while (k < pendingFilters.size()) {
+                            a.addFilter((Filter) pendingFilters.get(k));
+                            k = k + 1;
+                        }
+                        this.appenders.put(appenderName, a);
+                    }
+                    pendingLayout = null;
+                    pendingFilters = new ArrayList();
+                    appenderName = "";
+                    appenderClass = "";
+                    appenderParams = new HashMap();
+                }
+                if (stack.size() > 0) stack.remove(stack.size() - 1);
+                textBuf = new StringBuilder();
+                i = close + 1;
+                continue;
+            }
+            boolean selfClosing = rawTag.charAt(rawTag.length() - 1) == '/';
+            String tagBody = selfClosing
+                    ? Strings.substring(rawTag, 0, rawTag.length() - 1) : rawTag;
+            int nameEnd = 0;
+            while (nameEnd < tagBody.length() && !this.isSpace(tagBody.charAt(nameEnd))) {
+                nameEnd = nameEnd + 1;
+            }
+            String tagName = Strings.trim(Strings.substring(tagBody, 0, nameEnd));
+            HashMap attrs = this.parseAttributes(Strings.substring(tagBody, nameEnd, tagBody.length()));
+            String parent = stack.size() > 0 ? (String) stack.get(stack.size() - 1) : "";
+
+            if (tagName.equals("property")) {
+                pendingProperty = this.attr(attrs, "name", "");
+                String inline = this.attr(attrs, "value", "");
+                if (inline.length() > 0) this.properties.put(pendingProperty, this.replaceProperties(inline));
+                textBuf = new StringBuilder();
+            } else if (tagName.equals("param")) {
+                String key = this.attr(attrs, "name", "");
+                String value = this.replaceProperties(this.attr(attrs, "value", ""));
+                if (parent.equals("appender")) appenderParams.put(key, value);
+                else if (parent.equals("layout")) layoutParams.put(key, value);
+                else if (parent.equals("filter")) filterParams.put(key, value);
+            } else if (tagName.equals("appender")) {
+                appenderName = this.attr(attrs, "name", "");
+                appenderClass = this.attr(attrs, "class", "");
+                appenderParams = new HashMap();
+                layoutParams = new HashMap();
+                filterParams = new HashMap();
+                pendingLayout = null;
+                pendingFilters = new ArrayList();
+            } else if (tagName.equals("layout")) {
+                layoutClass = this.attr(attrs, "class", "");
+                layoutParams = new HashMap();
+            } else if (tagName.equals("filter")) {
+                filterClass = this.attr(attrs, "class", "");
+                filterParams = new HashMap();
+            } else if (tagName.equals("appender-ref")) {
+                String ref = this.attr(attrs, "ref", "");
+                Appender target = (Appender) this.appenders.get(ref);
+                if (currentLogger != null && target != null) currentLogger.addAppender(target);
+            } else if (tagName.equals("logger")) {
+                String name = this.attr(attrs, "name", "");
+                int level = Level.parse(this.attr(attrs, "level", "INFO"));
+                boolean additive = this.attr(attrs, "additivity", "true").equals("true");
+                currentLogger = new LoggerConfig(name, level, additive);
+                this.loggerConfigs.put(name, currentLogger);
+            } else if (tagName.equals("root")) {
+                int level = Level.parse(this.attr(attrs, "level", "INFO"));
+                boolean additive = this.attr(attrs, "additivity", "true").equals("true");
+                currentLogger = new LoggerConfig("ROOT", level, additive);
+                this.rootConfig = currentLogger;
+            }
+            if (!selfClosing && !tagName.equals("param")) stack.add(tagName);
+            textBuf = new StringBuilder();
+            i = close + 1;
+        }
+    }
+
+    private Appender createAppender(String className, HashMap params) {
+        if (className.indexOf("ConsoleAppender") >= 0) {
+            return new ConsoleAppender();
+        }
+        if (className.indexOf("RollingFileAppender") >= 0) {
+            String file = this.str(params, "file", "logs/app.log");
+            long maxSize = this.parseSize(this.str(params, "maxFileSize", "10MB"));
+            int maxBackup = (int) this.parseSize(this.str(params, "maxBackupIndex", "5"));
+            return new RollingFileAppender(file, maxSize, maxBackup);
+        }
+        if (className.indexOf("FileAppender") >= 0) {
+            return new FileAppender(this.str(params, "file", "logs/app.log"));
+        }
+        if (className.indexOf("AsyncAppender") >= 0) {
+            int size = (int) this.parseSize(this.str(params, "queueSize", "256"));
+            return new AsyncAppender(new ConsoleAppender(), size);
+        }
+        throw new IllegalArgumentException("Unknown appender class: " + className);
+    }
+
+    private Layout createLayout(String className, HashMap params) {
+        if (className.indexOf("PatternLayout") >= 0 || className.length() == 0) {
+            String pattern = this.str(params, "pattern", PatternLayout.DEFAULT_PATTERN);
+            return new PatternLayout(this.replaceProperties(pattern));
+        }
+        throw new IllegalArgumentException("Unknown layout class: " + className);
+    }
+
+    private Filter createFilter(String className, HashMap params) {
+        if (className.indexOf("LevelRangeFilter") >= 0) {
+            LevelRangeFilter filter = new LevelRangeFilter();
+            String min = this.str(params, "minLevel", "");
+            String max = this.str(params, "maxLevel", "");
+            if (min.length() > 0) filter.setMinLevel(min);
+            if (max.length() > 0) filter.setMaxLevel(max);
+            return filter;
+        }
+        return null;
+    }
+
+    public LoggerConfig getLoggerConfig(String name) {
+        if (name == null || name.length() == 0) return this.rootConfig;
+        Object found = this.loggerConfigs.get(name);
+        if (found != null) return (LoggerConfig) found;
+        int idx = name.length();
+        while (true) {
+            int dot = Strings.lastIndexOf(Strings.substring(name, 0, idx), ".");
+            if (dot <= 0) break;
+            idx = dot;
+            found = this.loggerConfigs.get(Strings.substring(name, 0, idx));
+            if (found != null) return (LoggerConfig) found;
+        }
+        return this.rootConfig;
+    }
+
+    public LoggerConfig root() { return this.rootConfig; }
+
+    public void useDefaultConsoleConfig() {
+        ConsoleAppender console = new ConsoleAppender(new PatternLayout());
+        console.setName("CONSOLE");
+        this.appenders.put("CONSOLE", console);
+        this.rootConfig = new LoggerConfig("ROOT", Level.DEBUG, true);
+        this.rootConfig.addAppender(console);
+        this.loggerConfigs = new HashMap();
+    }
+
+    private String stripDeclarations(String text) {
+        StringBuilder sb = new StringBuilder();
+        int i = 0;
+        while (i < text.length()) {
+            String tail = Strings.substring(text, i);
+            if (Strings.startsWith(tail, "<!--")) {
+                int end = Strings.indexOf(Strings.substring(text, i + 4), "-->");
+                i = end < 0 ? text.length() : i + 4 + end + 3;
+            } else if (Strings.startsWith(tail, "<?")) {
+                int end = Strings.indexOf(Strings.substring(text, i + 2), "?>");
+                i = end < 0 ? text.length() : i + 2 + end + 2;
+            } else if (Strings.startsWith(tail, "<!")) {
+                int end = Strings.indexOf(Strings.substring(text, i + 2), ">");
+                i = end < 0 ? text.length() : i + 2 + end + 1;
+            } else {
+                sb.appendChar(text.charAt(i));
+                i = i + 1;
+            }
+        }
+        return sb.toString();
+    }
+
+    private HashMap parseAttributes(String raw) {
+        HashMap attrs = new HashMap();
+        int i = 0;
+        while (i < raw.length()) {
+            while (i < raw.length() && this.isSpace(raw.charAt(i))) i = i + 1;
+            if (i >= raw.length()) break;
+            int start = i;
+            while (i < raw.length() && !this.isSpace(raw.charAt(i)) && raw.charAt(i) != '=') i = i + 1;
+            String key = raw.substring(start, i);
+            while (i < raw.length() && this.isSpace(raw.charAt(i))) i = i + 1;
+            String value = "";
+            if (i < raw.length() && raw.charAt(i) == '=') {
+                i = i + 1;
+                while (i < raw.length() && this.isSpace(raw.charAt(i))) i = i + 1;
+                if (i < raw.length() && (raw.charAt(i) == '"' || raw.charAt(i) == '\'')) {
+                    char quote = raw.charAt(i);
+                    i = i + 1;
+                    int end = i;
+                    while (end < raw.length() && raw.charAt(end) != quote) end = end + 1;
+                    value = raw.substring(i, end);
+                    i = end < raw.length() ? end + 1 : raw.length();
+                }
+            }
+            if (key.length() > 0) attrs.put(key, value);
+        }
+        return attrs;
+    }
+
+    private String replaceProperties(String value) {
+        if (value == null) return "";
+        String result = value;
+        Object[] keys = this.properties.keys();
+        int i = 0;
+        while (i < keys.length) {
+            String key = (String) keys[i];
+            result = Strings.replace(result, "${" + key + "}", (String) this.properties.get(key));
+            i = i + 1;
+        }
+        String userDir = System.getProperty("user.dir");
+        String userHome = System.getProperty("user.home");
+        String tmpDir = System.getProperty("java.io.tmpdir");
+        result = Strings.replace(result, "${user.dir}", userDir == null ? "" : userDir);
+        result = Strings.replace(result, "${user.home}", userHome == null ? "" : userHome);
+        result = Strings.replace(result, "${java.io.tmpdir}", tmpDir == null ? "" : tmpDir);
+        return result;
+    }
+
+    private long parseSize(String s) {
+        if (s == null || s.length() == 0) return 10L * 1024L * 1024L;
+        String value = Strings.trim(s).toUpper();
+        if (value.endsWith("MB")) return Long.parse(Strings.substring(value, 0, value.length() - 2)) * 1024L * 1024L;
+        if (value.endsWith("KB")) return Long.parse(Strings.substring(value, 0, value.length() - 2)) * 1024L;
+        if (value.endsWith("B")) return Long.parse(Strings.substring(value, 0, value.length() - 1));
+        return Long.parse(value);
+    }
+
+    private String str(HashMap map, String key, String fallback) {
+        Object value = map.get(key);
+        if (value == null) return fallback;
+        return (String) value;
+    }
+
+    private String attr(HashMap map, String key, String fallback) {
+        return this.str(map, key, fallback);
+    }
+
+    private boolean isSpace(char c) {
+        return c == ' ' || c == '\n' || c == '\r' || c == '\t';
+    }
+}

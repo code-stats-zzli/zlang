@@ -1,0 +1,81 @@
+package z.demo;
+
+import z.spring.annotation.Service;
+import z.tomcat.connector.Request;
+import z.util.JsonUtil;
+import std.host.Host;
+import std.json.Json;
+import std.json.JsonValue;
+import std.lang.StringBuilder;
+
+/**
+ * 演示业务服务：通过 std.host.Host 标准类驱动真实会话级 ZHost 引擎。
+ * 所有操作返回合法 JSON 文本，异常统一以 RuntimeException 交由 DispatcherServlet 转换为 500。
+ */
+@Service
+public class DemoService {
+    public String call(String op, String jsonArgs) {
+        return Host.call(op, jsonArgs == null || jsonArgs.length() == 0 ? "{}" : jsonArgs);
+    }
+
+    /** 读取原始请求体作为宿主参数（空体退化为 {}）。 */
+    public String body(Request request) {
+        return request.body == null || request.body.length() == 0 ? "{}" : request.body;
+    }
+
+    /** 从请求体或查询串读取 sessionId。 */
+    public String sessionId(Request request) {
+        if (request.body != null && request.body.length() > 0) {
+            JsonValue parsed = JsonUtil.parse(request.body);
+            String sid = JsonUtil.str(parsed, "sessionId", "");
+            if (sid.length() > 0) return sid;
+        }
+        return request.param("sessionId", "");
+    }
+
+    /** 透传宿主响应并以指定键包装 result，与 zlang-web ZDemoController 契约一致。 */
+    public String unwrap(String op, String jsonArgs, String key) {
+        JsonValue envelope = JsonUtil.parse(this.call(op, jsonArgs));
+        if (!envelope.field("ok").asBool()) {
+            throw new RuntimeException(envelope.field("error").asString());
+        }
+        return "{\"ok\":true," + JsonUtil.quote(key) + ":"
+             + JsonUtil.stringify(envelope.field("result")) + "}";
+    }
+
+    /** 在请求体 JSON 上追加/覆盖 sessionId，再调用指定操作。 */
+    public String withSession(String op, Request request) {
+        return this.unwrap(op, this.injectSession(this.body(request), this.sessionId(request)), "result");
+    }
+
+    public String injectSession(String jsonBody, String sessionId) {
+        JsonValue value = JsonUtil.parse(jsonBody);
+        if (!value.isObject()) return "{\"sessionId\":" + JsonUtil.quote(sessionId) + "}";
+        JsonBuilder builder = new JsonBuilder();
+        Object[] keys = value.asObject().keys();
+        int i = 0;
+        while (i < keys.length) {
+            String key = (String) keys[i];
+            builder.value(key, value.field(key));
+            i = i + 1;
+        }
+        if (sessionId != null && sessionId.length() > 0 && !value.asObject().containsKey("sessionId")) {
+            builder.field("sessionId", sessionId);
+        }
+        return builder.build();
+    }
+
+    public String newSession() {
+        JsonValue envelope = JsonUtil.parse(this.call("session", "{}"));
+        if (!envelope.field("ok").asBool()) {
+            throw new RuntimeException(envelope.field("error").asString());
+        }
+        return "{\"ok\":true,\"sessionId\":" + JsonUtil.quote(envelope.field("result").asString()) + "}";
+    }
+
+    public String health() {
+        return "{\"ok\":true,\"engine\":\"zlang-core\",\"mode\":\"zdb-unified\","
+             + "\"framework\":\"zlib\",\"stdlib\":216}";
+    }
+
+}

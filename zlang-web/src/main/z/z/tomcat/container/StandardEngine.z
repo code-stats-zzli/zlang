@@ -1,0 +1,13 @@
+package z.tomcat.container;
+
+/** Engine 容器：持有虚拟主机 Host。 */
+public class StandardEngine extends ContainerBase {
+    private String defaultHost;
+
+    public StandardEngine(String name, String defaultHost) {
+        super(name);
+        this.defaultHost = defaultHost;
+    }
+
+    public String defaultHost() { return this.defaultHost; }
+}

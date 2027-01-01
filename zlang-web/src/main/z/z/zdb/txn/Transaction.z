@@ -1,0 +1,36 @@
+package z.zdb.txn;
+
+import z.zdb.engine.Table;
+import std.util.ArrayList;
+
+/** 事务：唯一 id、活动状态与 undo 日志列表。 */
+public class Transaction {
+    private int id;
+    private boolean active;
+    private ArrayList undoLogs;
+
+    public Transaction(int id) {
+        this.id = id;
+        this.active = true;
+        this.undoLogs = new ArrayList();
+    }
+
+    public int id() { return this.id; }
+    public boolean active() { return this.active; }
+    public ArrayList undoLogs() { return this.undoLogs; }
+
+    public void capture(Table table) {
+        int i = 0;
+        while (i < this.undoLogs.size()) {
+            UndoLog log = (UndoLog) this.undoLogs.get(i);
+            if (log.table() == table) return;
+            i = i + 1;
+        }
+        this.undoLogs.add(new UndoLog(table, table.snapshot()));
+    }
+
+    public void finish() {
+        this.active = false;
+        this.undoLogs = new ArrayList();
+    }
+}

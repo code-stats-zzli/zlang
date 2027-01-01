@@ -1,0 +1,54 @@
+package z.util;
+
+import std.util.HashMap;
+import std.util.ArrayList;
+
+/** 映射与列表工具：为请求参数、会话属性和 Bean 容器提供安全读写。 */
+public class MapUtil {
+    public static String str(HashMap map, String key, String fallback) {
+        Object value = map.get(key);
+        return value == null ? fallback : (String) value;
+    }
+
+    public static int intOf(HashMap map, String key, int fallback) {
+        Object value = map.get(key);
+        if (value == null) return fallback;
+        try {
+            return Integer.parseInt((String) value);
+        } catch (Exception e) {
+            return fallback;
+        }
+    }
+
+    public static Object get(HashMap map, String key, Object fallback) {
+        Object value = map.get(key);
+        return value == null ? fallback : value;
+    }
+
+    public static String[] keysAsStrings(HashMap map) {
+        Object[] raw = map.keys();
+        String[] out = new String[raw.length];
+        int i = 0;
+        while (i < raw.length) {
+            out[i] = (String) raw[i];
+            i = i + 1;
+        }
+        return out;
+    }
+
+    public static int size(HashMap map) {
+        return map == null ? 0 : map.size();
+    }
+
+    public static String join(ArrayList list, String sep) {
+        if (list == null || list.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        int i = 0;
+        while (i < list.size()) {
+            if (i > 0) sb.append(sep);
+            sb.append(String.valueOf(list.get(i)));
+            i = i + 1;
+        }
+        return sb.toString();
+    }
+}

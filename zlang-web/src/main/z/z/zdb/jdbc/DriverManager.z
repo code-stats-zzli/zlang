@@ -1,0 +1,66 @@
+package z.zdb.jdbc;
+
+import z.zdb.api.ResultSet;
+import z.zdb.common.ZdbException;
+import std.util.ArrayList;
+
+/** Z 侧驱动注册中心：默认注册纯 Z 内存驱动，可按 URL 前缀挂载 Java JDBC 驱动。 */
+public class DriverManager {
+    private static ArrayList drivers = new ArrayList();
+
+    static {
+        register(new ZdbDriver());
+    }
+
+    public static void register(Driver driver) {
+        int i = 0;
+        while (i < drivers.size()) {
+            if (((Driver) drivers.get(i)).prefix().equals(driver.prefix())) {
+                drivers.set(i, driver);
+                return;
+            }
+            i = i + 1;
+        }
+        drivers.add(driver);
+    }
+
+    public static void registerJavaPrefix(String prefix) {
+        register(new JavaDriverAdapter(prefix));
+    }
+
+    public static Driver driverFor(String url) {
+        int i = 0;
+        while (i < drivers.size()) {
+            Driver driver = (Driver) drivers.get(i);
+            if (driver.accepts(url)) return driver;
+            i = i + 1;
+        }
+        throw new ZdbException("没有匹配的数据库驱动: " + url);
+    }
+
+    public static ArrayList execute(String url, String sql) {
+        return driverFor(url).execute(url, sql);
+    }
+
+    public static void close(String url) {
+        driverFor(url).close(url);
+    }
+
+    public static boolean inTransaction(String url) {
+        return driverFor(url).inTransaction(url);
+    }
+
+    public static String[] tables(String url) {
+        return driverFor(url).tables(url);
+    }
+
+    public static String[] prefixes() {
+        String[] names = new String[drivers.size()];
+        int i = 0;
+        while (i < names.length) {
+            names[i] = ((Driver) drivers.get(i)).prefix();
+            i = i + 1;
+        }
+        return names;
+    }
+}

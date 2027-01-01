@@ -1,0 +1,115 @@
+import z.zdb.ZdbEngine;
+import z.zdb.api.ResultSet;
+import z.zdb.cli.Repl;
+import z.zdb.jdbc.DriverManager;
+import z.zdb.service.ZdbService;
+import z.util.JsonUtil;
+import std.json.Json;
+import std.json.JsonValue;
+import std.test.Assert;
+import std.util.ArrayList;
+
+extern String zdb.jdbc.check(String url, String sql);
+extern void zdb.java.close(String url);
+
+/** 读取单列单值结果（先推进游标）。 */
+public static String scalar(ResultSet rs) {
+    Assert.assertTrue(rs.next(), "期望结果集包含一行");
+    return rs.getString(0);
+}
+
+/** Z 语言内存数据库 + Java 驱动桥接测试。 */
+public static void testZdbSqlCore() {
+    ZdbEngine engine = ZdbEngine.openInMemory();
+    engine.executeOne("CREATE TABLE user (id INT PRIMARY KEY, name VARCHAR(20), age INT, active BOOLEAN);");
+    Assert.assertEquals(1, engine.executeOne("INSERT INTO user VALUES (1, 'Alice', 30, TRUE);").getUpdateCount());
+    Assert.assertEquals(1, engine.executeOne("INSERT INTO user VALUES (2, 'Bob', 25, TRUE);").getUpdateCount());
+    Assert.assertEquals(1, engine.executeOne("INSERT INTO user VALUES (3, 'Carol', 40, FALSE);").getUpdateCount());
+
+    ResultSet selected = engine.executeOne("SELECT name, age FROM user WHERE age > 26 AND active = TRUE;");
+    Assert.assertEquals(2, selected.columnNames().length);
+    Assert.assertEquals("name", selected.columnNames()[0]);
+    Assert.assertTrue(selected.next(), "应命中 Alice");
+    Assert.assertEquals("Alice", selected.getString(0));
+    Assert.assertEquals("30", selected.getString(1));
+    Assert.assertFalse(selected.next(), "只应命中一行");
+
+    Assert.assertEquals("3", scalar(engine.executeOne("SELECT COUNT(*) FROM user;")));
+
+    Assert.assertEquals(1, engine.executeOne("UPDATE user SET age = 31 WHERE id = 1;").getUpdateCount());
+    Assert.assertEquals("31", scalar(engine.executeOne("SELECT age FROM user WHERE id = 1;")));
+    Assert.assertEquals(1, engine.executeOne("DELETE FROM user WHERE id = 3;").getUpdateCount());
+    Assert.assertEquals("2", scalar(engine.executeOne("SELECT COUNT(*) FROM user;")));
+
+    engine.executeOne("BEGIN;");
+    engine.executeOne("INSERT INTO user VALUES (4, 'Dave', 50, TRUE);");
+    Assert.assertEquals("3", scalar(engine.executeOne("SELECT COUNT(*) FROM user;")));
+    engine.executeOne("ROLLBACK;");
+    Assert.assertEquals("2", scalar(engine.executeOne("SELECT COUNT(*) FROM user;")));
+
+    engine.executeOne("BEGIN;");
+    engine.executeOne("INSERT INTO user VALUES (5, 'Eve', 22, TRUE);");
+    engine.executeOne("COMMIT;");
+    Assert.assertEquals("3", scalar(engine.executeOne("SELECT COUNT(*) FROM user;")));
+
+    String table = Repl.formatResult(engine.executeOne("SELECT id, name FROM user WHERE id = 1;"));
+    Assert.assertTrue(table.contains("| id | name  |"), "ASCII 表格输出: " + table);
+    Assert.assertTrue(table.contains("| 1  | Alice |"), "表格数据行: " + table);
+    engine.close();
+}
+
+public static void testZdbDriverManager() {
+    String url = "jdbc:zdb:memory:driver-test";
+    DriverManager.close(url);
+    ArrayList results = DriverManager.execute(url,
+            "CREATE TABLE kv (k VARCHAR(16) PRIMARY KEY, v INT);"
+            + "INSERT INTO kv VALUES ('a', 10);"
+            + "INSERT INTO kv VALUES ('b', 20);"
+            + "SELECT k, v FROM kv WHERE v >= 20;");
+    Assert.assertEquals(4, results.size());
+    ResultSet last = (ResultSet) results.get(3);
+    Assert.assertTrue(last.next());
+    Assert.assertEquals("b", last.getString(0));
+    Assert.assertEquals("20", last.getString(1));
+    Assert.assertTrue(DriverManager.tables(url).length >= 1);
+    DriverManager.close(url);
+    Assert.assertEquals(0, DriverManager.tables(url).length);
+}
+
+public static void testZdbServiceDispatch() {
+    JsonValue version = JsonUtil.parse(ZdbService.dispatch("version", "{}"));
+    Assert.assertTrue(version.field("ok").asBool());
+    Assert.assertEquals("0.1.0-z", JsonUtil.str(version, "version", ""));
+
+    JsonValue drivers = JsonUtil.parse(ZdbService.dispatch("drivers", "{}"));
+    Assert.assertTrue(JsonUtil.stringify(drivers).contains("jdbc:zdb:"));
+
+    String url = "jdbc:zdb:memory:service-test";
+    ZdbService.dispatch("close", "{\"url\":\"" + url + "\"}");
+    String response = ZdbService.dispatch("execute",
+            "{\"url\":\"" + url + "\",\"sql\":\"CREATE TABLE t (id INT PRIMARY KEY, label VARCHAR(32));"
+            + "INSERT INTO t VALUES (7, 'seven');SELECT id, label FROM t WHERE id = 7;\"}");
+    JsonValue parsed = JsonUtil.parse(response);
+    Assert.assertTrue(parsed.field("ok").asBool(), response);
+    Assert.assertEquals(3, parsed.field("results").size());
+    Assert.assertEquals("seven", parsed.field("results").item(2).field("rows").item(0).field("label").asString());
+    ZdbService.dispatch("close", "{\"url\":\"" + url + "\"}");
+}
+
+public static void testJavaJdbcDriverBridge() {
+    // 与启动期 ZdbInitializer 一致，先触发 ZdbService 静态块注册 Java ↔ Z 桥接。
+    Assert.assertTrue(ZdbService.dispatch("drivers", "{}").contains("jdbc:zdb:"),
+            "Z 服务应先注册 JDBC 桥接");
+    String url = "jdbc:zdb:memory:jdbc-bridge-test";
+    String json = zdb.jdbc.check(url,
+            "CREATE TABLE person (id INT PRIMARY KEY, name VARCHAR(32));"
+            + "INSERT INTO person VALUES (1, 'Zed');"
+            + "SELECT id, name FROM person WHERE id = 1;");
+    JsonValue results = Json.parse(json);
+    Assert.assertTrue(results.isArray(), "JDBC 桥应返回结果数组: " + json);
+    Assert.assertEquals(3, results.size());
+    JsonValue last = results.item(2);
+    Assert.assertEquals("Zed", last.field("rows").item(0).field("name").asString());
+    zdb.java.close(url);
+    DriverManager.close(url);
+}

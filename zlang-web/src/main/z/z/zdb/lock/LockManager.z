@@ -1,0 +1,46 @@
+package z.zdb.lock;
+
+import z.zdb.common.ZdbException;
+import std.util.HashMap;
+
+/** 表级锁管理器：共享/排他锁与事务绑定（Z 单线程求值下仍校验锁冲突语义）。 */
+public class LockManager {
+    private HashMap locks;
+
+    public LockManager() {
+        this.locks = new HashMap();
+    }
+
+    public static final int SHARED = 0;
+    public static final int EXCLUSIVE = 1;
+
+    public void lockTable(int txnId, String tableName, boolean exclusive) {
+        String key = tableName.toUpper();
+        Object found = this.locks.get(key);
+        int mode = exclusive ? EXCLUSIVE : SHARED;
+        if (found == null) {
+            this.locks.put(key, new LockEntry(txnId, mode));
+            return;
+        }
+        LockEntry entry = (LockEntry) found;
+        if (entry.owner == txnId) {
+            if (mode == EXCLUSIVE) entry.mode = EXCLUSIVE;
+            return;
+        }
+        throw new ZdbException("表锁冲突: " + tableName + " 已被事务 " + entry.owner + " 持有");
+    }
+
+    public void releaseByTransaction(int txnId) {
+        Object[] keys = this.locks.keys();
+        int i = 0;
+        while (i < keys.length) {
+            LockEntry entry = (LockEntry) this.locks.get(keys[i]);
+            if (entry.owner == txnId) this.locks.remove(keys[i]);
+            i = i + 1;
+        }
+    }
+
+    public void clear() {
+        this.locks = new HashMap();
+    }
+}

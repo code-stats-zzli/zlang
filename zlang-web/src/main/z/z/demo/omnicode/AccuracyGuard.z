@@ -1,0 +1,96 @@
+package z.demo.omnicode;
+
+import std.json.Json;
+import std.json.JsonValue;
+import std.lang.StringBuilder;
+import std.util.ArrayList;
+import z.util.JsonBuilder;
+import z.util.JsonUtil;
+import z.util.StringUtil;
+
+/** 准确层：来源分级 + 3 票 2 反驳 + 诚实降级（证据不足时不编造结论）。 */
+public class AccuracyGuard {
+    /** 来源可信度：工具真实返回 > 运行态目录 > 分层记忆 > 推断。 */
+    public static int sourceRank(String source) {
+        if (source.equals("tool_result")) return 4;
+        if (source.equals("catalog")) return 3;
+        if (source.equals("memory")) return 2;
+        return 1;
+    }
+
+    /** 对一组证据给出投票与反驳，返回结构化评估 JSON。 */
+    public static String evaluate(String question, String evidenceJson) {
+        ArrayList evidence = Json.parse(evidenceJson == null ? "[]" : evidenceJson).asArray();
+        int votes = 0;
+        int rebuts = 0;
+        int bestRank = 0;
+        StringBuilder reasons = StringBuilder.of("");
+        int i = 0;
+        while (i < evidence.size()) {
+            JsonValue e = (JsonValue) evidence.get(i);
+            String source = JsonUtil.str(e, "source", "inference");
+            int rank = sourceRank(source);
+            if (rank > bestRank) bestRank = rank;
+            String content = JsonUtil.str(e, "content", "");
+            boolean relevant = content.length() > 0 && matches(question, content);
+            if (rank >= 3 && relevant) {
+                votes = votes + 1;
+            } else {
+                rebuts = rebuts + 1;
+                if (reasons.toString().length() > 0) reasons.append(";");
+                reasons.append("低可信或无关证据(" + source + ")");
+            }
+            i = i + 1;
+        }
+        boolean passed = votes >= 2 && votes > rebuts;
+        String grade = bestRank >= 4 ? "A" : (bestRank >= 3 ? "B" : (bestRank >= 2 ? "C" : "D"));
+        return new JsonBuilder()
+                .bool("ok", true)
+                .number("votes", votes)
+                .number("rebuts", rebuts)
+                .field("grade", grade)
+                .bool("passed", passed)
+                .bool("degraded", !passed)
+                .field("verdict", passed ? "证据充分，可基于工具与目录结果回答"
+                        : "证据不足或存在反驳，诚实降级：只返回可核实的工具结果")
+                .field("reasons", reasons.toString())
+                .raw("evidence", evidenceJson == null ? "[]" : evidenceJson)
+                .build();
+    }
+
+    private static boolean matches(String question, String content) {
+        String q = StringUtil.lower(question == null ? "" : question);
+        String c = StringUtil.lower(content);
+        String[] parts = StringUtil.split(q, " ");
+        int hits = 0;
+        int i = 0;
+        while (i < parts.length) {
+            String token = parts[i].trim();
+            if (token.length() >= 2 && StringUtil.contains(c, token)) hits = hits + 1;
+            i = i + 1;
+        }
+        if (hits > 0 || q.length() == 0) return true;
+        boolean dbQuestion = StringUtil.contains(q, "表") || StringUtil.contains(q, "数据库")
+                || StringUtil.contains(q, "zdb") || StringUtil.contains(q, "sql");
+        boolean codeQuestion = StringUtil.contains(q, "代码") || StringUtil.contains(q, "ast")
+                || StringUtil.contains(q, "类") || StringUtil.contains(q, "统计");
+        if (dbQuestion && (StringUtil.contains(c, "biz_task") || StringUtil.contains(c, "omni_project")
+                || StringUtil.contains(c, "zdb") || StringUtil.contains(c, "columns"))) return true;
+        if (codeQuestion && (StringUtil.contains(c, "classes") || StringUtil.contains(c, "methods")
+                || StringUtil.contains(c, "lines") || StringUtil.contains(c, "ast"))) return true;
+        int i = 0;
+        while (i + 1 < q.length()) {
+            String bigram = StringUtil.substring(q, i, i + 2);
+            if (!bigram.equals(" ") && StringUtil.contains(c, bigram)) hits = hits + 1;
+            i = i + 1;
+        }
+        return hits >= 1;
+    }
+
+    public static String demoReport() {
+        String evidence = "[{\"source\":\"tool_result\",\"content\":\"内存库表目录: biz_task, omni_project\"},"
+                + "{\"source\":\"catalog\",\"content\":\"内存库表目录运行中可用，routes: 64\"},"
+                + "{\"source\":\"inference\",\"content\":\"guess\"}]";
+        return evaluate("查询内存库表目录", evidence);
+    }
+}

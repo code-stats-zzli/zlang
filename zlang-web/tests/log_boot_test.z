@@ -1,0 +1,86 @@
+import z.log.Level;
+import z.log.LoggerFactory;
+import z.log.config.Configuration;
+import z.log.core.LogEvent;
+import z.log.core.Logger;
+import z.log.layout.PatternLayout;
+import z.log.appender.Appender;
+import z.log.appender.FileAppender;
+import z.log.appender.RollingFileAppender;
+import z.spring.boot.SpringApplication;
+import z.spring.config.ConfigLoader;
+import std.io.Files;
+import std.text.Strings;
+import std.test.Assert;
+import std.time.Time;
+
+/** 启动链与日志格式测试：与 code-stats-dev 格式、配置和文件输出对齐。 */
+public static void testPatternLayoutFormat() {
+    PatternLayout layout = new PatternLayout("%d{yyyy-MM-dd HH:mm:ss.SSS} [%t] %-5level %logger - %msg%n");
+    LogEvent event = new LogEvent(Time.now(), Level.INFO, "z.spring.mvc", "映射完成", "main", "");
+    String line = layout.format(event);
+    Assert.assertTrue(line.length() > 50, "格式化结果不应为空");
+    Assert.assertTrue(Strings.startsWith(line, "20"), "日期应以年份开头: " + line);
+    Assert.assertTrue(line.contains(" [main] INFO  z.spring.mvc - 映射完成\n"),
+            "应满足 %d [%t] %-5level %logger - %msg%n 格式: " + line);
+    Assert.assertTrue(Strings.startsWith(event.levelName(), "INFO"), "级别名");
+}
+
+public static void testConfigurationXml() {
+    Configuration cfg = LoggerFactory.configuration();
+    Assert.assertTrue(cfg.status().startsWith("loaded:"), "应成功加载 log-config.xml: " + cfg.status());
+    Assert.assertEquals(Level.INFO, cfg.root().level);
+    Assert.assertEquals(Level.DEBUG, cfg.getLoggerConfig("z.spring.mvc.DispatcherServlet").level);
+    Assert.assertEquals("z", cfg.getLoggerConfig("z.spring.mvc.DispatcherServlet").name);
+    Assert.assertEquals(2, cfg.getLoggerConfig("z.spring.mvc").appenders.size());
+    Appender first = (Appender) cfg.getLoggerConfig("z.spring.mvc").appenders.get(0);
+    Assert.assertEquals("CONSOLE", first.name());
+}
+
+public static void testLoggerLevelAndFile() {
+    Logger log = LoggerFactory.getLogger("z.test.Boot");
+    Assert.assertTrue(log.isDebugEnabled(), "z 包应为 DEBUG 级");
+    Assert.assertFalse(LoggerFactory.getLogger("other.lib").isDebugEnabled(), "root 应为 INFO 级");
+
+    String path = "logs/test-zlib.log";
+    PatternLayout layout = new PatternLayout();
+    FileAppender appender = new FileAppender(path, layout);
+    appender.append(new LogEvent(Time.now(), Level.WARN, "z.test.Boot", "file-line-check", "main", ""));
+    Assert.assertTrue(Files.exists(path), "日志文件应已创建");
+    String content = Files.readString(path);
+    Assert.assertTrue(content.contains(" [main] WARN  z.test.Boot - file-line-check"),
+            "日志文件格式与控制台一致: " + content);
+    Files.delete(path);
+}
+
+public static void testRollingFileAppender() {
+    String path = "logs/test-roll.log";
+    if (Files.exists(path)) Files.delete(path);
+    if (Files.exists(path + ".1")) Files.delete(path + ".1");
+    if (Files.exists(path + ".2")) Files.delete(path + ".2");
+    RollingFileAppender appender = new RollingFileAppender(path, 100L, 2, new PatternLayout());
+    appender.append(new LogEvent(Time.now(), Level.INFO, "z.test.Roll", "first", "main", ""));
+    appender.append(new LogEvent(Time.now(), Level.INFO, "z.test.Roll", "second", "main", ""));
+    appender.append(new LogEvent(Time.now(), Level.INFO, "z.test.Roll", "third", "main", ""));
+    Assert.assertTrue(Files.exists(path + ".1"), "超过阈值应产生 .1 备份");
+    Files.delete(path + ".1");
+    Files.delete(path + ".2");
+    Files.delete(path);
+}
+
+public static void testSpringBootstrap() {
+    ConfigLoader.reload("resources/application.properties");
+    ConfigLoader.setProperty("server.port", "0");
+    SpringApplication app = SpringApplication.bootstrap("z.demo", new String[0], false);
+    Assert.assertNotNull(app.context(), "IoC 容器应就绪");
+    Assert.assertEquals(18, app.context().beanNames().length);
+    Assert.assertEquals(88, app.mapping().size());
+    Assert.assertTrue(app.startupMillis() > 0, "应记录启动耗时");
+    Assert.assertTrue(Files.exists("logs/app.log"), "应写出 logs/app.log");
+    String logText = Files.readString("logs/app.log");
+    Assert.assertTrue(logText.contains("INFO  z.log.LoggerFactory - 成功加载配置文件 log-config.xml"),
+            "应按 code-stats-dev 格式打印配置加载成功信息");
+    Assert.assertTrue(logText.contains("Zlib startup time:"), "应打印启动耗时");
+    Assert.assertTrue(logText.contains("Access http://127.0.0.1:"), "应打印访问地址");
+    app.stop();
+}

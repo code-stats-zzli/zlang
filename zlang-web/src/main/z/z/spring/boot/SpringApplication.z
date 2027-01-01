@@ -1,0 +1,145 @@
+package z.spring.boot;
+
+import z.spring.boot.runner.ApplicationRunner;
+import z.spring.config.ConfigLoader;
+import z.spring.context.AnnotationConfigApplicationContext;
+import z.spring.context.SpringContextHolder;
+import z.spring.mvc.DispatcherServlet;
+import z.spring.mvc.RequestMappingHandlerMapping;
+import z.tomcat.Catalina;
+import z.log.core.Logger;
+import z.log.LoggerFactory;
+import std.lang.Long;
+import std.lang.System;
+
+extern boolean object.instanceOf(Object value, String className);
+extern void io.print(String text);
+
+/**
+ * Spring 式应用引导：完整复刻 code-stats-dev Bootstrap + SpringApplication.run 启动链
+ * 读取 application.properties → 初始化日志 → 注解 IoC 容器 → MVC 映射 →
+ * 装载并启动 Catalina → 打印 Banner 与启动耗时 → 执行 ApplicationRunner → 阻塞等待关闭。
+ */
+public class SpringApplication {
+    private AnnotationConfigApplicationContext context;
+    private RequestMappingHandlerMapping mapping;
+    private DispatcherServlet dispatcher;
+    private Catalina catalina;
+    private long startupMillis;
+    private Logger log;
+
+    private SpringApplication(String basePackage) {
+        this.log = LoggerFactory.getLogger("z.spring.boot.SpringApplication");
+    }
+
+    /** 完整启动入口：装配完成后进入 Connector 阻塞循环，直到服务停止。 */
+    public static void run(String basePackage, String[] args) {
+        SpringApplication app = bootstrap(basePackage, args);
+        app.startServer();
+    }
+
+    public static void run(String basePackage) {
+        run(basePackage, System.args());
+    }
+
+    /** 非阻塞启动（供启动类测试使用）：完成配置、IoC、MVC 与 Catalina 装载。 */
+    public static SpringApplication bootstrap(String basePackage, String[] args) {
+        return bootstrap(basePackage, args, true);
+    }
+
+    /** loadConfig=false 时保留调用方已设置的配置（如测试将 server.port 置为 0）。 */
+    public static SpringApplication bootstrap(String basePackage, String[] args, boolean loadConfig) {
+        long startTime = System.currentTimeMillis();
+        if (loadConfig) ConfigLoader.reload("resources/application.properties");
+        SpringApplication app = new SpringApplication(basePackage);
+        LoggerFactory.configuration();
+
+        String scanPackages = ConfigLoader.getProperty("scan.packages", basePackage);
+        app.context = new AnnotationConfigApplicationContext(basePackage);
+        app.context.scan(scanPackages);
+        app.context.refresh();
+        SpringContextHolder.setContext(app.context);
+        app.log.info("ApplicationContext initialized in {} ms",
+                Long.toString(System.currentTimeMillis() - startTime));
+
+        app.mapping = new RequestMappingHandlerMapping();
+        app.mapping.init(app.context);
+        SpringContextHolder.setMapping(app.mapping);
+        app.dispatcher = new DispatcherServlet();
+        app.dispatcher.init(app.mapping);
+
+        String host = ConfigLoader.getProperty("server.host", "127.0.0.1");
+        int port = ConfigLoader.getInt("server.port", 28080);
+        String docBase = ConfigLoader.getProperty("server.docBase", "web");
+        String contextPath = ConfigLoader.getProperty("context.path", "/");
+        app.catalina = new Catalina(app, host, port, docBase);
+        app.catalina.load();
+
+        app.log.info("Tomcat initialized with port(s): {}", Long.toString(port));
+        app.log.info("Access http://" + host + ":" + Long.toString(port) + contextPath);
+        if (ConfigLoader.getBoolean("server.banner.enabled", true)) app.printBanner();
+
+        app.startupMillis = System.currentTimeMillis() - startTime;
+        app.log.info("Zlib startup time: {} ms", Long.toString(app.startupMillis));
+        app.executeApplicationRunners(args);
+        return app;
+    }
+
+    public void startServer() {
+        this.catalina.start();
+    }
+
+    public void stop() {
+        this.catalina.stop();
+    }
+
+    public AnnotationConfigApplicationContext context() { return this.context; }
+    public RequestMappingHandlerMapping mapping() { return this.mapping; }
+    public DispatcherServlet dispatcher() { return this.dispatcher; }
+    public Catalina catalina() { return this.catalina; }
+    public long startupMillis() { return this.startupMillis; }
+
+    private void executeApplicationRunners(String[] args) {
+        String[] names = this.context.beanNames();
+        int count = 0;
+        int i = 0;
+        while (i < names.length) {
+            Object bean = this.context.getBean(names[i]);
+            if (bean != null && object.instanceOf(bean, "ApplicationRunner")) count = count + 1;
+            i = i + 1;
+        }
+        if (count == 0) {
+            this.log.info("未发现 ApplicationRunner 扩展点");
+            return;
+        }
+        this.log.info("发现 {} 个 ApplicationRunner，依次执行...", Long.toString(count));
+        i = 0;
+        while (i < names.length) {
+            Object bean = this.context.getBean(names[i]);
+            if (bean != null && object.instanceOf(bean, "ApplicationRunner")) {
+                long t0 = System.currentTimeMillis();
+                try {
+                    ((ApplicationRunner) bean).run(args);
+                    this.log.info("ApplicationRunner [{}] 执行完成，耗时 {} ms",
+                            names[i], Long.toString(System.currentTimeMillis() - t0));
+                } catch (Exception e) {
+                    this.log.error("ApplicationRunner [" + names[i] + "] 执行失败: " + e.getMessage());
+                }
+            }
+            i = i + 1;
+        }
+    }
+
+    private void printBanner() {
+        String banner = "\n" +
+                "   ____  _     _     _     \n" +
+                "  / __ \\| |   (_)   | |    \n" +
+                " | |  | | |__  _  __| | __ \n" +
+                " | |  | | '_ \\| |/ _` |/ _ \\\n" +
+                " | |__| | |_) | | (_| |  __/\n" +
+                "  \\____/|_.__/| |\\__,_|\\___|\n" +
+                "          Z-Language Edition \n" +
+                ":: Zlib Framework :: (v1.0)\n";
+        io.print(banner);
+    }
+}

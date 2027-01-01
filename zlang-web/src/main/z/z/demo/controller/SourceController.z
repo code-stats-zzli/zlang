@@ -1,0 +1,47 @@
+package z.demo.controller;
+
+import z.demo.DemoService;
+import z.spring.annotation.Autowired;
+import z.spring.annotation.GetMapping;
+import z.spring.annotation.PostMapping;
+import z.spring.annotation.RestController;
+import z.tomcat.connector.Request;
+import z.tomcat.connector.Response;
+import std.util.HashMap;
+
+/** 源码直跑、白名单目录、源码树与顶层函数调用。 */
+@RestController
+public class SourceController {
+    @Autowired
+    private DemoService demo;
+
+    @PostMapping("/api/source/run")
+    public Response runSource(Request request, HashMap<String, String> vars) {
+        return Response.json(this.demo.withSession("source/run", request));
+    }
+
+    @PostMapping("/api/source/directory")
+    public Response runDirectory(Request request, HashMap<String, String> vars) {
+        return Response.json(this.demo.withSession("source/directory", request));
+    }
+
+    @GetMapping("/api/directories")
+    public Response directories(Request request, HashMap<String, String> vars) {
+        return Response.json(this.demo.unwrap("directories", "{}", "directories"));
+    }
+
+    @GetMapping("/api/source/tree")
+    public Response sourceTree(Request request, HashMap<String, String> vars) {
+        return Response.json(this.demo.unwrap("source/tree", "{}", "directories"));
+    }
+
+    @PostMapping("/api/source/create-class")
+    public Response createClass(Request request, HashMap<String, String> vars) {
+        return Response.json(this.demo.withSession("source/create-class", request));
+    }
+
+    @PostMapping("/api/invoke")
+    public Response invoke(Request request, HashMap<String, String> vars) {
+        return Response.json(this.demo.withSession("invoke", request));
+    }
+}

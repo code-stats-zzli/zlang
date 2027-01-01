@@ -1,0 +1,29 @@
+package z.spring.beans.factory;
+
+/** Bean 定义：名称、类名、作用域、主候选标记、限定符与单例实例。 */
+public class BeanDefinition {
+    private String name;
+    private String className;
+    private String scope;
+    private boolean primary;
+    private String qualifier;
+    private Object instance;
+
+    public BeanDefinition(String name, String className, String scope,
+                          boolean primary, String qualifier) {
+        this.name = name;
+        this.className = className;
+        this.scope = scope;
+        this.primary = primary;
+        this.qualifier = qualifier;
+        this.instance = null;
+    }
+
+    public String name() { return this.name; }
+    public String className() { return this.className; }
+    public String scope() { return this.scope; }
+    public boolean primary() { return this.primary; }
+    public String qualifier() { return this.qualifier; }
+    public Object instance() { return this.instance; }
+    public void setInstance(Object instance) { this.instance = instance; }
+}

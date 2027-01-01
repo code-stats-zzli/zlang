@@ -1,0 +1,173 @@
+package z.spring.pool;
+
+import std.concurrent.ReentrantLock;
+import std.concurrent.Semaphore;
+import std.lang.Long;
+import std.time.Time;
+import std.util.ArrayList;
+
+extern long jdbc.open(String url, String username, String password);
+extern void jdbc.close(long handle);
+extern boolean jdbc.isValid(long handle);
+extern long jdbc.prepare(long handle, String sql);
+extern void jdbc.closeStatement(long stmt);
+extern String jdbc.execute(long stmt);
+extern void concurrent.yield();
+
+/**
+ * Z 语言实现的轻量 JDBC 连接池，对齐 code-stats-dev com.omni.framework.pool.SimpleDataSource。
+ *
+ * <p>通过 zlang 最新 jar 的 jdbc.* 句柄原生持有多条真实 java.sql.Connection，
+ * 支持 minIdle 预热、maxActive 限流、maxWaitMillis 等待、validationQuery 校验与池状态统计。</p>
+ */
+public class SimpleDataSource {
+    private String url;
+    private String username;
+    private String password;
+    private int maxActive;
+    private int maxIdle;
+    private int minIdle;
+    private long maxWaitMillis;
+    private String validationQuery;
+    private ArrayList idle;
+    private Semaphore semaphore;
+    private ReentrantLock lock;
+    private int activeCount;
+    private boolean closed;
+
+    private SimpleDataSource(String url, String username, String password,
+                             int maxActive, int maxIdle, int minIdle,
+                             long maxWaitMillis, String validationQuery) {
+        this.url = url;
+        this.username = username;
+        this.password = password;
+        this.maxActive = maxActive;
+        this.maxIdle = maxIdle;
+        this.minIdle = minIdle;
+        this.maxWaitMillis = maxWaitMillis;
+        this.validationQuery = validationQuery;
+        this.idle = new ArrayList();
+        this.semaphore = new Semaphore(maxActive);
+        this.lock = new ReentrantLock();
+        this.activeCount = 0;
+        this.closed = false;
+        int i = 0;
+        while (i < this.minIdle) {
+            long h = jdbc.open(this.url, this.username, this.password);
+            this.idle.add(Long.of(h));
+            i = i + 1;
+        }
+    }
+
+    public static SimpleDataSource of(String url, String username, String password,
+                                      int maxActive, int maxIdle, int minIdle,
+                                      long maxWaitMillis, String validationQuery) {
+        int active = maxActive <= 0 ? 10 : maxActive;
+        int idle = maxIdle <= 0 ? active : maxIdle;
+        int min = minIdle < 0 ? 0 : minIdle;
+        return new SimpleDataSource(url, username, password, active, idle, min,
+                maxWaitMillis, validationQuery == null ? "" : validationQuery);
+    }
+
+    public PooledConnection getConnection() {
+        if (this.closed) throw new IllegalStateException("连接池已关闭");
+        if (!this.acquirePermit()) throw new IllegalStateException("等待连接池可用连接超时");
+        try {
+            PooledConnection conn = this.borrow();
+            if (conn != null && this.isValid(conn.handle())) return conn;
+            if (conn != null) conn.invalidate();
+            conn = new PooledConnection(jdbc.open(this.url, this.username, this.password), this);
+            this.activeCount = this.activeCount + 1;
+            return conn;
+        } catch (Exception e) {
+            this.semaphore.release();
+            throw new IllegalStateException("获取连接失败: " + e.getMessage());
+        }
+    }
+
+    private boolean acquirePermit() {
+        long deadline = Time.millis() + this.maxWaitMillis;
+        while (true) {
+            if (this.semaphore.tryAcquire()) return true;
+            if (this.maxWaitMillis > 0 && Time.millis() >= deadline) return false;
+            concurrent.yield();
+        }
+    }
+
+    private PooledConnection borrow() {
+        long h = 0L;
+        this.lock.lock();
+        try {
+            if (!this.idle.isEmpty()) {
+                int last = this.idle.size() - 1;
+                h = ((Long) this.idle.get(last)).longValue();
+                this.idle.remove(last);
+            }
+        } finally {
+            this.lock.unlock();
+        }
+        if (h == 0L) return null;
+        this.activeCount = this.activeCount + 1;
+        return new PooledConnection(h, this);
+    }
+
+    void returnConnection(long handle) {
+        this.activeCount = this.activeCount - 1;
+        boolean keep = !this.closed && this.idle.size() < this.maxIdle && this.isValid(handle);
+        if (keep) {
+            this.lock.lock();
+            try {
+                if (!this.closed && this.idle.size() < this.maxIdle) this.idle.add(Long.of(handle));
+                else jdbc.close(handle);
+            } finally {
+                this.lock.unlock();
+            }
+        } else {
+            jdbc.close(handle);
+        }
+        this.semaphore.release();
+    }
+
+    void discardConnection(long handle) {
+        this.activeCount = this.activeCount - 1;
+        jdbc.close(handle);
+        this.semaphore.release();
+    }
+
+    private boolean isValid(long handle) {
+        if (!jdbc.isValid(handle)) return false;
+        if (this.validationQuery.length() == 0) return true;
+        long stmt = 0L;
+        try {
+            stmt = jdbc.prepare(handle, this.validationQuery);
+            jdbc.execute(stmt);
+            return true;
+        } catch (Exception e) {
+            return false;
+        } finally {
+            if (stmt != 0L) jdbc.closeStatement(stmt);
+        }
+    }
+
+    public void close() {
+        this.closed = true;
+        this.lock.lock();
+        try {
+            int i = 0;
+            while (i < this.idle.size()) {
+                jdbc.close(((Long) this.idle.get(i)).longValue());
+                i = i + 1;
+            }
+            this.idle = new ArrayList();
+        } finally {
+            this.lock.unlock();
+        }
+    }
+
+    public int getActiveCount() { return this.activeCount; }
+    public int getIdleCount() { return this.idle.size(); }
+    public int getMaxActive() { return this.maxActive; }
+    public boolean isClosed() { return this.closed; }
+    public String getUrl() { return this.url; }
+
+}

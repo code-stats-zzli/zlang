@@ -1,0 +1,47 @@
+package z.zdb.engine;
+
+import z.zdb.common.Schema;
+import z.zdb.common.ZdbException;
+import std.util.HashMap;
+import std.util.ArrayList;
+
+/** 目录：按表名管理 Table（大小写不敏感）。 */
+public class Catalog {
+    private HashMap tables;
+
+    public Catalog() {
+        this.tables = new HashMap();
+    }
+
+    public void createTable(String name, ArrayList columns) {
+        String key = name.toUpper();
+        if (this.tables.containsKey(key)) throw new ZdbException("表已存在: " + name);
+        Schema schema = new Schema(name, columns);
+        this.tables.put(key, new Table(schema));
+    }
+
+    public boolean hasTable(String name) {
+        return this.tables.containsKey(name.toUpper());
+    }
+
+    public Table getTable(String name) {
+        Object found = this.tables.get(name.toUpper());
+        if (found == null) throw new ZdbException("表不存在: " + name);
+        return (Table) found;
+    }
+
+    public String[] listTables() {
+        Object[] keys = this.tables.keys();
+        String[] names = new String[keys.length];
+        int i = 0;
+        while (i < keys.length) {
+            names[i] = ((Table) this.tables.get(keys[i])).schema().tableName();
+            i = i + 1;
+        }
+        return names;
+    }
+
+    public void clear() {
+        this.tables = new HashMap();
+    }
+}

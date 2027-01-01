@@ -1,0 +1,8 @@
+package z.log.layout;
+
+import z.log.core.LogEvent;
+
+/** 日志布局契约：把 LogEvent 格式化为一行可输出文本。 */
+public interface Layout {
+    String format(LogEvent event);
+}

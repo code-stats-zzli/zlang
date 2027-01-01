@@ -1,0 +1,112 @@
+/* =============================================================
+ * Zlite 全局样式配置面板（对齐 CodeStats 样式配置）
+ * 只写 CSS 变量，不产生任何派生色
+ * ============================================================= */
+.zl-style-fab {
+    position: fixed; left: 16px; bottom: 16px; z-index: 9998;
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 38px; height: 38px; padding: 0;
+    background: var(--ui-surface);
+    border: 1px solid var(--ui-highlight);
+    border-radius: 50%;
+    color: var(--ui-ink);
+    font: 500 13px/1 var(--ui-font);
+    box-shadow: 0 6px 18px rgba(20,30,50,.12);
+    cursor: pointer;
+    transition: box-shadow .16s ease, transform .16s ease, border-color .16s ease;
+}
+.zl-style-fab:hover { transform: translateY(-1px); box-shadow: 0 10px 24px rgba(20,30,50,.16); }
+.zl-style-fab svg { width: 17px; height: 17px; stroke: var(--ui-highlight); fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+.zl-style-mask {
+    position: fixed; inset: 0; z-index: 9998;
+    background: rgba(20,30,50,.18);
+    opacity: 0; pointer-events: none; transition: opacity .18s ease;
+}
+.zl-style-mask.open { opacity: 1; pointer-events: auto; }
+
+.zl-style-panel {
+    position: fixed; z-index: 9999; top: 0; right: 0; bottom: 0; width: 340px;
+    background: var(--ui-surface);
+    border-left: 1px solid var(--ui-border);
+    box-shadow: -12px 0 40px rgba(20,30,50,.10);
+    transform: translateX(100%);
+    transition: transform .22s cubic-bezier(.2,.7,.3,1);
+    display: flex; flex-direction: column;
+    font-family: var(--ui-font);
+    color: var(--ui-ink);
+}
+.zl-style-panel.open { transform: none; }
+
+.zl-style-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 16px 18px; border-bottom: 1px solid var(--ui-border);
+    background: var(--ui-topbar);
+}
+.zl-style-head h3 { margin: 0; font-size: 15px; font-weight: 600; color: var(--ui-heading); }
+.zl-style-head small { display: block; margin-top: 3px; font-size: 12px; color: var(--ui-muted); font-weight: 400; }
+.zl-style-close {
+    width: 28px; height: 28px; border: 1px solid transparent; background: transparent;
+    border-radius: 7px; color: var(--ui-muted); font-size: 18px; line-height: 1; cursor: pointer;
+}
+.zl-style-close:hover { border-color: var(--ui-highlight); color: var(--ui-ink); }
+
+.zl-style-body { flex: 1; overflow: auto; padding: 4px 18px 18px; }
+.zl-sec { padding: 14px 0; border-bottom: 1px dashed var(--ui-border); }
+.zl-sec:last-child { border-bottom: 0; }
+.zl-sec-title {
+    font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
+    color: var(--ui-muted); margin-bottom: 10px;
+}
+.zl-hint { margin-top: 8px; font-size: 12px; color: var(--ui-muted); line-height: 1.55; }
+.zl-select {
+    width: 100%; height: 34px; padding: 0 10px;
+    border: 1px solid var(--ui-border); border-radius: var(--ui-radius-sm);
+    background: var(--ui-surface); color: var(--ui-ink);
+    font: 400 13px/1 var(--ui-font);
+}
+.zl-chips { display: flex; flex-wrap: wrap; gap: 7px; }
+.zl-chip {
+    display: flex; align-items: center; justify-content: center;
+    min-width: 62px; height: 28px; padding: 0 8px;
+    border: 1px solid var(--ui-border); border-radius: 7px;
+    background: var(--ui-surface); color: var(--ui-ink-2);
+    font: 500 12px/1 var(--ui-font); cursor: pointer;
+    transition: border-color .14s ease, transform .14s ease, box-shadow .14s ease;
+}
+.zl-chip:hover { transform: translateY(-1px); border-color: var(--ui-highlight); }
+.zl-chip.on { border-color: var(--ui-highlight); box-shadow: 0 0 0 2px rgba(var(--ui-highlight-rgb),.28); color: var(--ui-ink); }
+.zl-chip i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; border: 1px solid rgba(0,0,0,.12); }
+
+.zl-color-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; }
+.zl-color-label { flex: 1; min-width: 0; font-size: 13px; color: var(--ui-ink); }
+.zl-color-label small { display: block; margin-top: 2px; font-size: 11px; color: var(--ui-muted); }
+.zl-color-input { display: flex; align-items: center; gap: 6px; }
+.zl-color-row input[type="color"] {
+    width: 34px; height: 30px; padding: 0; border: 1px solid var(--ui-border);
+    border-radius: 7px; background: var(--ui-surface); cursor: pointer;
+}
+.zl-color-row input[type="text"] {
+    width: 84px; height: 30px; padding: 0 8px;
+    border: 1px solid var(--ui-border); border-radius: 7px;
+    background: var(--ui-surface); color: var(--ui-ink);
+    font: 500 12px/1 var(--ui-mono); letter-spacing: .2px; text-transform: lowercase;
+}
+.zl-row { padding: 8px 0; }
+.zl-row > label { display: block; font-size: 13px; color: var(--ui-ink); margin-bottom: 7px; }
+.zl-range { display: flex; align-items: center; gap: 10px; }
+.zl-range input[type="range"] { flex: 1; accent-color: var(--ui-highlight); }
+.zl-range .val { min-width: 46px; text-align: right; font: 500 12px/1 var(--ui-mono); color: var(--ui-muted); }
+
+.zl-style-foot {
+    display: flex; gap: 10px; padding: 14px 18px; border-top: 1px solid var(--ui-border);
+}
+.zl-style-foot button {
+    flex: 1; height: 34px; border-radius: 8px; font-size: 13px; font-weight: 500; cursor: pointer;
+}
+.zl-style-btn-ghost { background: var(--ui-surface); border: 1px solid var(--ui-border); color: var(--ui-ink-2); }
+.zl-style-btn-ghost:hover { border-color: var(--ui-highlight); color: var(--ui-ink); }
+.zl-style-btn-main { background: var(--ui-bg); border: 1px solid var(--ui-highlight); color: var(--ui-ink); }
+.zl-style-btn-main:hover { box-shadow: 0 2px 8px rgba(20,30,50,.10); }
+.zl-style-body::-webkit-scrollbar { width: 8px; }
+.zl-style-body::-webkit-scrollbar-thumb { background: var(--ui-border); border-radius: 4px; }

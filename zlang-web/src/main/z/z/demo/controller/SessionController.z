@@ -1,0 +1,21 @@
+package z.demo.controller;
+
+import z.demo.DemoService;
+import z.spring.annotation.Autowired;
+import z.spring.annotation.PostMapping;
+import z.spring.annotation.RestController;
+import z.tomcat.connector.Request;
+import z.tomcat.connector.Response;
+import std.util.HashMap;
+
+/** 隔离会话创建。 */
+@RestController
+public class SessionController {
+    @Autowired
+    private DemoService demo;
+
+    @PostMapping("/api/session")
+    public Response newSession(Request request, HashMap<String, String> vars) {
+        return Response.json(this.demo.newSession());
+    }
+}

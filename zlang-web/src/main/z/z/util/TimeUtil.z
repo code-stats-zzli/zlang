@@ -1,0 +1,19 @@
+package z.util;
+
+import std.time.Time;
+import std.lang.Long;
+
+/** 时间工具：毫秒时间戳、耗时统计与简单时间戳文本。 */
+public class TimeUtil {
+    public static long nowMillis() {
+        return Time.now();
+    }
+
+    public static long elapsed(long startMillis) {
+        return Time.now() - startMillis;
+    }
+
+    public static String stamp(long millis) {
+        return Long.toString(millis);
+    }
+}

@@ -1,0 +1,42 @@
+import z.zdb.ZdbEngine;
+import z.zdb.api.ResultSet;
+import std.test.Assert;
+
+/** 读取单列单值结果（先推进游标）。 */
+public static String scalarExt(ResultSet rs) {
+    Assert.assertTrue(rs.next(), "期望结果集包含一行");
+    return rs.getString(0);
+}
+
+/** Z zdb 扩展 SQL：IF NOT EXISTS / AS 别名 / 带列名 INSERT / ORDER BY / LIMIT / NULL / IS NULL。 */
+public static void testZdbSqlExtensions() {
+    ZdbEngine engine = ZdbEngine.openInMemory();
+    engine.executeOne("CREATE TABLE IF NOT EXISTS ext_user "
+            + "(id INT PRIMARY KEY, name VARCHAR(32), age INT, note VARCHAR(64));");
+    engine.executeOne("CREATE TABLE IF NOT EXISTS ext_user "
+            + "(id INT PRIMARY KEY, name VARCHAR(32), age INT, note VARCHAR(64));");
+    engine.executeOne("INSERT INTO ext_user (id, name, age) VALUES (1, 'Alice', 30);");
+    engine.executeOne("INSERT INTO ext_user (name, id, age, note) VALUES ('Bob', 2, 25, 'vip');");
+    engine.executeOne("INSERT INTO ext_user (id, name, age, note) VALUES (3, 'Carol', 40, NULL);");
+
+    Assert.assertEquals("3", scalarExt(engine.executeOne("SELECT COUNT(*) AS total FROM ext_user;")));
+    ResultSet agg = engine.executeOne("SELECT COUNT(*) AS total FROM ext_user;");
+    Assert.assertEquals("total", agg.columnNames()[0]);
+
+    ResultSet ordered = engine.executeOne(
+            "SELECT id, name AS user_name FROM ext_user ORDER BY age DESC LIMIT 2 OFFSET 1;");
+    Assert.assertEquals("user_name", ordered.columnNames()[1]);
+    Assert.assertTrue(ordered.next());
+    Assert.assertEquals("1", ordered.getString(0));
+    Assert.assertEquals("Alice", ordered.getString(1));
+    Assert.assertTrue(ordered.next());
+    Assert.assertEquals("2", ordered.getString(0));
+    Assert.assertEquals("Bob", ordered.getString(1));
+    Assert.assertFalse(ordered.next(), "LIMIT 2 OFFSET 1 只应返回两行");
+
+    Assert.assertEquals("2", scalarExt(engine.executeOne("SELECT COUNT(*) FROM ext_user WHERE note IS NULL;")));
+    Assert.assertEquals("1", scalarExt(engine.executeOne("SELECT COUNT(*) FROM ext_user WHERE note IS NOT NULL;")));
+    Assert.assertEquals(1, engine.executeOne("UPDATE ext_user SET note = NULL WHERE id = 2;").getUpdateCount());
+    Assert.assertEquals("3", scalarExt(engine.executeOne("SELECT COUNT(*) FROM ext_user WHERE note IS NULL;")));
+    engine.close();
+}

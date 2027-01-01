@@ -1,0 +1,6 @@
+package z.spring.mybatis.annotation;
+
+/** MyBatis 风格 @Param 注解：绑定 #{name} 占位符到方法形参。 */
+public @interface Param {
+    String value();
+}

@@ -1,0 +1,9 @@
+package z.tomcat.filter;
+
+import z.tomcat.connector.Request;
+import z.tomcat.connector.Response;
+
+/** 过滤器链契约。 */
+public interface FilterChain {
+    Response doFilter(Request request);
+}

@@ -1,0 +1,82 @@
+import z.demo.business.TaskItem;
+import z.demo.business.TaskService;
+import z.spring.context.AnnotationConfigApplicationContext;
+import z.spring.jdbc.DataSourceUtils;
+import z.zdb.service.ZdbService;
+import std.test.Assert;
+import std.util.ArrayList;
+import std.util.HashMap;
+
+/** 完整业务链路测试：IOC → Controller 依赖 → Service → @Mapper → JdbcTemplate → 连接池 → JDBC → zdb。 */
+public static void testBusinessChain() {
+    ZdbService.dispatch("drivers", "{}");
+    z.spring.jdbc.JdbcTemplate.update("CREATE TABLE IF NOT EXISTS biz_task "
+            + "(id INT PRIMARY KEY, title VARCHAR(128), status VARCHAR(16), priority INT, "
+            + "owner_name VARCHAR(64), note VARCHAR(256));", new Object[0]);
+    z.spring.jdbc.JdbcTemplate.update("DELETE FROM biz_task WHERE id >= 0;", new Object[0]);
+
+    AnnotationConfigApplicationContext ctx =
+            new AnnotationConfigApplicationContext("z.demo.business");
+    ctx.scan("z.demo.business");
+    ctx.refresh();
+    Assert.assertNotNull(ctx.getBean("taskController"), "TaskController 应注册为 Bean");
+    Assert.assertNotNull(ctx.getBean("taskMapper"), "@Mapper 接口应注册为代理 Bean");
+    TaskService service = (TaskService) ctx.getBean("taskService");
+    Assert.assertNotNull(service.mapper(), "TaskService 应注入 TaskMapper 代理");
+
+    TaskItem item = new TaskItem();
+    item.id = 101;
+    item.title = "实现 MyBatis 业务闭环";
+    item.priority = 5;
+    item.ownerName = "zlib";
+    item.note = null;
+
+    TaskItem created = service.create(item);
+    Assert.assertEquals("实现 MyBatis 业务闭环", created.title);
+    Assert.assertEquals("zlib", created.ownerName, "owner_name 应映射为 ownerName");
+    Assert.assertEquals("open", created.status);
+    Assert.assertEquals(5, created.priority);
+
+    TaskItem second = new TaskItem();
+    second.id = 102;
+    second.title = "验证连接池统计";
+    second.status = "done";
+    second.priority = 2;
+    second.ownerName = "qa";
+    service.create(second);
+
+    Assert.assertEquals(2, service.list("", 10).size());
+    TaskItem first = (TaskItem) ((ArrayList) service.list("", 10)).get(0);
+    Assert.assertEquals("实现 MyBatis 业务闭环", first.title, "泛型 List 应映射为 TaskItem");
+    Assert.assertEquals(1, service.list("open", 10).size());
+    Assert.assertEquals(1, service.list("done", 10).size());
+
+    TaskItem completed = service.complete(101, "已验收");
+    Assert.assertEquals("done", completed.status);
+    Assert.assertEquals("已验收", completed.note);
+    Assert.assertEquals(0, service.list("open", 10).size());
+
+    HashMap stats = DataSourceUtils.getPoolStats();
+    Assert.assertEquals(0, Integer.parseInt(String.valueOf(stats.get("active"))), "连接应全部归还池中");
+    Assert.assertTrue(Integer.parseInt(String.valueOf(stats.get("idle"))) >= 1, "池中应保留空闲连接");
+
+    String summary = service.summary();
+    Assert.assertTrue(summary.contains("\"open\":0"), "汇总 open 应为 0: " + summary);
+    Assert.assertTrue(summary.contains("\"done\":2"), "汇总 done 应为 2: " + summary);
+    Assert.assertTrue(summary.contains("\"poolActive\":0"), "汇总应含连接池统计: " + summary);
+
+    boolean rejected = false;
+    try {
+        TaskItem bad = new TaskItem();
+        bad.id = 103;
+        bad.title = "";
+        service.create(bad);
+    } catch (Exception e) {
+        rejected = true;
+    }
+    Assert.assertTrue(rejected, "空标题应触发业务校验异常");
+
+    Assert.assertTrue(service.remove(101), "删除应成功");
+    Assert.assertEquals(1, service.list("", 10).size());
+    Assert.assertTrue(service.remove(102), "删除第二条应成功");
+}

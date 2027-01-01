@@ -1,0 +1,64 @@
+package z.spring.mvc;
+
+import z.tomcat.connector.Request;
+import z.util.PathUtil;
+import z.util.ReflectUtil;
+import std.util.HashMap;
+
+/** 已映射的控制器方法：支持精确路径与 {variable} 路径模板。 */
+public class HandlerMethod {
+    private String method;
+    private String pattern;
+    private Object controller;
+    private String methodName;
+    private String[] segments;
+
+    public HandlerMethod(String method, String pattern, Object controller, String methodName) {
+        this.method = method;
+        this.pattern = pattern;
+        this.controller = controller;
+        this.methodName = methodName;
+        this.segments = PathUtil.segments(pattern);
+    }
+
+    public String method() { return this.method; }
+    public String pattern() { return this.pattern; }
+    public Object controller() { return this.controller; }
+    public String methodName() { return this.methodName; }
+
+    public boolean matches(String httpMethod, String path) {
+        if (!this.method.equals(httpMethod)) return false;
+        String[] actual = PathUtil.segments(path);
+        if (actual.length != this.segments.length) return false;
+        int i = 0;
+        while (i < actual.length) {
+            String expect = this.segments[i];
+            boolean variable = expect.startsWith("{") && expect.endsWith("}");
+            if (!variable && !expect.equals(actual[i])) return false;
+            i = i + 1;
+        }
+        return true;
+    }
+
+    public HashMap<String, String> pathVariables(String path) {
+        HashMap<String, String> vars = new HashMap<String, String>();
+        String[] actual = PathUtil.segments(path);
+        if (actual.length != this.segments.length) return vars;
+        int i = 0;
+        while (i < actual.length) {
+            String expect = this.segments[i];
+            if (expect.startsWith("{") && expect.endsWith("}")) {
+                String key = expect.substring(1, expect.length() - 1);
+                vars.put(key, actual[i]);
+            }
+            i = i + 1;
+        }
+        return vars;
+    }
+
+    /** 调用控制器方法，参数由 ParamBinder 统一绑定。 */
+    public Object invoke(Request request) throws Exception {
+        Object[] args = ParamBinder.bind(this, request);
+        return ReflectUtil.invoke(this.controller, this.methodName, args);
+    }
+}

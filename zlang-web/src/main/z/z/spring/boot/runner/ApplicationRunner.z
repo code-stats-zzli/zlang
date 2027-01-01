@@ -1,0 +1,6 @@
+package z.spring.boot.runner;
+
+/** 应用启动扩展点：容器与 Tomcat 就绪后按 Bean 名顺序执行。 */
+public interface ApplicationRunner {
+    void run(String[] args);
+}

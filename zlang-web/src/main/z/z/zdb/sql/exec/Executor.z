@@ -1,0 +1,325 @@
+package z.zdb.sql.exec;
+
+import z.zdb.api.ResultSet;
+import z.zdb.common.Column;
+import z.zdb.common.DataType;
+import z.zdb.common.Row;
+import z.zdb.common.Schema;
+import z.zdb.common.Value;
+import z.zdb.common.ZdbException;
+import z.zdb.engine.DatabaseEngine;
+import z.zdb.engine.Table;
+import z.zdb.sql.ast.Expression;
+import z.zdb.sql.ast.Statement;
+import z.zdb.txn.Transaction;
+import z.zdb.txn.TransactionManager;
+import std.util.ArrayList;
+import std.util.HashMap;
+
+/** 语句执行器：按 Statement.kind 分派；写操作经事务与锁，SELECT 支持 WHERE / 投影 / COUNT(*)。 */
+public class Executor {
+    private DatabaseEngine engine;
+    private boolean txnImplicit;
+
+    public Executor(DatabaseEngine engine) {
+        this.engine = engine;
+        this.txnImplicit = false;
+    }
+
+    public ResultSet execute(Statement statement) {
+        int kind = statement.kind();
+        if (kind == Statement.CREATE) return this.executeCreate(statement);
+        if (kind == Statement.INSERT) return this.executeInsert(statement);
+        if (kind == Statement.SELECT) return this.executeSelect(statement);
+        if (kind == Statement.UPDATE) return this.executeUpdate(statement);
+        if (kind == Statement.DELETE) return this.executeDelete(statement);
+        if (kind == Statement.BEGIN) return this.executeBegin();
+        if (kind == Statement.COMMIT) return this.executeCommit();
+        if (kind == Statement.ROLLBACK) return this.executeRollback();
+        throw new ZdbException("不支持的语句类型: " + kind);
+    }
+
+    private ResultSet executeCreate(Statement stmt) {
+        if (stmt.ifNotExists() && this.engine.catalog().hasTable(stmt.table())) {
+            return ResultSet.empty(0);
+        }
+        this.engine.catalog().createTable(stmt.table(), stmt.columns());
+        return ResultSet.empty(0);
+    }
+
+    private ResultSet executeInsert(Statement stmt) {
+        TransactionManager tm = this.engine.transactionManager();
+        Transaction txn = this.beginIfNeeded(tm);
+        boolean ok = false;
+        try {
+            Table table = this.table(stmt.table());
+            this.engine.lockManager().lockTable(txn.id(), stmt.table(), true);
+            Schema schema = table.schema();
+            ArrayList cols = stmt.insertColumns();
+            if (cols.size() == 0 && stmt.values().size() != schema.size()) {
+                throw new ZdbException("INSERT 列数不匹配: 表 " + table.name() + " 需要 "
+                        + schema.size() + " 个值，实际 " + stmt.values().size());
+            }
+            Value[] values = new Value[schema.size()];
+            int i = 0;
+            while (i < schema.size()) {
+                values[i] = Value.ofNull();
+                i = i + 1;
+            }
+            if (cols.size() > 0) {
+                if (cols.size() != stmt.values().size()) {
+                    throw new ZdbException("INSERT 列名与值数量不匹配: 列 "
+                            + cols.size() + " 个，值 " + stmt.values().size() + " 个");
+                }
+                i = 0;
+                while (i < cols.size()) {
+                    String colName = (String) cols.get(i);
+                    int idx = schema.indexOf(colName);
+                    if (idx < 0) throw new ZdbException("表中不存在列: " + colName);
+                    values[idx] = stmt.valueAt(i);
+                    i = i + 1;
+                }
+            } else {
+                i = 0;
+                while (i < schema.size()) {
+                    values[i] = stmt.valueAt(i);
+                    i = i + 1;
+                }
+            }
+            table.insert(new Row(schema, values), txn);
+            ok = true;
+            return ResultSet.empty(1);
+        } finally {
+            this.finishIfImplicit(tm, txn, ok);
+        }
+    }
+
+    private ResultSet executeSelect(Statement stmt) {
+        TransactionManager tm = this.engine.transactionManager();
+        Transaction txn = this.beginIfNeeded(tm);
+        boolean ok = false;
+        try {
+            Table table = this.table(stmt.table());
+            this.engine.lockManager().lockTable(txn.id(), stmt.table(), false);
+            ArrayList rows = table.scan();
+            ArrayList matched = this.filter(rows, stmt.where());
+            if (stmt.aggregate().length() > 0) {
+                String label = stmt.aggregate() + "(" + stmt.aggregateArg() + ")";
+                if (stmt.aliases().size() > 0) {
+                    String custom = stmt.aliasAt(stmt.aliases().size() - 1);
+                    if (custom.length() > 0) label = custom;
+                }
+                ArrayList countRows = new ArrayList();
+                Schema aggSchema = new Schema("__aggregate__", this.singleColumn(label, DataType.BIGINT));
+                Value[] countValues = new Value[1];
+                countValues[0] = Value.ofLong(matched.size());
+                countRows.add(new Row(aggSchema, countValues));
+                String[] labels = new String[1];
+                labels[0] = label;
+                ok = true;
+                return new ResultSet(labels, countRows);
+            }
+            matched = this.order(matched, stmt.orderBy(), stmt.orderDesc());
+            matched = this.slice(matched, stmt.offset(), stmt.limit());
+            String[] names;
+            String[] labels;
+            ArrayList resultRows;
+            if (stmt.selectAll()) {
+                names = table.schema().columnNames();
+                labels = names;
+                resultRows = matched;
+            } else {
+                names = new String[stmt.columns().size()];
+                labels = new String[stmt.columns().size()];
+                int i = 0;
+                while (i < names.length) {
+                    names[i] = stmt.columnAt(i);
+                    labels[i] = stmt.aliasAt(i).length() > 0 ? stmt.aliasAt(i) : names[i];
+                    table.schema().indexOf(names[i]); // 校验列存在
+                    i = i + 1;
+                }
+                resultRows = new ArrayList();
+                i = 0;
+                while (i < matched.size()) {
+                    resultRows.add(this.project((Row) matched.get(i), names, labels));
+                    i = i + 1;
+                }
+            }
+            ok = true;
+            return new ResultSet(labels, resultRows);
+        } finally {
+            this.finishIfImplicit(tm, txn, ok);
+        }
+    }
+
+    private ResultSet executeUpdate(Statement stmt) {
+        TransactionManager tm = this.engine.transactionManager();
+        Transaction txn = this.beginIfNeeded(tm);
+        boolean ok = false;
+        try {
+            Table table = this.table(stmt.table());
+            this.engine.lockManager().lockTable(txn.id(), stmt.table(), true);
+            Schema schema = table.schema();
+            Object[] keys = stmt.assignments().keys();
+            int k = 0;
+            while (k < keys.length) {
+                if (schema.indexOf((String) keys[k]) == schema.primaryKeyIndex()) {
+                    throw new ZdbException("0.1.0 不支持更新主键列: " + keys[k]);
+                }
+                k = k + 1;
+            }
+            ArrayList matched = this.filter(table.scan(), stmt.where());
+            int count = 0;
+            int i = 0;
+            while (i < matched.size()) {
+                Row row = (Row) matched.get(i);
+                Row updated = row.copy();
+                k = 0;
+                while (k < keys.length) {
+                    String column = (String) keys[k];
+                    updated.set(column, (Value) stmt.assignments().get(column));
+                    k = k + 1;
+                }
+                table.update(row.key(), updated, txn);
+                count = count + 1;
+                i = i + 1;
+            }
+            ok = true;
+            return ResultSet.empty(count);
+        } finally {
+            this.finishIfImplicit(tm, txn, ok);
+        }
+    }
+
+    private ResultSet executeDelete(Statement stmt) {
+        TransactionManager tm = this.engine.transactionManager();
+        Transaction txn = this.beginIfNeeded(tm);
+        boolean ok = false;
+        try {
+            Table table = this.table(stmt.table());
+            this.engine.lockManager().lockTable(txn.id(), stmt.table(), true);
+            ArrayList matched = this.filter(table.scan(), stmt.where());
+            int count = 0;
+            int i = 0;
+            while (i < matched.size()) {
+                if (table.delete(((Row) matched.get(i)).key(), txn)) count = count + 1;
+                i = i + 1;
+            }
+            ok = true;
+            return ResultSet.empty(count);
+        } finally {
+            this.finishIfImplicit(tm, txn, ok);
+        }
+    }
+
+    private ResultSet executeBegin() {
+        this.engine.transactionManager().begin();
+        return ResultSet.empty(0);
+    }
+
+    private ResultSet executeCommit() {
+        Transaction txn = this.engine.transactionManager().current();
+        if (txn == null) throw new ZdbException("没有活动事务");
+        this.engine.transactionManager().commit(txn);
+        return ResultSet.empty(0);
+    }
+
+    private ResultSet executeRollback() {
+        Transaction txn = this.engine.transactionManager().current();
+        if (txn == null) throw new ZdbException("没有活动事务");
+        this.engine.transactionManager().rollback(txn);
+        return ResultSet.empty(0);
+    }
+
+    private Transaction beginIfNeeded(TransactionManager tm) {
+        Transaction txn = tm.current();
+        if (txn == null) {
+            txn = tm.begin();
+            this.txnImplicit = true;
+        } else {
+            this.txnImplicit = false;
+        }
+        return txn;
+    }
+
+    private void finishIfImplicit(TransactionManager tm, Transaction txn, boolean ok) {
+        if (!this.txnImplicit || tm.current() != txn) return; // 显式事务由 COMMIT/ROLLBACK 结束
+        if (ok) tm.commit(txn);
+        else tm.rollback(txn);
+    }
+
+    private Table table(String name) {
+        return this.engine.catalog().getTable(name);
+    }
+
+    private ArrayList filter(ArrayList rows, Expression where) {
+        if (where == null) return rows;
+        ArrayList result = new ArrayList();
+        int i = 0;
+        while (i < rows.size()) {
+            Row row = (Row) rows.get(i);
+            if (where.eval(row).asBoolean()) result.add(row);
+            i = i + 1;
+        }
+        return result;
+    }
+
+    private ArrayList order(ArrayList rows, String column, boolean desc) {
+        if (column.length() == 0 || rows.size() < 2) return rows;
+        ArrayList sorted = new ArrayList();
+        int i = 0;
+        while (i < rows.size()) { sorted.add(rows.get(i)); i = i + 1; }
+        int n = sorted.size();
+        i = 0;
+        while (i < n - 1) {
+            int best = i;
+            int j = i + 1;
+            while (j < n) {
+                int cmp = ((Row) sorted.get(j)).get(column).compareTo(((Row) sorted.get(best)).get(column));
+                if ((desc && cmp > 0) || (!desc && cmp < 0)) best = j;
+                j = j + 1;
+            }
+            if (best != i) {
+                Object tmp = sorted.get(i);
+                sorted.set(i, sorted.get(best));
+                sorted.set(best, tmp);
+            }
+            i = i + 1;
+        }
+        return sorted;
+    }
+
+    private ArrayList slice(ArrayList rows, int offset, int limit) {
+        if (offset <= 0 && limit < 0) return rows;
+        ArrayList out = new ArrayList();
+        int i = offset;
+        int end = limit < 0 ? rows.size() : offset + limit;
+        if (end > rows.size()) end = rows.size();
+        while (i < end) { out.add(rows.get(i)); i = i + 1; }
+        return out;
+    }
+
+    private Row project(Row row, String[] names, String[] labels) {
+        ArrayList columns = new ArrayList();
+        int i = 0;
+        while (i < names.length) {
+            Column col = row.schema().column(names[i]);
+            columns.add(new Column(labels[i], col.type(), col.length(), false));
+            i = i + 1;
+        }
+        Schema schema = new Schema(row.schema().tableName(), columns);
+        Value[] values = new Value[names.length];
+        i = 0;
+        while (i < names.length) {
+            values[i] = row.get(names[i]);
+            i = i + 1;
+        }
+        return new Row(schema, values);
+    }
+
+    private ArrayList singleColumn(String name, int type) {
+        ArrayList columns = new ArrayList();
+        columns.add(new Column(name, type, 0, false));
+        return columns;
+    }
+}

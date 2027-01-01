@@ -1,0 +1,178 @@
+package z.tomcat.connector;
+
+import z.tomcat.container.StandardContext;
+import z.tomcat.core.LifecycleState;
+import z.log.core.Logger;
+import z.log.LoggerFactory;
+import z.util.StringUtil;
+import z.util.TimeUtil;
+import z.util.ExceptionUtil;
+import std.codec.Charsets;
+import std.io.ByteArrayOutputStream;
+import std.net.ServerSocket;
+import std.net.Socket;
+import std.util.HashMap;
+import std.lang.Integer;
+
+/** HTTP/1.1 连接器：基于 std.net.ServerSocket 接收连接、解析请求并交给 Context 处理。 */
+public class Connector {
+    private String host;
+    private int port;
+    private StandardContext context;
+    private ServerSocket server;
+    private String state;
+    private Logger log;
+
+    public Connector(String host, int port, StandardContext context) {
+        this.host = host;
+        this.port = port;
+        this.context = context;
+        this.server = new ServerSocket(host, port);
+        this.state = LifecycleState.NEW;
+        this.log = LoggerFactory.getLogger("z.tomcat.connector");
+    }
+
+    public int port() { return this.server.port(); }
+    public String state() { return this.state; }
+
+    public void start() {
+        this.state = LifecycleState.STARTED;
+        this.log.info("Connector listening on " + this.host + ":" + this.port());
+        while (true) {
+            Socket client = this.server.accept();
+            if (client != null) {
+                client.setTimeout(5000);
+                this.process(client);
+            }
+        }
+    }
+
+    private void process(Socket client) {
+        long start = TimeUtil.nowMillis();
+        try {
+            this.log.debug("读取请求开始");
+            String raw = this.readRequest(client);
+            this.log.debug("读取请求完成 len=" + (raw == null ? -1 : raw.length()));
+            if (raw == null) { client.close(); return; }
+            int sep = raw.indexOf("\r\n\r\n");
+            if (sep < 0) { client.close(); return; }
+            String head = StringUtil.substring(raw, 0, sep);
+            String body = StringUtil.substring(raw, sep + 4, raw.length());
+            String[] lines = StringUtil.split(head, "\r\n");
+            if (lines.length == 0) { client.close(); return; }
+            String[] first = StringUtil.split(lines[0], " ");
+            if (first.length < 2) { client.close(); return; }
+            HashMap<String, String> headers = new HashMap<String, String>();
+            int i = 1;
+            while (i < lines.length) {
+                int colon = StringUtil.indexOf(lines[i], ":");
+                if (colon > 0) {
+                    String key = canonical(StringUtil.trim(StringUtil.substring(lines[i], 0, colon)));
+                    String value = StringUtil.trim(StringUtil.substring(lines[i], colon + 1, lines[i].length()));
+                    headers.put(key, value);
+                }
+                i = i + 1;
+            }
+            Request request = new Request(first[0], first[1], headers, body);
+            this.log.debug("分发请求 " + first[0] + " " + first[1]);
+            Response response = this.context.handle(request);
+            if (response == null) response = Response.notFound("not found");
+            this.log.debug("发送响应 " + response.status);
+            response.sendTo(client, first[0].equals("HEAD"));
+        } catch (Exception e) {
+            String message = ExceptionUtil.describeWithType(e);
+            if (isClientAbort(message)) {
+                this.log.warn("客户端断开连接，忽略本次响应: " + message);
+            } else {
+                this.log.error("请求处理失败: " + message);
+                try {
+                    Response.error(500, message).sendTo(client);
+                } catch (Exception ignored) {
+                    this.log.error("错误响应发送失败: " + ExceptionUtil.describe(ignored));
+                }
+            }
+        } finally {
+            try { client.close(); } catch (Exception ignored) {}
+        }
+    }
+
+    /** 客户端主动取消请求或关闭连接属于正常现象，不应终止整个 HTTP 连接器主循环。 */
+    private static boolean isClientAbort(String message) {
+        return StringUtil.contains(message, "Socket 写入失败")
+            || StringUtil.contains(message, "Socket 读取失败")
+            || StringUtil.contains(message, "SocketException");
+    }
+
+    /** 按字节缓冲累积请求（避免多字节 UTF-8 字符在分片边界被截断），先读头再按 Content-Length 读体。 */
+    private String readRequest(Socket client) {
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        String head = "";
+        int headerEnd = -1;
+        while (headerEnd < 0) {
+            byte[] chunk = client.readSome(4096);
+            if (chunk.length == 0) return null;
+            append(buffer, chunk);
+            if (buffer.size() > 131072) return null;
+            head = Charsets.utf8String(buffer.toByteArray());
+            headerEnd = head.indexOf("\r\n\r\n");
+        }
+        int contentLength = parseContentLength(head);
+        int bodyStart = headerEnd + 4;
+        while (buffer.size() - bodyStart < contentLength) {
+            byte[] chunk = client.readSome(4096);
+            if (chunk.length == 0) break;
+            append(buffer, chunk);
+            if (buffer.size() > 8388608) break;
+        }
+        byte[] all = buffer.toByteArray();
+        int total = bodyStart + contentLength;
+        if (total < all.length) {
+            byte[] trimmed = new byte[total];
+            int i = 0;
+            while (i < total) { trimmed[i] = all[i]; i = i + 1; }
+            all = trimmed;
+        }
+        return Charsets.utf8String(all);
+    }
+
+    private static void append(ByteArrayOutputStream buffer, byte[] chunk) {
+        int i = 0;
+        while (i < chunk.length) {
+            buffer.write(chunk[i]);
+            i = i + 1;
+        }
+    }
+
+    private static int parseContentLength(String head) {
+        String[] lines = StringUtil.split(head, "\r\n");
+        int i = 0;
+        while (i < lines.length) {
+            int colon = StringUtil.indexOf(lines[i], ":");
+            if (colon > 0) {
+                String key = StringUtil.trim(StringUtil.substring(lines[i], 0, colon));
+                if (key.toLower().equals("content-length")) {
+                    String value = StringUtil.trim(StringUtil.substring(lines[i], colon + 1, lines[i].length()));
+                    try { return Integer.parseInt(value); }
+                    catch (Exception e) { return 0; }
+                }
+            }
+            i = i + 1;
+        }
+        return 0;
+    }
+
+    private static String canonical(String key) {
+        String[] parts = StringUtil.split(key.toLower(), "-");
+        String out = "";
+        int i = 0;
+        while (i < parts.length) {
+            if (i > 0) out = out + "-";
+            String part = parts[i];
+            if (part.length() > 0) {
+                out = out + part.substring(0, 1).toUpper() + part.substring(1, part.length());
+            }
+            i = i + 1;
+        }
+        return out;
+    }
+}

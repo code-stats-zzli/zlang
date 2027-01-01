@@ -1,0 +1,432 @@
+package z.spring.context;
+
+import z.spring.beans.factory.BeanDefinition;
+import z.spring.beans.factory.DefaultListableBeanFactory;
+import z.spring.mybatis.proxy.MapperRegistry;
+import z.log.core.Logger;
+import z.log.LoggerFactory;
+import z.util.ReflectUtil;
+import z.util.StringUtil;
+import std.reflect.Annotations;
+
+/**
+ * 注解驱动 IoC 容器：扫描 stereotype 注解 → 注册 BeanDefinition → 实例化单例 →
+ * 按 @Autowired / @Qualifier / 字段类型完成依赖注入，支持构造后的 @PostConstruct 钩子。
+ */
+public class AnnotationConfigApplicationContext implements ApplicationContext {
+    private DefaultListableBeanFactory factory;
+    private String basePackage;
+    private Logger log;
+
+    public AnnotationConfigApplicationContext(String basePackage) {
+        this.factory = new DefaultListableBeanFactory();
+        this.basePackage = basePackage;
+        this.log = LoggerFactory.getLogger("z.spring.context");
+    }
+
+    public DefaultListableBeanFactory beanFactory() {
+        return this.factory;
+    }
+
+    public Object getBean(String name) {
+        return this.factory.getBean(name);
+    }
+
+    public Object getBeanByType(String className) {
+        return this.factory.getBeanByType(className);
+    }
+
+    public boolean containsBean(String name) {
+        return this.factory.containsBean(name);
+    }
+
+    public String[] beanNames() {
+        return this.factory.beanNames();
+    }
+
+    /** 扫描当前运行态已加载类中位于 basePackage（支持逗号分隔多包）下的组件。 */
+    public void scan(String basePackage) {
+        this.basePackage = basePackage;
+        String[] packages = StringUtil.split(basePackage, ",");
+        String[] prefixes = new String[packages.length];
+        String[] exact = new String[packages.length];
+        int p = 0;
+        while (p < packages.length) {
+            String pkg = StringUtil.trim(packages[p]);
+            exact[p] = pkg;
+            prefixes[p] = pkg.endsWith(".") ? pkg : pkg + ".";
+            p = p + 1;
+        }
+        String[] classes = ReflectUtil.loadedClasses();
+        int i = 0;
+        while (i < classes.length) {
+            String name = classes[i];
+            if ((this.inPackages(name, prefixes) || this.inExact(name, exact))
+                    && this.stereotype(name) != null) {
+                this.register(name);
+            }
+            i = i + 1;
+        }
+        this.log.info("组件扫描完成: package=" + basePackage + ", beans=" + this.beanNames().length);
+    }
+
+    private boolean inPackages(String className, String[] prefixes) {
+        int i = 0;
+        while (i < prefixes.length) {
+            if (StringUtil.startsWith(className, prefixes[i])) return true;
+            i = i + 1;
+        }
+        return false;
+    }
+
+    private boolean inExact(String className, String[] exact) {
+        int i = 0;
+        while (i < exact.length) {
+            if (className.equals(exact[i])) return true;
+            i = i + 1;
+        }
+        return false;
+    }
+
+    /** 实例化全部单例并注入依赖。 */
+    public void refresh() {
+        BeanDefinition[] defs = this.factory.definitions();
+        int i = 0;
+        while (i < defs.length) {
+            if (defs[i].instance() == null && defs[i].scope().equals("prototype") == false) {
+                Object instance = MapperRegistry.isMapper(defs[i].className())
+                        ? MapperRegistry.getBean(defs[i].className())
+                        : ReflectUtil.newInstance(defs[i].className());
+                defs[i].setInstance(instance);
+                this.log.debug("实例化 Bean: " + defs[i].name() + " -> " + defs[i].className());
+            }
+            i = i + 1;
+        }
+        i = 0;
+        while (i < defs.length) {
+            if (defs[i].instance() != null) this.inject(defs[i]);
+            i = i + 1;
+        }
+        i = 0;
+        while (i < defs.length) {
+            if (defs[i].instance() != null && ReflectUtil.methodNames(defs[i].className()).length > 0) {
+                this.invokeInitHook(defs[i]);
+            }
+            i = i + 1;
+        }
+        this.log.info("IoC 容器刷新完成: " + defs.length + " 个单例 Bean");
+    }
+
+    /** 判断类是否属于容器管理范围。 */
+    public boolean isManaged(String className) {
+        return this.stereotype(className) != null;
+    }
+
+    /** 发布单个类：注册/重建 Bean、注入依赖，并更新直接依赖它的既有 Bean。 */
+    public HashMap publishClass(String className) {
+        BeanDefinition oldDef = this.definitionByClass(className);
+        String name = oldDef != null ? oldDef.name() : this.beanName(className);
+        Object oldInstance = oldDef == null ? null : oldDef.instance();
+        this.register(className);
+        BeanDefinition def = this.factory.definition(name);
+        Object instance = MapperRegistry.isMapper(className)
+                ? MapperRegistry.getBean(className) : ReflectUtil.newInstance(className);
+        def.setInstance(instance);
+        this.inject(def);
+        this.invokeInitHook(def);
+        ArrayList injected = new ArrayList();
+        BeanDefinition[] defs = this.factory.definitions();
+        int i = 0;
+        while (i < defs.length) {
+            BeanDefinition dependent = defs[i];
+            if (dependent != def && dependent.instance() != null) {
+                String[] fields = ReflectUtil.fieldNames(dependent.className());
+                int f = 0;
+                while (f < fields.length) {
+                    String field = fields[f];
+                    if (Annotations.hasField(dependent.className(), field, "Autowired")
+                            && ReflectUtil.fieldType(dependent.instance(), field).equals(className)) {
+                        HashMap change = new HashMap();
+                        change.put("definition", dependent);
+                        change.put("field", field);
+                        change.put("value", ReflectUtil.getField(dependent.instance(), field));
+                        injected.add(change);
+                        ReflectUtil.setField(dependent.instance(), field, instance);
+                    }
+                    f = f + 1;
+                }
+            }
+            i = i + 1;
+        }
+        HashMap snapshot = new HashMap();
+        snapshot.put("name", name);
+        snapshot.put("oldDefinition", oldDef);
+        snapshot.put("oldInstance", oldInstance);
+        snapshot.put("injected", injected);
+        return snapshot;
+    }
+
+    /** 批量发布带注解的类：先全部注册并实例化，再统一注入，最后刷新外部 Bean 的依赖字段。 */
+    public ArrayList publishBatch(ArrayList classNames) {
+        ArrayList prepared = new ArrayList();
+        int i = 0;
+        while (i < classNames.size()) {
+            String className = String.valueOf(classNames.get(i));
+            BeanDefinition oldDef = this.definitionByClass(className);
+            this.register(className);
+            BeanDefinition def = this.factory.definition(this.beanName(className));
+            Object instance = MapperRegistry.isMapper(className)
+                    ? MapperRegistry.getBean(className) : ReflectUtil.newInstance(className);
+            def.setInstance(instance);
+            HashMap item = new HashMap();
+            item.put("className", className);
+            item.put("definition", def);
+            item.put("oldDefinition", oldDef);
+            item.put("injected", new ArrayList());
+            prepared.add(item);
+            i = i + 1;
+        }
+        i = 0;
+        while (i < prepared.size()) {
+            HashMap item = (HashMap) prepared.get(i);
+            BeanDefinition def = (BeanDefinition) item.get("definition");
+            this.inject(def);
+            this.invokeInitHook(def);
+            i = i + 1;
+        }
+        BeanDefinition[] defs = this.factory.definitions();
+        i = 0;
+        while (i < defs.length) {
+            BeanDefinition dependent = defs[i];
+            if (dependent.instance() != null && this.preparedIndexOf(prepared, dependent) < 0) {
+                String[] fields = ReflectUtil.fieldNames(dependent.className());
+                int f = 0;
+                while (f < fields.length) {
+                    String field = fields[f];
+                    if (Annotations.hasField(dependent.className(), field, "Autowired")) {
+                        int target = this.preparedIndexOfClassName(prepared,
+                                ReflectUtil.fieldType(dependent.instance(), field));
+                        if (target >= 0) {
+                            HashMap item = (HashMap) prepared.get(target);
+                            HashMap change = new HashMap();
+                            change.put("definition", dependent);
+                            change.put("field", field);
+                            change.put("value", ReflectUtil.getField(dependent.instance(), field));
+                            ((ArrayList) item.get("injected")).add(change);
+                            ReflectUtil.setField(dependent.instance(), field,
+                                    ((BeanDefinition) item.get("definition")).instance());
+                        }
+                    }
+                    f = f + 1;
+                }
+            }
+            i = i + 1;
+        }
+        ArrayList snapshots = new ArrayList();
+        i = 0;
+        while (i < prepared.size()) {
+            HashMap item = (HashMap) prepared.get(i);
+            BeanDefinition def = (BeanDefinition) item.get("definition");
+            HashMap snapshot = new HashMap();
+            snapshot.put("className", item.get("className"));
+            snapshot.put("name", def.name());
+            snapshot.put("oldDefinition", item.get("oldDefinition"));
+            snapshot.put("injected", item.get("injected"));
+            snapshots.add(snapshot);
+            i = i + 1;
+        }
+        return snapshots;
+    }
+
+    /** 类去掉容器注解后从容器撤销 Bean，并清空外部指向它的注入字段，返回恢复快照。 */
+    public HashMap unpublishClass(String className) {
+        BeanDefinition oldDef = this.definitionByClass(className);
+        if (oldDef == null) return null;
+        ArrayList injected = new ArrayList();
+        BeanDefinition[] defs = this.factory.definitions();
+        int i = 0;
+        while (i < defs.length) {
+            BeanDefinition dependent = defs[i];
+            if (dependent != oldDef && dependent.instance() != null) {
+                String[] fields = ReflectUtil.fieldNames(dependent.className());
+                int f = 0;
+                while (f < fields.length) {
+                    String field = fields[f];
+                    if (Annotations.hasField(dependent.className(), field, "Autowired")
+                            && ReflectUtil.fieldType(dependent.instance(), field).equals(className)) {
+                        HashMap change = new HashMap();
+                        change.put("definition", dependent);
+                        change.put("field", field);
+                        change.put("value", ReflectUtil.getField(dependent.instance(), field));
+                        injected.add(change);
+                        ReflectUtil.setField(dependent.instance(), field, null);
+                    }
+                    f = f + 1;
+                }
+            }
+            i = i + 1;
+        }
+        this.factory.removeBeanDefinition(oldDef.name());
+        HashMap snapshot = new HashMap();
+        snapshot.put("className", className);
+        snapshot.put("name", oldDef.name());
+        snapshot.put("oldDefinition", oldDef);
+        snapshot.put("injected", injected);
+        return snapshot;
+    }
+
+    /** 逆序恢复批量发布的 Bean 定义、单例与注入字段。 */
+    public void restoreBatch(ArrayList snapshots) {
+        int i = snapshots.size() - 1;
+        while (i >= 0) {
+            HashMap snapshot = (HashMap) snapshots.get(i);
+            if (snapshot != null) {
+                this.restoreClass(String.valueOf(snapshot.get("className")), snapshot);
+            }
+            i = i - 1;
+        }
+    }
+
+    private int preparedIndexOf(ArrayList prepared, BeanDefinition def) {
+        int i = 0;
+        while (i < prepared.size()) {
+            BeanDefinition candidate = (BeanDefinition) ((HashMap) prepared.get(i)).get("definition");
+            if (candidate.name().equals(def.name())) return i;
+            i = i + 1;
+        }
+        return -1;
+    }
+
+    private int preparedIndexOfClassName(ArrayList prepared, String className) {
+        int i = 0;
+        while (i < prepared.size()) {
+            if (String.valueOf(((HashMap) prepared.get(i)).get("className")).equals(className)) return i;
+            i = i + 1;
+        }
+        return -1;
+    }
+
+    /** 恢复发布前的 Bean 定义、单例和直接依赖字段。 */
+    public void restoreClass(String className, HashMap snapshot) {
+        String name = String.valueOf(snapshot.get("name"));
+        BeanDefinition oldDef = (BeanDefinition) snapshot.get("oldDefinition");
+        if (oldDef == null) this.factory.removeBeanDefinition(name);
+        else this.factory.registerBeanDefinition(oldDef);
+        ArrayList injected = (ArrayList) snapshot.get("injected");
+        int i = 0;
+        while (i < injected.size()) {
+            HashMap change = (HashMap) injected.get(i);
+            BeanDefinition dependent = (BeanDefinition) change.get("definition");
+            ReflectUtil.setField(dependent.instance(), String.valueOf(change.get("field")), change.get("value"));
+            i = i + 1;
+        }
+    }
+
+    public BeanDefinition definitionByClass(String className) {
+        BeanDefinition[] defs = this.factory.definitions();
+        int i = 0;
+        while (i < defs.length) {
+            if (defs[i].className().equals(className)) return defs[i];
+            i = i + 1;
+        }
+        return null;
+    }
+
+    private String beanName(String className) {
+        String explicit = "";
+        String[] candidates = new String[] {"Component", "Service", "Controller", "RestController", "Repository", "Mapper"};
+        int i = 0;
+        while (i < candidates.length) {
+            if (Annotations.hasClass(className, candidates[i])) {
+                String value = Annotations.value(className, candidates[i], "value");
+                if (value != null && value.length() > 0) explicit = value;
+            }
+            i = i + 1;
+        }
+        return explicit.length() > 0 ? explicit : decapitalize(ReflectUtil.simpleName(className));
+    }
+
+    private String stereotype(String className) {
+        String[] candidates = new String[] {"Component", "Service", "Controller", "RestController", "Repository", "Mapper"};
+        int i = 0;
+        while (i < candidates.length) {
+            if (Annotations.hasClass(className, candidates[i])) return candidates[i];
+            i = i + 1;
+        }
+        return MapperRegistry.isMapper(className) ? "Mapper" : null;
+    }
+
+    private void register(String className) {
+        String explicit = "";
+        String[] candidates = new String[] {"Component", "Service", "Controller", "RestController", "Repository", "Mapper"};
+        int i = 0;
+        while (i < candidates.length) {
+            if (Annotations.hasClass(className, candidates[i])) {
+                String v = Annotations.value(className, candidates[i], "value");
+                if (v != null && v.length() > 0) explicit = v;
+            }
+            i = i + 1;
+        }
+        String name = explicit.length() > 0 ? explicit : decapitalize(ReflectUtil.simpleName(className));
+        String scope = Annotations.value(className, "Scope", "value");
+        if (scope == null || scope.length() == 0) scope = "singleton";
+        boolean primary = Annotations.hasClass(className, "Primary");
+        BeanDefinition def = new BeanDefinition(name, className, scope, primary, "");
+        this.factory.registerBeanDefinition(def);
+        this.log.debug("注册 BeanDefinition: " + name + " (" + className + ")");
+    }
+
+    private void inject(BeanDefinition def) {
+        Object instance = def.instance();
+        String className = def.className();
+        String[] fields = ReflectUtil.fieldNames(className);
+        int i = 0;
+        while (i < fields.length) {
+            String field = fields[i];
+            if (Annotations.hasField(className, field, "Autowired")) {
+                String qualifier = Annotations.fieldValue(className, field, "Qualifier", "value");
+                String typeName = ReflectUtil.fieldType(instance, field);
+                Object dependency = this.resolve(qualifier, field, typeName);
+                if (dependency != null) {
+                    ReflectUtil.setField(instance, field, dependency);
+                    this.log.debug("注入 " + className + "." + field + " <- " + ReflectUtil.fieldType(instance, field));
+                } else {
+                    this.log.warn("未找到注入依赖: " + className + "." + field + " (type=" + typeName + ")");
+                }
+            }
+            i = i + 1;
+        }
+    }
+
+    private Object resolve(String qualifier, String field, String typeName) {
+        if (qualifier != null && qualifier.length() > 0) return this.factory.getBean(qualifier);
+        Object byName = this.factory.getBean(field);
+        if (byName != null) return byName;
+        if (typeName != null && typeName.length() > 0 && !typeName.equals("Object")
+                && !typeName.startsWith("java.lang.") && !typeName.startsWith("std.")) {
+            return this.factory.getBeanByType(typeName);
+        }
+        return null;
+    }
+
+    private void invokeInitHook(BeanDefinition def) {
+        String[] methods = ReflectUtil.methodNames(def.className());
+        int i = 0;
+        while (i < methods.length) {
+            if (methods[i].equals("postConstruct")) {
+                try {
+                    ReflectUtil.invoke(def.instance(), "postConstruct", new Object[0]);
+                } catch (Exception e) {
+                    this.log.error("Bean 初始化回调失败: " + def.name() + " -> " + e.getMessage());
+                }
+                return;
+            }
+            i = i + 1;
+        }
+    }
+
+    private static String decapitalize(String text) {
+        if (text == null || text.length() == 0) return text;
+        return text.substring(0, 1).toLower().concat(text.substring(1, text.length()));
+    }
+}

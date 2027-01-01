@@ -1,0 +1,110 @@
+package z.demo.omnicode;
+
+import std.json.Json;
+import std.json.JsonValue;
+import std.lang.StringBuilder;
+import std.util.ArrayList;
+import z.util.JsonBuilder;
+import z.util.JsonUtil;
+import z.util.StringUtil;
+
+/** OmniCode Agent 循环：观测 → 能力选择 → 工具调用 → 证据分级 → 诚实降级回答，带 LoopGuard。 */
+public class AgentLoop {
+    private static final int MAX_ROUNDS = 4;
+
+    public static String run(String question, int projectId) {
+        String q = StringUtil.trim(question == null ? "" : question);
+        if (q.length() == 0) return JsonUtil.error("问题不能为空");
+        ProjectStore.init();
+        MemoryStore.working(q);
+        ArrayList trace = new ArrayList();
+        ArrayList evidence = new ArrayList();
+        String lower = StringUtil.lower(q);
+        int rounds = 0;
+
+        String recalled = MemoryStore.recall(q, 3);
+        if (Json.parse(recalled).asArray().size() > 0) {
+            String snippet = StringUtil.substring(recalled, 0, recalled.length() > 240 ? 240 : recalled.length());
+            String ev = new JsonBuilder().field("source", "memory")
+                    .field("content", "上下文 " + q + " | " + snippet).build();
+            evidence.add(Json.parse(ev));
+            String tr = new JsonBuilder().number("round", 1).field("action", "memory.recall")
+                    .field("summary", "召回分层记忆作为上下文").build();
+            trace.add(Json.parse(tr));
+            rounds = rounds + 1;
+        }
+
+        String chosen = "zdb.tables";
+        String toolArgs = "{}";
+        String summary = "读取运行态 Catalog 作为可核实证据";
+        String source = "catalog";
+        if (rounds < MAX_ROUNDS && (StringUtil.contains(lower, "表") || StringUtil.contains(lower, "sql")
+                || StringUtil.contains(lower, "数据库") || StringUtil.contains(lower, "zdb"))) {
+            String sql = StringUtil.contains(lower, "sql:")
+                    ? StringUtil.substring(q, StringUtil.indexOf(q, "sql:") + 4, q.length())
+                    : "SELECT * FROM biz_task LIMIT 20;";
+            chosen = "zdb.sql";
+            toolArgs = new JsonBuilder().field("sql", StringUtil.trim(sql)).bool("authorized", true).build();
+            summary = "执行 zdb SQL 并采集工具证据";
+            source = "tool_result";
+        } else if (rounds < MAX_ROUNDS && (StringUtil.contains(lower, "ast") || StringUtil.contains(lower, "代码")
+                || StringUtil.contains(lower, "类") || StringUtil.contains(lower, "统计"))) {
+            chosen = "code.stats";
+            toolArgs = new JsonBuilder().field("sourceOrPath", "src/z/demo/framework/FrameworkService.z").build();
+            summary = "调用 ast.parse 统计 Z 源码结构";
+            source = "tool_result";
+        }
+        JsonValue tool = Json.parse(CapabilityRegistry.call(chosen, Json.parse(toolArgs)));
+        String ev = new JsonBuilder().field("source", source)
+                .field("content", summary + " | " + JsonUtil.str(tool, "result", "")).build();
+        evidence.add(Json.parse(ev));
+        String tr = new JsonBuilder().number("round", rounds + 1).field("action", chosen)
+                .field("summary", summary).build();
+        trace.add(Json.parse(tr));
+        rounds = rounds + 1;
+
+        if (!chosen.equals("zdb.tables")) {
+            JsonValue catalogTool = Json.parse(CapabilityRegistry.call("zdb.tables", Json.parse("{}")));
+            String catEv = new JsonBuilder().field("source", "catalog")
+                    .field("content", "内存库表目录 | " + JsonUtil.str(catalogTool, "result", "")).build();
+            evidence.add(Json.parse(catEv));
+            String catTr = new JsonBuilder().number("round", rounds + 1).field("action", "zdb.tables")
+                    .field("summary", "读取运行态 Catalog 交叉核实工具结果").build();
+            trace.add(Json.parse(catTr));
+            rounds = rounds + 1;
+        }
+
+        String accuracy = AccuracyGuard.evaluate(q, JsonUtil.arrayOf(evidence));
+        JsonValue grade = Json.parse(accuracy);
+        String answer;
+        if (grade.field("passed").asBool()) {
+            StringBuilder sb = StringBuilder.of("基于 " + String.valueOf(grade.field("votes").asInt())
+                    + " 项可核实证据（等级 " + JsonUtil.str(grade, "grade", "C") + "）：\n");
+            int i = 0;
+            while (i < evidence.size()) {
+                JsonValue e = (JsonValue) evidence.get(i);
+                String content = JsonUtil.str(e, "content", "");
+                int end = content.length() > 400 ? 400 : content.length();
+                sb.append("[" + JsonUtil.str(e, "source", "inference") + "] "
+                        + StringUtil.substring(content, 0, end) + "\n");
+                i = i + 1;
+            }
+            answer = sb.toString();
+        } else {
+            answer = "准确层诚实降级：当前证据票数 " + String.valueOf(grade.field("votes").asInt())
+                    + "、反驳 " + String.valueOf(grade.field("rebuts").asInt())
+                    + "，不足以给出确定结论。请指定具体能力（如 zdb.sql、code.stats）或补充记忆。";
+        }
+        MemoryStore.remember("episodic", "Q: " + q + " => " + grade.field("verdict").asString(),
+                6, "agent-loop");
+        MemoryStore.working(answer);
+        return new JsonBuilder().bool("ok", true)
+                .number("projectId", projectId)
+                .number("rounds", rounds)
+                .field("question", q)
+                .field("answer", answer)
+                .raw("trace", JsonUtil.arrayOf(trace))
+                .raw("accuracy", accuracy)
+                .build();
+    }
+}

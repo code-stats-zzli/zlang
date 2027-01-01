@@ -1,0 +1,45 @@
+package z.tomcat.session;
+
+import std.util.HashMap;
+import z.util.TimeUtil;
+
+/** HTTP 会话：维护会话属性与最近访问时间，支持超时失效。 */
+public class HttpSession {
+    private String id;
+    private long createdAt;
+    private long lastAccessedAt;
+    private HashMap<String, Object> attributes;
+    private boolean valid;
+
+    public HttpSession(String id) {
+        this.id = id;
+        this.createdAt = TimeUtil.nowMillis();
+        this.lastAccessedAt = this.createdAt;
+        this.attributes = new HashMap<String, Object>();
+        this.valid = true;
+    }
+
+    public String id() { return this.id; }
+    public long createdAt() { return this.createdAt; }
+    public long lastAccessedAt() { return this.lastAccessedAt; }
+    public boolean valid() { return this.valid; }
+
+    public Object getAttribute(String name) {
+        this.lastAccessedAt = TimeUtil.nowMillis();
+        return this.attributes.get(name);
+    }
+
+    public void setAttribute(String name, Object value) {
+        this.lastAccessedAt = TimeUtil.nowMillis();
+        this.attributes.put(name, value);
+    }
+
+    public void invalidate() {
+        this.valid = false;
+        this.attributes.clear();
+    }
+
+    public boolean isExpired(long timeoutMillis) {
+        return !this.valid || (TimeUtil.nowMillis() - this.lastAccessedAt) > timeoutMillis;
+    }
+}

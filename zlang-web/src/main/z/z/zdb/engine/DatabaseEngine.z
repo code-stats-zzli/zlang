@@ -1,0 +1,30 @@
+package z.zdb.engine;
+
+import z.zdb.lock.LockManager;
+import z.zdb.txn.TransactionManager;
+
+/** 引擎装配入口：Catalog + 锁管理器 + 事务管理器。 */
+public class DatabaseEngine {
+    private Catalog catalog;
+    private LockManager lockManager;
+    private TransactionManager transactionManager;
+    private boolean closed;
+
+    public DatabaseEngine() {
+        this.catalog = new Catalog();
+        this.lockManager = new LockManager();
+        this.transactionManager = new TransactionManager(this.lockManager);
+        this.closed = false;
+    }
+
+    public Catalog catalog() { return this.catalog; }
+    public LockManager lockManager() { return this.lockManager; }
+    public TransactionManager transactionManager() { return this.transactionManager; }
+    public boolean isClosed() { return this.closed; }
+
+    public void close() {
+        this.closed = true;
+        this.catalog.clear();
+        this.lockManager.clear();
+    }
+}

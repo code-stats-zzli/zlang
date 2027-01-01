@@ -1,0 +1,166 @@
+package z.demo.omnicode;
+
+import std.codec.Base64;
+import std.io.Files;
+import std.json.Json;
+import std.json.JsonValue;
+import std.lang.StringBuilder;
+import std.util.ArrayList;
+import z.util.JsonBuilder;
+import z.util.JsonUtil;
+import z.util.StringUtil;
+import z.zdb.config.ZdbConfig;
+import z.zdb.service.ZdbService;
+
+extern String ast.parse(String source);
+
+/** OmniCode 工具集：全部以 Z 源码实现，仅使用 zlang 标准库、ast.parse 与 zdb 服务。 */
+public class OmniToolkit {
+
+    private static String safePath(String raw) {
+        String p = StringUtil.trim(raw == null ? "" : raw);
+        if (p.length() == 0 || StringUtil.contains(p, "..") || StringUtil.startsWith(p, "/")
+                || StringUtil.contains(p, "\\")) return "";
+        return p;
+    }
+
+    public static String fileRead(String path) {
+        String p = safePath(path);
+        if (p.length() == 0) return JsonUtil.error("路径越界或为空");
+        if (!Files.exists(p) || !Files.isFile(p)) return JsonUtil.error("文件不存在: " + p);
+        String content = Files.readString(p);
+        return new JsonBuilder().bool("ok", true).field("path", p)
+                .number("bytes", content.length()).field("content", content).build();
+    }
+
+    public static String fileList(String path) {
+        String p = safePath(StringUtil.orDefault(path, "."));
+        if (p.length() == 0) return JsonUtil.error("路径越界");
+        if (!Files.exists(p) || !Files.isDirectory(p)) return JsonUtil.error("目录不存在: " + p);
+        String[] names = Files.list(p);
+        ArrayList out = new ArrayList();
+        int i = 0;
+        while (i < names.length) {
+            out.add(names[i] + (Files.isDirectory(p + "/" + names[i]) ? "/" : ""));
+            i = i + 1;
+        }
+        return new JsonBuilder().bool("ok", true).field("path", p)
+                .raw("entries", JsonUtil.arrayOf(out)).build();
+    }
+
+    public static String codeStats(String sourceOrPath) {
+        String source = sourceOrPath == null ? "" : sourceOrPath;
+        if (!StringUtil.contains(source, "\n") && !StringUtil.contains(source, "class ")
+                && Files.exists(safePath(source))) {
+            source = Files.readString(safePath(source));
+        }
+        JsonValue ast = Json.parse(ast.parse(source));
+        if (!ast.field("ok").asBool()) return JsonUtil.error("AST 解析失败: " + JsonUtil.str(ast, "error", ""));
+        ArrayList classes = ast.field("classes").asArray();
+        int methods = 0;
+        int fields = 0;
+        int i = 0;
+        while (i < classes.size()) {
+            JsonValue c = (JsonValue) classes.get(i);
+            methods = methods + c.field("methods").asArray().size();
+            fields = fields + c.field("fields").asArray().size();
+            i = i + 1;
+        }
+        int lines = 0;
+        int p = 0;
+        while (p < source.length()) {
+            if (source.charAt(p) == '\n') lines = lines + 1;
+            p = p + 1;
+        }
+        lines = lines + 1;
+        return new JsonBuilder().bool("ok", true).number("lines", lines)
+                .number("classes", classes.size()).number("methods", methods)
+                .number("fields", fields).build();
+    }
+
+    public static String codeAst(String sourceOrPath) {
+        String source = sourceOrPath == null ? "" : sourceOrPath;
+        if (!StringUtil.contains(source, "\n") && !StringUtil.contains(source, "class ")
+                && Files.exists(safePath(source))) {
+            source = Files.readString(safePath(source));
+        }
+        return ast.parse(source);
+    }
+
+    public static String zdbSql(String sql) {
+        String args = new JsonBuilder().field("url", new ZdbConfig().url()).field("sql", sql).build();
+        JsonValue resp = Json.parse(ZdbService.dispatch("execute", args));
+        if (!resp.field("ok").asBool()) return JsonUtil.error(JsonUtil.str(resp, "error", "zdb 执行失败"));
+        return new JsonBuilder().bool("ok", true)
+                .raw("results", JsonUtil.stringify(resp.field("results"))).build();
+    }
+
+    public static String zdbTables() {
+        String args = new JsonBuilder().field("url", new ZdbConfig().url()).build();
+        return ZdbService.dispatch("tables", args);
+    }
+
+    /** FNV-1a 32 位摘要，不依赖任何外部库。 */
+    public static String digest(String text) {
+        int hash = -2128831035;
+        String s = text == null ? "" : text;
+        int i = 0;
+        while (i < s.length()) {
+            hash = hash ^ (int) s.charAt(i);
+            hash = hash * 16777619;
+            i = i + 1;
+        }
+        String digits = "0123456789abcdef";
+        StringBuilder sb = StringBuilder.of("");
+        int shift = 28;
+        while (shift >= 0) {
+            int nibble = (hash >> shift) & 15;
+            sb.append(StringUtil.substring(digits, nibble, nibble + 1));
+            shift = shift - 4;
+        }
+        return new JsonBuilder().bool("ok", true).field("algorithm", "fnv1a32")
+                .field("digest", sb.toString()).build();
+    }
+
+    public static String encode(String text) {
+        return new JsonBuilder().bool("ok", true)
+                .field("encoded", Base64.encode(text == null ? "" : text)).build();
+    }
+
+    /** 纯 Z 递归下降四则表达式求值（支持括号、正负号与小数）。 */
+    public static String calc(String expr) {
+        try {
+            ExprParser p = new ExprParser(expr == null ? "" : expr);
+            double value = p.parseExpr();
+            p.skipSpaces();
+            if (!p.eof()) return JsonUtil.error("表达式存在无法解析的字符: " + p.peek());
+            return new JsonBuilder().bool("ok", true).raw("value", String.valueOf(value)).build();
+        } catch (Exception e) {
+            return JsonUtil.error("表达式解析失败: " + e.getMessage());
+        }
+    }
+
+    /** 由路径数组生成独立 SVG 树图（纯字符串拼装，转义特殊字符）。 */
+    public static String diagramTree(String pathsJson) {
+        ArrayList paths = Json.parse(pathsJson == null ? "[]" : pathsJson).asArray();
+        StringBuilder svg = StringBuilder.of(
+                "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"520\" height=\""
+                        + String.valueOf(60 + paths.size() * 32) + "\" viewBox=\"0 0 520 "
+                        + String.valueOf(60 + paths.size() * 32) + "\">");
+        svg.append("<rect width=\"100%\" height=\"100%\" fill=\"#f8fbfe\"/>");
+        svg.append("<text x=\"20\" y=\"30\" font-size=\"14\" fill=\"#1f2328\">ZLang / zlib 结构树</text>");
+        int i = 0;
+        while (i < paths.size()) {
+            String label = JsonUtil.stringify((JsonValue) paths.get(i));
+            label = StringUtil.replace(StringUtil.replace(label, "&", "&amp;"), "<", "&lt;");
+            int y = 60 + i * 32;
+            svg.append("<line x1=\"30\" y1=\"" + String.valueOf(y - 8) + "\" x2=\"30\" y2=\""
+                    + String.valueOf(y + 12) + "\" stroke=\"#87aaeb\"/>");
+            svg.append("<text x=\"44\" y=\"" + String.valueOf(y + 6) + "\" font-size=\"12\" fill=\"#1f2328\">"
+                    + label + "</text>");
+            i = i + 1;
+        }
+        svg.append("</svg>");
+        return new JsonBuilder().bool("ok", true).field("svg", svg.toString()).build();
+    }
+}

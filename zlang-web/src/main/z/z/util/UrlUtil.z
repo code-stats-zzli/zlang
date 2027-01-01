@@ -1,0 +1,59 @@
+package z.util;
+
+import std.codec.UrlCodec;
+import std.util.HashMap;
+import std.lang.StringBuilder;
+
+/** URL 编解码与查询串/ Cookie 头解析工具。 */
+public class UrlUtil {
+    public static String decode(String text) {
+        if (text == null) return "";
+        return UrlCodec.decode(StringUtil.replace(text, "+", " "));
+    }
+
+    public static String encode(String text) {
+        return UrlCodec.encode(text == null ? "" : text);
+    }
+
+    /** 解析 a=1&b=2 形式的查询串或表单体。 */
+    public static HashMap<String, String> parseQuery(String query) {
+        HashMap<String, String> out = new HashMap<String, String>();
+        if (query == null || query.length() == 0) return out;
+        String[] pairs = StringUtil.split(query, "&");
+        int i = 0;
+        while (i < pairs.length) {
+            int eq = StringUtil.indexOf(pairs[i], "=");
+            if (eq > 0) {
+                String key = decode(StringUtil.substring(pairs[i], 0, eq));
+                String value = decode(StringUtil.substring(pairs[i], eq + 1, pairs[i].length()));
+                out.put(key, value);
+            } else if (pairs[i].length() > 0) {
+                out.put(decode(pairs[i]), "");
+            }
+            i = i + 1;
+        }
+        return out;
+    }
+
+    /** 解析 Cookie 请求头为键值表。 */
+    public static HashMap<String, String> parseCookies(String header) {
+        HashMap<String, String> out = new HashMap<String, String>();
+        if (header == null || header.length() == 0) return out;
+        String[] parts = StringUtil.split(header, ";");
+        int i = 0;
+        while (i < parts.length) {
+            String part = StringUtil.trim(parts[i]);
+            int eq = StringUtil.indexOf(part, "=");
+            if (eq > 0) {
+                out.put(StringUtil.trim(StringUtil.substring(part, 0, eq)),
+                        decode(StringUtil.trim(StringUtil.substring(part, eq + 1, part.length()))));
+            }
+            i = i + 1;
+        }
+        return out;
+    }
+
+    public static String cookie(String name, String value) {
+        return name + "=" + encode(value) + "; Path=/; HttpOnly; SameSite=Lax";
+    }
+}

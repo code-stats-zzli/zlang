@@ -1,0 +1,77 @@
+package z.tomcat;
+
+import z.spring.boot.SpringApplication;
+import z.spring.mvc.DispatcherServlet;
+import z.tomcat.connector.Connector;
+import z.tomcat.container.StandardContext;
+import z.tomcat.container.StandardEngine;
+import z.tomcat.container.StandardHost;
+import z.tomcat.container.StandardServer;
+import z.tomcat.container.StandardService;
+import z.tomcat.container.StandardWrapper;
+import z.tomcat.filter.AccessLogFilter;
+import z.tomcat.filter.ApplicationFilterChain;
+import z.log.core.Logger;
+import z.log.LoggerFactory;
+
+/**
+ * Mini Catalina：按 code-stats-dev 层级装配 Server → Service → Connector
+ * → Engine → Host → Context → Wrapper，并挂载 DispatcherServlet 与访问日志过滤器。
+ */
+public class Catalina {
+    private StandardServer server;
+    private StandardService service;
+    private Connector connector;
+    private StandardContext context;
+    private Logger log;
+
+    public Catalina(SpringApplication app, String host, int port, String webRoot) {
+        this.log = LoggerFactory.getLogger("z.tomcat.Catalina");
+
+        this.server = new StandardServer();
+        this.service = new StandardService("Catalina");
+        this.server.addChild(this.service);
+
+        StandardEngine engine = new StandardEngine("Engine", "localhost");
+        this.service.addChild(engine);
+        StandardHost engineHost = new StandardHost("localhost", "web");
+        engine.addChild(engineHost);
+
+        this.context = new StandardContext("/", webRoot);
+        engineHost.addChild(this.context);
+
+        DispatcherServlet dispatcher = app.dispatcher();
+        StandardWrapper wrapper = new StandardWrapper("dispatcher", dispatcher, "/*");
+        this.context.addChild(wrapper);
+
+        ApplicationFilterChain chain = new ApplicationFilterChain(dispatcher);
+        chain.addFilter(new AccessLogFilter());
+        this.context.setFilterChain(chain);
+
+        this.connector = new Connector(host, port, this.context);
+        this.service.setConnector(this.connector);
+    }
+
+    public int port() {
+        return this.connector.port();
+    }
+
+    public StandardContext context() {
+        return this.context;
+    }
+
+    public void load() {
+        this.server.init();
+        this.log.info("Catalina 装载完成");
+    }
+
+    public void start() {
+        this.server.start();
+        this.service.startConnector();
+    }
+
+    public void stop() {
+        this.server.stop();
+        this.server.destroy();
+    }
+}

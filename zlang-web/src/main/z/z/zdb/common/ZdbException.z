@@ -1,0 +1,19 @@
+package z.zdb.common;
+
+/** zdb 统一异常（Z 运行时以 ZThrowSignal 承载，消息格式与 Java ZdbException 一致）。 */
+public class ZdbException extends RuntimeException {
+    private String detail;
+
+    public ZdbException(String message) {
+        super(message);
+        this.detail = message;
+    }
+
+    public String getMessage() {
+        return this.detail;
+    }
+
+    public String toString() {
+        return this.detail;
+    }
+}

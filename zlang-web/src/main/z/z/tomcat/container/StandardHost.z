@@ -1,0 +1,13 @@
+package z.tomcat.container;
+
+/** Host 容器：持有应用上下文 Context。 */
+public class StandardHost extends ContainerBase {
+    private String appBase;
+
+    public StandardHost(String name, String appBase) {
+        super(name);
+        this.appBase = appBase;
+    }
+
+    public String appBase() { return this.appBase; }
+}

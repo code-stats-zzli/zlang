@@ -1,0 +1,130 @@
+package z.demo.omnicode;
+
+import std.json.Json;
+import std.json.JsonValue;
+import std.lang.StringBuilder;
+import std.util.ArrayList;
+import z.util.JsonBuilder;
+import z.util.JsonUtil;
+import z.util.StringUtil;
+
+/** OmniCode 能力注册中心：domain.action 契约、风险分级、统一调用与证据来源标注。 */
+public class CapabilityRegistry {
+    private static ArrayList caps = new ArrayList();
+    private static boolean initialized = false;
+
+    public static void init() {
+        if (initialized) return;
+        register("file.read", "读取工作区文件", "file", "按相对路径读取授权目录内文件", "read", "path");
+        register("file.list", "列出工作区目录", "file", "列出授权目录下一级条目", "read", "path");
+        register("code.stats", "Z 代码规模统计", "code", "经 ast.parse 统计行/类/方法/字段", "read", "sourceOrPath");
+        register("code.ast", "Z 源码 AST 解析", "code", "返回真实 AST JSON", "read", "sourceOrPath");
+        register("zdb.tables", "内存库表目录", "zdb", "读取 z.zdb Catalog 表名", "read", "");
+        register("zdb.sql", "执行 zdb SQL", "zdb", "执行 SELECT/INSERT/CREATE 等语句", "write", "sql");
+        register("transform.digest", "FNV-1a 文本摘要", "transform", "纯 Z 实现确定性摘要", "read", "text");
+        register("transform.encode", "Base64 编码", "transform", "基于标准库编码文本", "read", "text");
+        register("expression.calc", "四则表达式求值", "expression", "纯 Z 递归下降求值器", "read", "expr");
+        register("diagram.tree", "结构树 SVG 生成", "diagram", "由路径列表输出独立 SVG", "read", "paths");
+        register("memory.recall", "分层记忆检索", "memory", "按相关性与时间衰减召回记忆", "read", "query");
+        register("memory.remember", "写入记忆", "memory", "写入情节或语义记忆", "write", "kind,text,importance,tags");
+        register("memory.consolidate", "记忆巩固", "memory", "将高重要度情节升为语义事实", "write", "");
+        initialized = true;
+    }
+
+    private static void register(String id, String title, String domain, String purpose, String risk, String schema) {
+        caps.add(new Capability(id, title, domain, purpose, risk, schema));
+    }
+
+    public static Capability find(String id) {
+        init();
+        int i = 0;
+        while (i < caps.size()) {
+            Capability c = (Capability) caps.get(i);
+            if (c.id.equals(id)) return c;
+            i = i + 1;
+        }
+        return null;
+    }
+
+    public static String list(String domain) {
+        init();
+        ArrayList out = new ArrayList();
+        int i = 0;
+        while (i < caps.size()) {
+            Capability c = (Capability) caps.get(i);
+            if (domain == null || domain.length() == 0 || c.domain.equals(domain)) {
+                out.add(Json.parse(new JsonBuilder()
+                        .field("id", c.id).field("title", c.title).field("domain", c.domain)
+                        .field("purpose", c.purpose).field("risk", c.risk).field("schema", c.schema)
+                        .build()));
+            }
+            i = i + 1;
+        }
+        return new JsonBuilder().bool("ok", true).number("count", out.size())
+                .raw("capabilities", JsonUtil.arrayOf(out)).build();
+    }
+
+    /** 统一能力调用；结果始终携带 sources 证据字段供准确层分级。 */
+    public static String call(String id, JsonValue args) {
+        init();
+        Capability c = find(id);
+        if (c == null) return JsonUtil.error("未知能力: " + id);
+        if (args == null) args = Json.parse("{}");
+        String effectiveRisk = c.risk;
+        if (c.id.equals("zdb.sql")) {
+            String sql = StringUtil.lower(StringUtil.trim(JsonUtil.str(args, "sql", "")));
+            if (StringUtil.startsWith(sql, "select")) effectiveRisk = "read";
+        }
+        boolean authorized = JsonUtil.boolOf(args, "authorized", false);
+        if ((effectiveRisk.equals("write") || effectiveRisk.equals("external")) && !authorized) {
+            return JsonUtil.error("能力 " + id + " 属于 " + effectiveRisk + " 风险，需显式传入 authorized:true");
+        }
+        String result = dispatch(c.id, args);
+        JsonValue parsed = Json.parse(result);
+        boolean ok = parsed.field("ok").asBool();
+        return new JsonBuilder()
+                .bool("ok", ok)
+                .field("capability", c.id)
+                .field("domain", c.domain)
+                .field("risk", effectiveRisk)
+                .field("title", c.title)
+                .field("result", result)
+                .raw("sources", "[\"tool_result\"]")
+                .field("error", ok ? "" : JsonUtil.str(parsed, "error", "能力执行失败"))
+                .build();
+    }
+
+    private static String dispatch(String id, JsonValue args) {
+        if (id.equals("file.read")) return OmniToolkit.fileRead(JsonUtil.str(args, "path", ""));
+        if (id.equals("file.list")) return OmniToolkit.fileList(JsonUtil.str(args, "path", "."));
+        if (id.equals("code.stats")) return OmniToolkit.codeStats(JsonUtil.str(args, "sourceOrPath", ""));
+        if (id.equals("code.ast")) return OmniToolkit.codeAst(JsonUtil.str(args, "sourceOrPath", ""));
+        if (id.equals("zdb.tables")) return OmniToolkit.zdbTables();
+        if (id.equals("zdb.sql")) return OmniToolkit.zdbSql(JsonUtil.str(args, "sql", ""));
+        if (id.equals("transform.digest")) return OmniToolkit.digest(JsonUtil.str(args, "text", ""));
+        if (id.equals("transform.encode")) return OmniToolkit.encode(JsonUtil.str(args, "text", ""));
+        if (id.equals("expression.calc")) return OmniToolkit.calc(JsonUtil.str(args, "expr", ""));
+        if (id.equals("diagram.tree")) return OmniToolkit.diagramTree(JsonUtil.stringify(args.field("paths")));
+        if (id.equals("memory.recall")) return MemoryStore.recall(JsonUtil.str(args, "query", ""),
+                JsonUtil.intOf(args, "limit", 5));
+        if (id.equals("memory.remember")) {
+            MemoryStore.remember(JsonUtil.str(args, "kind", "episodic"), JsonUtil.str(args, "text", ""),
+                    JsonUtil.intOf(args, "importance", 6), JsonUtil.str(args, "tags", ""));
+            return MemoryStore.snapshot();
+        }
+        if (id.equals("memory.consolidate")) return MemoryStore.consolidate();
+        return JsonUtil.error("未实现的能力: " + id);
+    }
+
+    public static String domains() {
+        init();
+        ArrayList out = new ArrayList();
+        int i = 0;
+        while (i < caps.size()) {
+            Capability c = (Capability) caps.get(i);
+            if (!out.contains(c.domain)) out.add(c.domain);
+            i = i + 1;
+        }
+        return JsonUtil.arrayOf(out);
+    }
+}

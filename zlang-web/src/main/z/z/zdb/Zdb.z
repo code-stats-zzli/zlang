@@ -1,0 +1,43 @@
+package z.zdb;
+
+/** zdb 版本与内置演示脚本入口（Z 语言内存数据库）。 */
+public class Zdb {
+    public static final String VERSION = "0.1.0-z";
+
+    private Zdb() {
+    }
+
+    public static String builtinDemoSql() {
+        return "-- 1. 建表：id 是主键，name 是字符串，age 是整数，active 是布尔值\n"
+            + "CREATE TABLE user (id INT PRIMARY KEY, name VARCHAR(20), age INT, active BOOLEAN);\n"
+            + "-- 2. 插入：位置式 VALUES\n"
+            + "INSERT INTO user VALUES (1, 'Alice', 30, TRUE);\n"
+            + "INSERT INTO user VALUES (2, 'Bob', 25, TRUE);\n"
+            + "INSERT INTO user VALUES (3, 'Carol', 40, FALSE);\n"
+            + "-- 3. 查询：过滤、投影、聚合\n"
+            + "SELECT * FROM user WHERE age > 26;\n"
+            + "SELECT name, age FROM user WHERE active = TRUE;\n"
+            + "SELECT COUNT(*) FROM user;\n"
+            + "-- 4. 更新与删除\n"
+            + "UPDATE user SET age = 31 WHERE id = 1;\n"
+            + "DELETE FROM user WHERE id = 3;\n"
+            + "-- 5. 事务回滚\n"
+            + "BEGIN;\n"
+            + "INSERT INTO user VALUES (4, 'Dave', 50, TRUE);\n"
+            + "ROLLBACK;\n"
+            + "SELECT id, name, age FROM user;\n"
+            + "SELECT COUNT(*) FROM user;\n";
+    }
+
+    public static boolean isBlankScript(String sql) {
+        if (sql == null) return true;
+        String[] lines = std.text.Strings.split(sql, "\n");
+        int i = 0;
+        while (i < lines.length) {
+            String line = std.text.Strings.trim(lines[i]);
+            if (line.length() > 0 && !line.startsWith("--")) return false;
+            i = i + 1;
+        }
+        return true;
+    }
+}

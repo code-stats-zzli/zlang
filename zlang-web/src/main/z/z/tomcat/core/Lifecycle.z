@@ -1,0 +1,10 @@
+package z.tomcat.core;
+
+/** 可管理生命周期的容器组件契约。 */
+public interface Lifecycle {
+    void init();
+    void start();
+    void stop();
+    void destroy();
+    String state();
+}

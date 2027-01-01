@@ -1,0 +1,42 @@
+package z.log.filter;
+
+import z.log.Level;
+import z.log.core.LogEvent;
+import z.log.filter.FilterResult;
+
+/** 级别区间过滤器：只放行 [minLevel, maxLevel] 内的事件。 */
+public class LevelRangeFilter implements Filter {
+    private int minLevel;
+    private int maxLevel;
+
+    public LevelRangeFilter() {
+        this.minLevel = Level.TRACE;
+        this.maxLevel = Level.ERROR;
+    }
+
+    public LevelRangeFilter(int minLevel, int maxLevel) {
+        this.minLevel = minLevel;
+        this.maxLevel = maxLevel;
+    }
+
+    public void setMinLevel(String level) {
+        this.minLevel = Level.parse(level);
+    }
+
+    public void setMaxLevel(String level) {
+        this.maxLevel = Level.parse(level);
+    }
+
+    public void setMinLevel(int level) { this.minLevel = level; }
+    public void setMaxLevel(int level) { this.maxLevel = level; }
+
+    public int decide(LogEvent event) {
+        int level = event.level();
+        if (level >= this.minLevel && level <= this.maxLevel) return FilterResult.ACCEPT;
+        return FilterResult.DENY;
+    }
+
+    public boolean isEnabled(LogEvent event) {
+        return decide(event) == FilterResult.ACCEPT;
+    }
+}

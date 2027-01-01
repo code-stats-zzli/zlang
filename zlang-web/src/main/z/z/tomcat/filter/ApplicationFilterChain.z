@@ -1,0 +1,43 @@
+package z.tomcat.filter;
+
+import z.tomcat.connector.Request;
+import z.tomcat.connector.Response;
+import z.tomcat.servlet.Servlet;
+import std.util.ArrayList;
+
+/** 责任链式过滤器管线：按注册顺序执行全部 Filter，最终交给目标 Servlet。 */
+public class ApplicationFilterChain implements FilterChain {
+    private ArrayList filters;
+    private Servlet target;
+    private int position;
+
+    public ApplicationFilterChain(Servlet target) {
+        this.filters = new ArrayList();
+        this.target = target;
+        this.position = 0;
+    }
+
+    public void addFilter(HttpFilter filter) {
+        this.filters.add(filter);
+    }
+
+    public int size() {
+        return this.filters.size();
+    }
+
+    public Response doFilter(Request request) {
+        if (this.position != 0) return this.next(request);
+        Response response = this.next(request);
+        this.position = 0;
+        return response;
+    }
+
+    private Response next(Request request) {
+        if (this.position < this.filters.size()) {
+            HttpFilter filter = (HttpFilter) this.filters.get(this.position);
+            this.position = this.position + 1;
+            return filter.doFilter(request, this);
+        }
+        return this.target.service(request);
+    }
+}

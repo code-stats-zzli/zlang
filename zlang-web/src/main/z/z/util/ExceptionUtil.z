@@ -1,0 +1,27 @@
+package z.util;
+
+/** 异常工具：统一描述异常，避免 toString 在不同运行模式下输出不一致。 */
+public class ExceptionUtil {
+    /** 读取异常消息；某些 Z 异常子类在源码模式下未继承宿主 getMessage，需安全降级。 */
+    private static String messageOf(Exception e) {
+        try {
+            return e.getMessage();
+        } catch (Exception ignored) {
+            return e.toString();
+        }
+    }
+
+    public static String describe(Exception e) {
+        if (e == null) return "";
+        String message = messageOf(e);
+        if (message == null || message.length() == 0) return "Exception";
+        return message;
+    }
+
+    public static String describeWithType(Exception e) {
+        if (e == null) return "";
+        String message = messageOf(e);
+        if (message == null || message.length() == 0) return "Exception";
+        return "Exception: " + message;
+    }
+}

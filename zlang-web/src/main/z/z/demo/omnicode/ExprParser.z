@@ -1,0 +1,74 @@
+package z.demo.omnicode;
+
+import z.util.StringUtil;
+
+/** 表达式求值器：独立 Z 类，状态局限于单次调用。 */
+class ExprParser {
+    private String text;
+    private int pos = 0;
+
+    public ExprParser(String text) { this.text = text; }
+
+    public boolean eof() { return this.pos >= this.text.length(); }
+    public char peek() { return this.text.charAt(this.pos); }
+    public void skipSpaces() {
+        while (!this.eof() && this.peek() == ' ') { this.pos = this.pos + 1; }
+    }
+
+    public double parseExpr() {
+        double v = this.parseTerm();
+        while (true) {
+            this.skipSpaces();
+            if (this.eof()) break;
+            char c = this.peek();
+            if (c != '+' && c != '-') break;
+            this.pos = this.pos + 1;
+            double r = this.parseTerm();
+            if (c == '+') v = v + r;
+            else v = v - r;
+        }
+        return v;
+    }
+
+    private double parseTerm() {
+        double v = this.parseFactor();
+        while (true) {
+            this.skipSpaces();
+            if (this.eof()) break;
+            char c = this.peek();
+            if (c != '*' && c != '/') break;
+            this.pos = this.pos + 1;
+            double r = this.parseFactor();
+            if (c == '*') v = v * r;
+            else {
+                if (r == 0.0) throw new RuntimeException("除数不能为 0");
+                v = v / r;
+            }
+        }
+        return v;
+    }
+
+    private double parseFactor() {
+        this.skipSpaces();
+        if (this.eof()) throw new RuntimeException("表达式意外结束");
+        char c = this.peek();
+        if (c == '+') { this.pos = this.pos + 1; return this.parseFactor(); }
+        if (c == '-') { this.pos = this.pos + 1; return -this.parseFactor(); }
+        if (c == '(') {
+            this.pos = this.pos + 1;
+            double v = this.parseExpr();
+            this.skipSpaces();
+            if (this.eof() || this.peek() != ')') throw new RuntimeException("缺少右括号");
+            this.pos = this.pos + 1;
+            return v;
+        }
+        int start = this.pos;
+        while (!this.eof()) {
+            char d = this.peek();
+            if ((d >= '0' && d <= '9') || d == '.') this.pos = this.pos + 1;
+            else break;
+        }
+        if (start == this.pos) throw new RuntimeException("期望数字，实际是 " + c);
+        return Double.parseDouble(StringUtil.substring(this.text, start, this.pos));
+    }
+}

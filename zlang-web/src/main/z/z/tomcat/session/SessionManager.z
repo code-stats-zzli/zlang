@@ -1,0 +1,51 @@
+package z.tomcat.session;
+
+import std.util.HashMap;
+import z.util.MapUtil;
+
+/** 会话管理器：按 Cookie ZSESSIONID 复用会话并定期清理过期会话。 */
+public class SessionManager {
+    private HashMap<String, HttpSession> sessions;
+    private long timeoutMillis;
+    private long sequence;
+
+    public SessionManager(long timeoutMillis) {
+        this.sessions = new HashMap<String, HttpSession>();
+        this.timeoutMillis = timeoutMillis;
+        this.sequence = 0L;
+    }
+
+    public HttpSession getSession(String id, boolean create) {
+        if (id != null && id.length() > 0) {
+            Object found = this.sessions.get(id);
+            if (found != null) {
+                HttpSession session = (HttpSession) found;
+                if (!session.isExpired(this.timeoutMillis)) return session;
+                this.sessions.remove(id);
+            }
+        }
+        if (!create) return null;
+        this.cleanExpired();
+        this.sequence = this.sequence + 1;
+        String newId = "Z" + TimeUtil.nowMillis() + "-" + this.sequence;
+        HttpSession session = new HttpSession(newId);
+        this.sessions.put(newId, session);
+        return session;
+    }
+
+    public int size() {
+        return this.sessions.size();
+    }
+
+    public void cleanExpired() {
+        String[] keys = MapUtil.keysAsStrings(this.sessions);
+        int i = 0;
+        while (i < keys.length) {
+            HttpSession session = (HttpSession) this.sessions.get(keys[i]);
+            if (session == null || session.isExpired(this.timeoutMillis)) {
+                this.sessions.remove(keys[i]);
+            }
+            i = i + 1;
+        }
+    }
+}

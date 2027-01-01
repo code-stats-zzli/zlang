@@ -1,0 +1,20 @@
+package z.demo.omnicode;
+
+/** OmniCode 能力契约（domain.action 命名 + 风险分级 + 证据来源）。 */
+public class Capability {
+    public String id;
+    public String title;
+    public String domain;
+    public String purpose;
+    public String risk;
+    public String schema;
+
+    public Capability(String id, String title, String domain, String purpose, String risk, String schema) {
+        this.id = id;
+        this.title = title;
+        this.domain = domain;
+        this.purpose = purpose;
+        this.risk = risk;
+        this.schema = schema;
+    }
+}

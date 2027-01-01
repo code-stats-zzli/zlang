@@ -1,0 +1,403 @@
+package z.demo.framework;
+
+import z.spring.config.ConfigLoader;
+import z.spring.context.SpringContextHolder;
+import z.spring.jdbc.DataSourceUtils;
+import z.util.JsonBuilder;
+import z.util.JsonUtil;
+import z.util.StringUtil;
+import z.zdb.service.ZdbService;
+import std.host.Host;
+import std.io.Files;
+import std.json.Json;
+import std.regex.Regex;
+import std.json.JsonValue;
+import std.lang.StringBuilder;
+import std.text.Strings;
+import std.util.ArrayList;
+import std.util.HashMap;
+
+extern String ast.parse(String source);
+extern String ast.tree(String pathsText);
+
+/**
+ * 统一页面（zlite + zedit）后端服务：项目概况、路由清单、全量源码浏览、
+ * AST 类持有树、内存库元数据、连接池统计与动态 Z 业务代码编译/调用。
+ */
+public class FrameworkService {
+    private static String astCache = "";
+
+    private static final String[] SOURCE_ROOTS = new String[] {
+        "src/z", "dynamic", "tests", "resources", "web", "docs"
+    };
+    private static final String[] ROOT_FILES = new String[] {
+        "README.md", "README.en.md", "run.sh", "run.bat", "test.sh", "sync-lib.sh"
+    };
+
+    /** 项目介绍与运行态统计。 */
+    public static String overview() {
+        int routes = SpringContextHolder.getMapping() == null ? 0
+                : SpringContextHolder.getMapping().size();
+        int beans = SpringContextHolder.getContext() == null ? 0
+                : SpringContextHolder.getContext().beanNames().length;
+        int fileCount = 0;
+        int zFiles = 0;
+        ArrayList files = FrameworkService.sourceFiles();
+        fileCount = files.size();
+        int i = 0;
+        while (i < files.size()) {
+            HashMap f = (HashMap) files.get(i);
+            if (String.valueOf(f.get("ext")).equals("z")) zFiles = zFiles + 1;
+            i = i + 1;
+        }
+        String astJson = FrameworkService.astTree();
+        int countStart = StringUtil.indexOf(astJson, "\"classCount\":");
+        int astClasses = 0;
+        if (countStart >= 0) {
+            String rest = astJson.substring(countStart + "\"classCount\":".length(), astJson.length());
+            int to = StringUtil.indexOf(rest, ",");
+            if (to > 0) astClasses = Integer.parseInt(rest.substring(0, to));
+        }
+        HashMap stats = DataSourceUtils.getPoolStats();
+        String layers = "["
+                + "{\"name\":\"统一页面\",\"tech\":\"zlite + zedit\",\"desc\":\"响应式页签 + 块级/代码编辑器\"},"
+                + "{\"name\":\"Web / MVC\",\"tech\":\"Catalina + DispatcherServlet\",\"desc\":\"注解路由、参数绑定、拦截器\"},"
+                + "{\"name\":\"业务闭环\",\"tech\":\"Controller → Service → @Mapper\",\"desc\":\"动态新增任意 Z 业务代码\"},"
+                + "{\"name\":\"ORM / JDBC\",\"tech\":\"MyBatis 注解 + JdbcTemplate\",\"desc\":\"#{name} 解析、下划线转驼峰\"},"
+                + "{\"name\":\"连接池\",\"tech\":\"SimpleDataSource\",\"desc\":\"预热、限流、归还、统计\"},"
+                + "{\"name\":\"内存库\",\"tech\":\"z.zdb + ZdbDriver\",\"desc\":\"SQL 解析执行、事务与锁\"},"
+                + "{\"name\":\"内核\",\"tech\":\"zlang z.jar\",\"desc\":\"动态代理、形参注解、AST、JDBC 原生\"}"
+                + "]";
+        String features = "["
+                + "{\"title\":\"轻量级完整框架\",\"desc\":\"零第三方依赖，全栈 Z 语言实现，单 jar 运行\"},"
+                + "{\"title\":\"动态业务扩展\",\"desc\":\"新增 .z 文件即可通过 /api/business/{name} 调用\"},"
+                + "{\"title\":\"统一开发页面\",\"desc\":\"项目介绍 / 数据库 / API / 全量代码 / AST / 业务演示\"},"
+                + "{\"title\":\"基于 zlite 与 zedit\",\"desc\":\"71 个 zlite UI 组件 + zedit 模型驱动编辑器\"}"
+                + "]";
+        return new JsonBuilder()
+                .bool("ok", true)
+                .field("name", "zlite · zlib 轻量级业务开发框架")
+                .field("subtitle", "动态新增任意业务代码 · 全栈 Z 语言实现")
+                .field("framework", "zlite")
+                .field("editor", "zedit")
+                .field("zlibVersion", "1.0")
+                .number("stdlibCount", 216)
+                .number("zbcVersion", 10)
+                .number("routes", routes)
+                .number("beans", beans)
+                .number("sourceFiles", fileCount)
+                .number("zFiles", zFiles)
+                .number("astClasses", astClasses)
+                .field("dbUrl", String.valueOf(stats.get("url")))
+                .number("poolMax", Integer.parseInt(String.valueOf(stats.get("max"))))
+                .number("poolIdle", Integer.parseInt(String.valueOf(stats.get("idle"))))
+                .raw("layers", layers)
+                .raw("features", features)
+                .build();
+    }
+
+    /** 导出全部已注册 HTTP 路由。 */
+    public static String routes() {
+        if (SpringContextHolder.getMapping() == null) return "{\"ok\":true,\"routes\":[]}";
+        ArrayList list = SpringContextHolder.getMapping().routes();
+        StringBuilder sb = StringBuilder.of("{\"ok\":true,\"count\":").append(String.valueOf(list.size()))
+                .append(",\"routes\":[");
+        int i = 0;
+        while (i < list.size()) {
+            if (i > 0) sb.append(",");
+            HashMap r = (HashMap) list.get(i);
+            sb.append(new JsonBuilder()
+                    .field("method", String.valueOf(r.get("method")))
+                    .field("path", String.valueOf(r.get("path")))
+                    .field("controller", String.valueOf(r.get("controller")))
+                    .field("handler", String.valueOf(r.get("handler")))
+                    .bool("dynamic", "true".equals(String.valueOf(r.get("dynamic"))))
+                    .build());
+            i = i + 1;
+        }
+        return sb.append("]}").toString();
+    }
+
+    /** 全量源码文件清单（含大小、扩展名、语言与是否可编辑）。 */
+    public static ArrayList sourceFiles() {
+        ArrayList out = new ArrayList();
+        String configured = ConfigLoader.getProperty("sources.roots", "");
+        String[] roots = SOURCE_ROOTS;
+        if (configured.length() > 0) roots = Strings.split(configured, ",");
+        int r = 0;
+        while (r < roots.length) {
+            String root = Strings.trim(roots[r]);
+            if (Files.exists(root) && Files.isDirectory(root)) {
+                String[] paths = Files.walk(root);
+                int i = 0;
+                while (i < paths.length) {
+                    String path = root + "/" + paths[i];
+                    out.add(fileNode(path));
+                    i = i + 1;
+                }
+            }
+            r = r + 1;
+        }
+        r = 0;
+        while (r < ROOT_FILES.length) {
+            String path = ROOT_FILES[r];
+            if (Files.exists(path) && Files.isFile(path)) out.add(fileNode(path));
+            r = r + 1;
+        }
+        return out;
+    }
+
+    public static String sourceTree() {
+        ArrayList files = sourceFiles();
+        StringBuilder sb = StringBuilder.of("{\"ok\":true,\"count\":")
+                .append(String.valueOf(files.size())).append(",\"files\":[");
+        int i = 0;
+        while (i < files.size()) {
+            if (i > 0) sb.append(",");
+            HashMap node = (HashMap) files.get(i);
+            sb.append(new JsonBuilder()
+                    .field("path", String.valueOf(node.get("path")))
+                    .field("name", String.valueOf(node.get("name")))
+                    .field("ext", String.valueOf(node.get("ext")))
+                    .field("language", String.valueOf(node.get("language")))
+                    .number("size", Files.size(String.valueOf(node.get("path"))))
+                    .bool("editable", "true".equals(String.valueOf(node.get("editable"))))
+                    .build());
+            i = i + 1;
+        }
+        return sb.append("]}").toString();
+    }
+
+    private static HashMap fileNode(String path) {
+        String name = path;
+        int slash = Strings.lastIndexOf(path, "/");
+        if (slash >= 0) name = path.substring(slash + 1, path.length());
+        String ext = "";
+        int dot = Strings.lastIndexOf(name, ".");
+        if (dot >= 0) ext = name.substring(dot + 1, name.length()).toLower();
+        HashMap node = new HashMap();
+        node.put("path", path);
+        node.put("name", name);
+        node.put("ext", ext);
+        node.put("language", languageOf(ext));
+        node.put("size", Files.size(path));
+        node.put("editable", isEditable(path));
+        return node;
+    }
+
+    private static String languageOf(String ext) {
+        if (ext.equals("z")) return "z";
+        if (ext.equals("sql")) return "sql";
+        if (ext.equals("js")) return "javascript";
+        if (ext.equals("css")) return "css";
+        if (ext.equals("html")) return "html";
+        if (ext.equals("json")) return "json";
+        if (ext.equals("md")) return "markdown";
+        if (ext.equals("properties")) return "properties";
+        return "plaintext";
+    }
+
+    private static boolean isEditable(String path) {
+        return (StringUtil.startsWith(path, "src/z/demo/business/")
+                || StringUtil.startsWith(path, "dynamic/"))
+                && StringUtil.endsWith(path, ".z") && StringUtil.indexOf(path, "..") < 0;
+    }
+
+    /** 读取项目内任意源码/资源文件内容。 */
+    public static String readFile(String path) {
+        if (path == null || path.length() == 0) return JsonUtil.error("path 不能为空");
+        if (!safePath(path)) return JsonUtil.error("路径非法: " + path);
+        if (!Files.exists(path) || !Files.isFile(path)) return JsonUtil.error("文件不存在: " + path);
+        HashMap node = fileNode(path);
+        return new JsonBuilder()
+                .bool("ok", true)
+                .field("path", path)
+                .field("language", String.valueOf(node.get("language")))
+                .bool("editable", isEditable(path))
+                .number("size", Files.size(path))
+                .raw("content", JsonUtil.quote(Files.readString(path)))
+                .build();
+    }
+
+    /** 保存 demo 业务类修改或新增动态 .z 业务代码，先用真实 AST 解析器校验语法。 */
+    public static String saveFile(String path, String content) {
+        if (path == null || !isEditable(path)) {
+            return JsonUtil.error("仅允许编辑 src/z/demo/business/ 与 dynamic/ 下的 .z 文件");
+        }
+        if (content == null || content.length() == 0) return JsonUtil.error("源码内容不能为空");
+        JsonValue ast = Json.parse(ast.parse(content));
+        if (!ast.field("ok").asBool()) {
+            return JsonUtil.error("Z 语法检查失败: " + JsonUtil.str(ast, "error", "未知语法错误"));
+        }
+        int slash = Strings.lastIndexOf(path, "/");
+        if (slash > 0) Files.createDirectories(path.substring(0, slash));
+        Files.writeString(path, content);
+        astCache = "";
+        return new JsonBuilder()
+                .bool("ok", true)
+                .field("path", path)
+                .number("bytes", content.length())
+                .number("classes", ast.field("classes").size())
+                .field("message", "已保存并通过 AST 语法校验")
+                .build();
+    }
+
+    /** 发布成功后使全量 AST 缓存失效。 */
+    public static void invalidateAst() {
+        astCache = "";
+    }
+
+    /** 全量 AST / 类持有树：调用 zlang 原生 ast.tree 批量解析并缓存。 */
+    public static String astTree() {
+        if (astCache.length() > 0) return astCache;
+        ArrayList files = sourceFiles();
+        StringBuilder paths = StringBuilder.of("");
+        int i = 0;
+        int zCount = 0;
+        while (i < files.size()) {
+            String path = String.valueOf(((HashMap) files.get(i)).get("path"));
+            if (StringUtil.endsWith(path, ".z")) {
+                if (zCount > 0) paths.append("\n");
+                paths.append(path);
+                zCount = zCount + 1;
+            }
+            i = i + 1;
+        }
+        astCache = ast.tree(paths.toString());
+        return astCache;
+    }
+
+    /** 内存库表元数据：列定义、行数、连接信息与连接池状态。 */
+    public static String dbTables() {
+        HashMap stats = DataSourceUtils.getPoolStats();
+        String url = String.valueOf(stats.get("url"));
+        ArrayList known = new ArrayList();
+        try {
+            String catalogJson = ZdbService.dispatch("tables", new JsonBuilder().field("url", url).build());
+            JsonValue catalog = Json.parse(catalogJson);
+            if (catalog.field("ok").asBool()) {
+                ArrayList discovered = catalog.field("tables").asArray();
+                int d = 0;
+                while (d < discovered.size()) {
+                    known.add(String.valueOf(((JsonValue) discovered.get(d)).asString()));
+                    d = d + 1;
+                }
+            }
+        } catch (Exception ignored) { }
+        if (known.size() == 0) {
+            known.add("zdb_demo_user");
+            known.add("zdb_config_entry");
+            known.add("biz_task");
+        }
+        StringBuilder sb = StringBuilder.of("[");
+        int i = 0;
+        while (i < known.size()) {
+            String table = String.valueOf(known.get(i));
+            if (i > 0) sb.append(",");
+            String columns = tableColumns(table);
+            String rows = "0";
+            try {
+                String countJson = ZdbService.dispatch("execute",
+                        new JsonBuilder().field("url", String.valueOf(stats.get("url")))
+                                .field("sql", "SELECT COUNT(*) AS cnt FROM " + table + ";").build());
+                JsonValue result = Json.parse(countJson).field("results").item(0);
+                ArrayList rowList = result.field("rows").asArray();
+                if (rowList.size() > 0) {
+                    JsonValue first = (JsonValue) rowList.get(0);
+                    JsonValue cnt = first.field("cnt");
+                    if (cnt != null && !cnt.isNull()) rows = String.valueOf(cnt.asInt());
+                }
+            } catch (Exception ignored) {
+                rows = "0";
+            }
+            sb.append(new JsonBuilder()
+                    .field("name", table)
+                    .number("rows", Integer.parseInt(rows))
+                    .raw("columns", columns)
+                    .build());
+            i = i + 1;
+        }
+        String tablesJson = sb.append("]").toString();
+        return new JsonBuilder()
+                .bool("ok", true)
+                .field("engine", "z.zdb")
+                .field("driver", "z.zdb.jdbc.ZdbDriver")
+                .field("url", String.valueOf(stats.get("url")))
+                .number("poolActive", Integer.parseInt(String.valueOf(stats.get("active"))))
+                .number("poolIdle", Integer.parseInt(String.valueOf(stats.get("idle"))))
+                .number("poolMax", Integer.parseInt(String.valueOf(stats.get("max"))))
+                .raw("catalog", tablesJson)
+                .raw("tables", tablesJson)
+                .build();
+    }
+
+    private static String tableColumns(String table) {
+        try {
+            String response = ZdbService.dispatch("execute",
+                    new JsonBuilder().field("url", "jdbc:zdb:memory:zlib")
+                            .field("sql", "SELECT * FROM " + table + " LIMIT 1;").build());
+            JsonValue result = Json.parse(response);
+            if (!result.field("ok").asBool()) return "[]";
+            JsonValue first = result.field("results").item(0);
+            return JsonUtil.stringify(first.field("columns"));
+        } catch (Exception e) {
+            return "[]";
+        }
+    }
+
+    /** 编译并运行任意 Z 业务源码（可指定入口函数与 JSON 参数）。 */
+    public static String runSource(String source, String function, String argsJson) {
+        if (source == null || source.length() == 0) return JsonUtil.error("源码不能为空");
+        JsonValue ast = Json.parse(ast.parse(source));
+        if (!ast.field("ok").asBool()) return JsonUtil.error("语法错误: " + JsonUtil.str(ast, "error", ""));
+        String funcName = function == null || function.length() == 0 ? "main" : function;
+        String args = argsJson == null || argsJson.length() == 0 ? "[]" : argsJson;
+        if (!Json.parse(args).isArray()) args = "[" + JsonUtil.quote(args) + "]";
+        String response = Host.call("invoke", new JsonBuilder()
+                .field("source", source).field("function", funcName).raw("args", args).build());
+        JsonValue envelope = Json.parse(response);
+        if (!envelope.field("ok").asBool()) {
+            return JsonUtil.error(JsonUtil.str(envelope, "error", "执行失败"));
+        }
+        JsonValue result = envelope.field("result");
+        String ret = JsonUtil.str(result, "return", "");
+        String parsedReturn = ret;
+        if (ret.length() > 0 && (StringUtil.startsWith(ret, "{") || StringUtil.startsWith(ret, "["))) {
+            parsedReturn = ret;
+        }
+        return new JsonBuilder()
+                .bool("ok", true)
+                .field("function", funcName)
+                .raw("output", JsonUtil.stringify(result.field("output")))
+                .raw("return", parsedReturn.length() > 0 ? JsonUtil.quote(parsedReturn) : "null")
+                .number("classes", ast.field("classes").size())
+                .build();
+    }
+
+    /** 调用动态业务脚本 dynamic/{name}.z 的 handle(jsonArgs) 函数。 */
+    public static String callBusiness(String name, String argsJson) {
+        if (name == null || !Regex.matches("[A-Za-z0-9_]+", name)) {
+            return JsonUtil.error("业务名仅支持字母、数字与下划线");
+        }
+        String path = "dynamic/" + name + ".z";
+        if (!Files.exists(path) || !Files.isFile(path)) {
+            return JsonUtil.error("动态业务不存在: " + name);
+        }
+        String payload = argsJson == null || argsJson.length() == 0 ? "{}" : argsJson;
+        if (StringUtil.startsWith(payload, "[") && StringUtil.endsWith(payload, "]")) {
+            JsonValue parsed = Json.parse(payload);
+            ArrayList items = parsed.asArray();
+            if (items.size() > 0 && items.get(0) instanceof String) {
+                payload = String.valueOf(items.get(0));
+            }
+        }
+        return runSource(Files.readString(path), "handle", "[" + JsonUtil.quote(payload) + "]");
+    }
+
+    private static boolean safePath(String path) {
+        if (StringUtil.indexOf(path, "..") >= 0 || StringUtil.startsWith(path, "/")
+                || StringUtil.indexOf(path, "\\") >= 0) return false;
+        return true;
+    }
+
+}

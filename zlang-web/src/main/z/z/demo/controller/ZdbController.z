@@ -1,0 +1,48 @@
+package z.demo.controller;
+
+import z.spring.annotation.PostMapping;
+import z.spring.annotation.GetMapping;
+import z.spring.annotation.RestController;
+import z.tomcat.connector.Request;
+import z.tomcat.connector.Response;
+import z.util.JsonBuilder;
+import z.util.JsonUtil;
+import z.zdb.config.ZdbConfig;
+import z.zdb.service.ZdbService;
+import std.json.Json;
+import std.json.JsonValue;
+
+/** Z 语言内存数据库 HTTP 接口：对外提供 /api/zdb/sql 与 /api/zdb/info。 */
+@RestController
+public class ZdbController {
+    @GetMapping("/api/zdb/info")
+    public Response info(Request request, std.util.HashMap<String, String> vars) {
+        ZdbConfig config = new ZdbConfig();
+        String drivers = ZdbService.dispatch("drivers", "{}");
+        return Response.json(new JsonBuilder()
+                .bool("ok", true)
+                .field("backend", "zdb")
+                .field("engine", "z.zdb")
+                .field("version", JsonUtil.str(JsonUtil.parse(ZdbService.dispatch("version", "{}")), "version", ""))
+                .field("driver", config.driver())
+                .field("url", config.url())
+                .raw("drivers", JsonUtil.stringify(JsonUtil.parse(drivers).field("prefixes")))
+                .build());
+    }
+
+    @PostMapping("/api/zdb/sql")
+    public Response sql(Request request, std.util.HashMap<String, String> vars) {
+        String body = request.body == null || request.body.length() == 0 ? "{}" : request.body;
+        JsonValue args = Json.parse(body);
+        ZdbConfig config = new ZdbConfig();
+        String url = JsonUtil.str(args, "url", config.url());
+        String sql = JsonUtil.str(args, "sql", "");
+        String json = new JsonBuilder().field("url", url).field("sql", sql).build();
+        String response = ZdbService.dispatch("execute", json);
+        JsonValue result = Json.parse(response);
+        if (!result.field("ok").asBool()) {
+            return Response.json(JsonUtil.error(JsonUtil.str(result, "error", "zdb 执行失败")));
+        }
+        return Response.json(JsonUtil.wrapOk("result", JsonUtil.stringify(result.field("results"))));
+    }
+}

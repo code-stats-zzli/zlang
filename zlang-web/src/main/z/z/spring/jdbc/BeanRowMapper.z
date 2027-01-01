@@ -1,0 +1,87 @@
+package z.spring.jdbc;
+
+import z.util.ReflectUtil;
+import std.util.HashMap;
+
+/** 下划线转驼峰的 Bean 行映射器，对齐 code-stats-dev JdbcTemplate.beanRowMapper。 */
+public class BeanRowMapper implements RowMapper {
+    private String className;
+
+    public BeanRowMapper(String className) {
+        this.className = className;
+    }
+
+    public Object mapRow(HashMap row) {
+        if (this.isSimple(this.className)) {
+            Object[] rowKeys = row.keys();
+            if (rowKeys.length == 0) return null;
+            return this.convert(row, String.valueOf(rowKeys[0]));
+        }
+        Object bean = ReflectUtil.newInstance(this.className);
+        Object[] keys = row.keys();
+        int i = 0;
+        while (i < keys.length) {
+            String column = String.valueOf(keys[i]);
+            String prop = this.toCamel(column);
+            String type = ReflectUtil.fieldType(bean, prop);
+            if (type.length() > 0) {
+                Object value = this.convert(row, column, type);
+                if (value != null) ReflectUtil.setField(bean, prop, value);
+            }
+            i = i + 1;
+        }
+        return bean;
+    }
+
+    private Object convert(HashMap row, String column) {
+        Object raw = row.get(column);
+        if (raw == null) return null;
+        String text = String.valueOf(raw);
+        if (this.className.equals("String")) return text;
+        if (this.className.equals("int") || this.className.equals("Integer")) return Integer.parseInt(text);
+        if (this.className.equals("long") || this.className.equals("Long")) return Long.parseLong(text);
+        if (this.className.equals("boolean") || this.className.equals("Boolean")) {
+            return text.equals("true") || text.equals("TRUE") || text.equals("1");
+        }
+        return text;
+    }
+
+    private Object convert(HashMap row, String column, String type) {
+        Object raw = row.get(column);
+        if (raw == null) return null;
+        String text = String.valueOf(raw);
+        if (type.equals("int") || type.equals("Integer") || type.equals("std.lang.Integer")) {
+            return Integer.parseInt(text);
+        }
+        if (type.equals("long") || type.equals("Long") || type.equals("std.lang.Long")) {
+            return Long.parseLong(text);
+        }
+        if (type.equals("boolean") || type.equals("Boolean") || type.equals("std.lang.Boolean")) {
+            return text.equals("true") || text.equals("TRUE") || text.equals("1");
+        }
+        return text;
+    }
+
+    private boolean isSimple(String name) {
+        return name.equals("String") || name.equals("int") || name.equals("Integer")
+                || name.equals("long") || name.equals("Long")
+                || name.equals("boolean") || name.equals("Boolean");
+    }
+
+    private String toCamel(String name) {
+        StringBuilder sb = StringBuilder.of("");
+        boolean upper = false;
+        int i = 0;
+        while (i < name.length()) {
+            char c = name.charAt(i);
+            if (c == '_') upper = true;
+            else {
+                if (upper) sb.append(String.valueOf(c).toUpper());
+                else sb.append(c);
+                upper = false;
+            }
+            i = i + 1;
+        }
+        return sb.toString();
+    }
+}

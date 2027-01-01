@@ -1,0 +1,72 @@
+package z.util;
+
+import std.json.Json;
+import std.json.JsonValue;
+import std.lang.StringBuilder;
+import std.util.ArrayList;
+
+/** JSON 工具与增量对象构造器，供控制器与响应序列化复用。 */
+public class JsonUtil {
+    public static JsonValue parse(String text) {
+        return Json.parse(text == null ? "" : text);
+    }
+
+    public static String stringify(JsonValue value) {
+        return value == null ? "null" : Json.stringify(value);
+    }
+
+    public static String quote(String text) {
+        return Json.quote(text == null ? "" : text);
+    }
+
+    public static String str(JsonValue object, String key, String fallback) {
+        JsonValue v = object.field(key);
+        if (v.isNull()) return fallback;
+        return v.asString();
+    }
+
+    public static int intOf(JsonValue object, String key, int fallback) {
+        JsonValue v = object.field(key);
+        if (v.isNull()) return fallback;
+        return v.asInt();
+    }
+
+    public static boolean boolOf(JsonValue object, String key, boolean fallback) {
+        JsonValue v = object.field(key);
+        if (v.isNull()) return fallback;
+        return v.asBool();
+    }
+
+    public static String wrapOk(String key, String rawJson) {
+        return "{\"ok\":true," + Json.quote(key) + ":" + rawJson + "}";
+    }
+
+    public static String ok() {
+        return "{\"ok\":true}";
+    }
+
+    public static String error(String message) {
+        return "{\"ok\":false,\"error\":" + quote(message) + "}";
+    }
+
+    public static String arrayOf(String[] items) {
+        ArrayList list = new ArrayList();
+        int i = 0;
+        while (i < items.length) { list.add(items[i]); i = i + 1; }
+        return arrayOf(list);
+    }
+
+    public static String arrayOf(ArrayList values) {
+        StringBuilder sb = StringBuilder.of("[");
+        int i = 0;
+        while (i < values.size()) {
+            if (i > 0) sb.append(",");
+            Object item = values.get(i);
+            if (item instanceof JsonValue) sb.append(Json.stringify((JsonValue) item));
+            else if (item instanceof String) sb.append(quote((String) item));
+            else sb.append(String.valueOf(item));
+            i = i + 1;
+        }
+        return sb.append("]").toString();
+    }
+}

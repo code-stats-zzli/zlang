@@ -1,0 +1,7 @@
+package z.spring.mybatis.annotation;
+
+/** MyBatis 风格 @Insert 注解：声明 Mapper 方法执行的 SQL。 */
+public @interface Insert {
+    String value();
+    int timeout() default 10;
+}

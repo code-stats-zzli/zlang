@@ -1,0 +1,92 @@
+package z.util;
+
+import std.reflect.Annotations;
+
+extern String[] reflect.classNames();
+extern String[] reflect.fieldNames(String className);
+extern String[] reflect.methodNames(String className);
+extern Object reflect.newInstance(String className, Object[] args);
+extern String object.fieldType(Object target, String name);
+extern Object object.getField(Object target, String name);
+extern void object.setField(Object target, String name, Object value);
+extern Object reflect.invoke(Object target, String methodName, Object[] args);
+extern Object reflect.invokeStatic(String className, String methodName, Object[] args);
+
+/** 受限反射工具：统一封装类扫描、注解读取、实例化、字段注入与方法调用。 */
+public class ReflectUtil {
+    public static String[] loadedClasses() {
+        return reflect.classNames();
+    }
+
+    public static boolean exists(String className) {
+        String[] names = loadedClasses();
+        int i = 0;
+        while (i < names.length) {
+            if (names[i].equals(className)) return true;
+            i = i + 1;
+        }
+        return false;
+    }
+
+    public static boolean hasClassAnnotation(String className, String annotation) {
+        return Annotations.hasClass(className, annotation);
+    }
+
+    public static boolean hasMethodAnnotation(String className, String method, String annotation) {
+        return Annotations.hasMethod(className, method, annotation);
+    }
+
+    public static String annotationValue(String className, String annotation, String key) {
+        return Annotations.value(className, annotation, key);
+    }
+
+    public static String methodAnnotationValue(String className, String method,
+                                               String annotation, String key) {
+        return Annotations.methodValue(className, method, annotation, key);
+    }
+
+    public static String[] fieldNames(String className) {
+        return reflect.fieldNames(className);
+    }
+
+    public static String[] methodNames(String className) {
+        return reflect.methodNames(className);
+    }
+
+    public static Object newInstance(String className) {
+        return reflect.newInstance(className, new Object[0]);
+    }
+
+    public static void setField(Object target, String field, Object value) {
+        object.setField(target, field, value);
+    }
+
+    public static Object getField(Object target, String field) {
+        return object.getField(target, field);
+    }
+
+    /** 返回字段声明的类名（兼容 JVM 描述符 L...; 与内核 className），原始类型或 Object 返回空串。 */
+    public static String fieldType(Object target, String field) {
+        String descriptor = object.fieldType(target, field);
+        if (descriptor == null || descriptor.length() == 0) return "";
+        String name = descriptor;
+        if (name.startsWith("L") && name.endsWith(";")) {
+            name = name.substring(1, name.length() - 1);
+        }
+        if (name.equals("Object") || name.equals("object") || name.indexOf("[") >= 0) return "";
+        return name;
+    }
+
+    public static Object invoke(Object target, String method, Object[] args) {
+        return reflect.invoke(target, method, args);
+    }
+
+    public static Object invokeStatic(String className, String method, Object[] args) {
+        return reflect.invokeStatic(className, method, args);
+    }
+
+    public static String simpleName(String className) {
+        int dot = className.lastIndexOf(".");
+        return dot < 0 ? className : className.substring(dot + 1, className.length());
+    }
+}

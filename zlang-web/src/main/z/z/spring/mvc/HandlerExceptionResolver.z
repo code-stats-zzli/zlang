@@ -1,0 +1,8 @@
+package z.spring.mvc;
+
+import z.tomcat.connector.Response;
+
+/** 控制器异常解析契约。 */
+public interface HandlerExceptionResolver {
+    Response resolve(Exception e);
+}

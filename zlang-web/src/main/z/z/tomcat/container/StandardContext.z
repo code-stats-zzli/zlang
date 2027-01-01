@@ -1,0 +1,55 @@
+package z.tomcat.container;
+
+import z.tomcat.connector.Request;
+import z.tomcat.connector.Response;
+import z.tomcat.filter.ApplicationFilterChain;
+import z.tomcat.session.SessionManager;
+import z.util.PathUtil;
+import z.log.core.Logger;
+import z.log.LoggerFactory;
+import std.io.Files;
+
+/** Web 应用上下文：执行过滤器链、分发 Servlet，并在无匹配路由时提供静态资源。 */
+public class StandardContext extends ContainerBase {
+    private String docBase;
+    private ApplicationFilterChain filterChain;
+    private SessionManager sessionManager;
+    private Logger accessLog;
+
+    public StandardContext(String name, String docBase) {
+        super(name);
+        this.docBase = docBase;
+        this.filterChain = null;
+        this.sessionManager = new SessionManager(30L * 60L * 1000L);
+        this.accessLog = LoggerFactory.getLogger("z.tomcat.access");
+    }
+
+    public String docBase() { return this.docBase; }
+    public SessionManager sessionManager() { return this.sessionManager; }
+
+    public void setFilterChain(ApplicationFilterChain filterChain) {
+        this.filterChain = filterChain;
+    }
+
+    public Response handle(Request request) {
+        Response response = null;
+        if (this.filterChain != null) {
+            response = this.filterChain.doFilter(request);
+        }
+        if (response == null) {
+            response = this.staticResource(request.path);
+            this.accessLog.info(request.method + " " + request.path + " " + response.status + " (static)");
+        }
+        return response;
+    }
+
+    public Response staticResource(String path) {
+        String rel = PathUtil.safeRelative(path);
+        if (rel == null) return new Response(403, "text/plain; charset=UTF-8", "forbidden");
+        String file = PathUtil.join(this.docBase, rel);
+        if (!Files.exists(file) || !Files.isFile(file)) {
+            return Response.notFound("resource not found: " + path);
+        }
+        return Response.file(rel, Files.readString(file));
+    }
+}

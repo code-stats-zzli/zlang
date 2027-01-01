@@ -1,0 +1,74 @@
+package z.spring.jdbc;
+
+import z.spring.config.ConfigLoader;
+import z.spring.pool.PooledConnection;
+import z.spring.pool.SimpleDataSource;
+import std.util.HashMap;
+
+/** 数据源门面：从 application.properties 装配 SimpleDataSource，对齐 code-stats-dev DataSourceUtils。 */
+public class DataSourceUtils {
+    private static SimpleDataSource dataSource;
+    private static String initFailure;
+
+    static {
+        try {
+            String url = ConfigLoader.getProperty("db.url");
+            if (url == null || url.trim().length() == 0) {
+                url = ConfigLoader.getProperty("zdb.url", "jdbc:zdb:memory:zlib");
+            }
+            String username = ConfigLoader.getProperty("db.username", "");
+            String password = ConfigLoader.getProperty("db.password", "");
+            int maxActive = parseInt(ConfigLoader.getProperty("db.maxActive", "10"), 10);
+            int maxIdle = parseInt(ConfigLoader.getProperty("db.maxIdle", "5"), 5);
+            int minIdle = parseInt(ConfigLoader.getProperty("db.minIdle", "2"), 2);
+            long maxWaitMillis = parseLong(ConfigLoader.getProperty("db.maxWaitMillis", "30000"), 30000L);
+            String validationQuery = ConfigLoader.getProperty("db.validationQuery", "");
+            dataSource = SimpleDataSource.of(url.trim(), username, password,
+                    maxActive, maxIdle, minIdle, maxWaitMillis, validationQuery);
+            initFailure = "";
+        } catch (Exception e) {
+            dataSource = null;
+            initFailure = e.getMessage() == null ? e.toString() : e.getMessage();
+        }
+    }
+
+    private static int parseInt(String text, int fallback) {
+        try { return Integer.parseInt(text.trim()); }
+        catch (Exception e) { return fallback; }
+    }
+
+    private static long parseLong(String text, long fallback) {
+        try { return Long.parseLong(text.trim()); }
+        catch (Exception e) { return fallback; }
+    }
+
+    public static PooledConnection getConnection() {
+        if (dataSource == null) {
+            throw new IllegalStateException("数据源未初始化: " + initFailure);
+        }
+        return dataSource.getConnection();
+    }
+
+    public static SimpleDataSource getDataSource() { return dataSource; }
+    public static String getInitFailure() { return initFailure; }
+
+    public static HashMap getPoolStats() {
+        HashMap stats = new HashMap();
+        if (dataSource != null) {
+            stats.put("active", dataSource.getActiveCount());
+            stats.put("idle", dataSource.getIdleCount());
+            stats.put("max", dataSource.getMaxActive());
+            stats.put("url", dataSource.getUrl());
+        } else {
+            stats.put("active", 0);
+            stats.put("idle", 0);
+            stats.put("max", 0);
+            stats.put("url", "");
+        }
+        return stats;
+    }
+
+    public static void closePool() {
+        if (dataSource != null) dataSource.close();
+    }
+}

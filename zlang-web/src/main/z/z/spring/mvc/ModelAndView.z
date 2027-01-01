@@ -1,0 +1,21 @@
+package z.spring.mvc;
+
+import std.util.HashMap;
+
+/** 视图与模型容器，为后续模板视图解析保留扩展点。 */
+public class ModelAndView {
+    private String viewName;
+    private HashMap<String, Object> model;
+
+    public ModelAndView(String viewName) {
+        this.viewName = viewName;
+        this.model = new HashMap<String, Object>();
+    }
+
+    public String viewName() { return this.viewName; }
+    public HashMap<String, Object> model() { return this.model; }
+    public ModelAndView addObject(String key, Object value) {
+        this.model.put(key, value);
+        return this;
+    }
+}

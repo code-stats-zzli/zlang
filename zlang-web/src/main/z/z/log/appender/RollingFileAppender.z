@@ -1,0 +1,49 @@
+package z.log.appender;
+
+import z.log.core.LogEvent;
+import z.log.layout.Layout;
+import std.io.Files;
+
+/** 滚动文件输出器：超过 maxBytes 后按 .1 / .2 ... 轮转，最多保留 maxFiles 份历史。 */
+public class RollingFileAppender extends FileAppender {
+    private long maxBytes;
+    private int maxFiles;
+
+    public RollingFileAppender(String filePath, long maxBytes, int maxFiles) {
+        super(filePath);
+        this.maxBytes = maxBytes;
+        this.maxFiles = maxFiles < 1 ? 1 : maxFiles;
+    }
+
+    public RollingFileAppender(String filePath, long maxBytes, int maxFiles, Layout layout) {
+        super(filePath, layout);
+        this.maxBytes = maxBytes;
+        this.maxFiles = maxFiles < 1 ? 1 : maxFiles;
+    }
+
+    public void append(LogEvent event) {
+        if (this.filePath == null || this.filePath.length() == 0) return;
+        this.ensureParent();
+        if (this.maxBytes > 0 && Files.exists(this.filePath)
+                && Files.size(this.filePath) >= this.maxBytes) {
+            this.roll();
+        }
+        String line = this.format(event);
+        if (line.length() > 0 && line.charAt(line.length() - 1) != '\n') line = line + "\n";
+        Files.appendString(this.filePath, line);
+    }
+
+    private void roll() {
+        int i = this.maxFiles - 1;
+        while (i >= 1) {
+            String from = this.filePath + "." + i;
+            String to = this.filePath + "." + (i + 1);
+            if (Files.exists(from)) Files.move(from, to);
+            i = i - 1;
+        }
+        if (Files.exists(this.filePath)) {
+            if (this.maxFiles <= 1) Files.delete(this.filePath);
+            else Files.move(this.filePath, this.filePath + ".1");
+        }
+    }
+}

@@ -1,0 +1,28 @@
+package z.zdb.common;
+
+/** 表列定义：name + type + length + primaryKey。 */
+public class Column {
+    private String name;
+    private int type;
+    private int length;
+    private boolean primaryKey;
+
+    public Column(String name, int type, int length, boolean primaryKey) {
+        this.name = name;
+        this.type = type;
+        this.length = length;
+        this.primaryKey = primaryKey;
+    }
+
+    public String name() { return this.name; }
+    public int type() { return this.type; }
+    public int length() { return this.length; }
+    public boolean primaryKey() { return this.primaryKey; }
+
+    public String toString() {
+        String text = this.name + " " + DataType.name(this.type);
+        if (this.type == DataType.VARCHAR && this.length > 0) text = text + "(" + this.length + ")";
+        if (this.primaryKey) text = text + " PRIMARY KEY";
+        return text;
+    }
+}

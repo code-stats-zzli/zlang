@@ -1,0 +1,30 @@
+package z.spring.context;
+
+/** 全局上下文持有者，便于容器组件访问当前 ApplicationContext。 */
+import z.spring.mvc.RequestMappingHandlerMapping;
+
+/** 全局上下文持有者，便于容器组件访问当前 ApplicationContext 与路由表。 */
+public class SpringContextHolder {
+    private static ApplicationContext context;
+    private static RequestMappingHandlerMapping mapping;
+
+    public static void setContext(ApplicationContext value) {
+        context = value;
+    }
+
+    public static void setMapping(RequestMappingHandlerMapping value) {
+        mapping = value;
+    }
+
+    public static ApplicationContext getContext() {
+        return context;
+    }
+
+    public static RequestMappingHandlerMapping getMapping() {
+        return mapping;
+    }
+
+    public static Object getBean(String name) {
+        return context == null ? null : context.getBean(name);
+    }
+}

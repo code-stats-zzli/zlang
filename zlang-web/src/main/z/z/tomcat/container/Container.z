@@ -1,0 +1,14 @@
+package z.tomcat.container;
+
+import z.tomcat.core.Lifecycle;
+import z.tomcat.core.LifecycleListener;
+
+/** 容器层级契约：Server → Service → Engine → Host → Context → Wrapper。 */
+public interface Container extends Lifecycle {
+    String name();
+    Container parent();
+    void setParent(Container parent);
+    void addChild(Container child);
+    Container[] children();
+    void addLifecycleListener(LifecycleListener listener);
+}

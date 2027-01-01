@@ -1,0 +1,23 @@
+package z.log.config;
+
+import z.log.appender.Appender;
+import std.util.ArrayList;
+
+/** 单个命名 Logger 的级别、冒泡开关与输出器列表。 */
+public class LoggerConfig {
+    public String name;
+    public int level;
+    public boolean additive;
+    public ArrayList appenders;
+
+    public LoggerConfig(String name, int level, boolean additive) {
+        this.name = name;
+        this.level = level;
+        this.additive = additive;
+        this.appenders = new ArrayList();
+    }
+
+    public void addAppender(Appender appender) {
+        if (appender != null) this.appenders.add(appender);
+    }
+}

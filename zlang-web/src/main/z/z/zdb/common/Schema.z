@@ -1,0 +1,68 @@
+package z.zdb.common;
+
+import std.util.ArrayList;
+import std.lang.StringBuilder;
+
+/** 表结构：表名与有序列清单，含主键下标与列查找。 */
+public class Schema {
+    private String tableName;
+    private ArrayList columns;
+    private int primaryKeyIndex;
+
+    public Schema(String tableName, ArrayList columns) {
+        this.tableName = tableName;
+        this.columns = columns;
+        this.primaryKeyIndex = -1;
+        int i = 0;
+        while (i < columns.size()) {
+            Column column = (Column) columns.get(i);
+            if (column.primaryKey()) this.primaryKeyIndex = i;
+            i = i + 1;
+        }
+    }
+
+    public String tableName() { return this.tableName; }
+    public int size() { return this.columns.size(); }
+    public boolean hasPrimaryKey() { return this.primaryKeyIndex >= 0; }
+    public int primaryKeyIndex() { return this.primaryKeyIndex; }
+
+    public Column column(int index) {
+        return (Column) this.columns.get(index);
+    }
+
+    public int indexOf(String name) {
+        int i = 0;
+        while (i < this.columns.size()) {
+            if (((Column) this.columns.get(i)).name().toUpper().equals(name.toUpper())) return i;
+            i = i + 1;
+        }
+        throw new ZdbException("列不存在: " + name);
+    }
+
+    public Column column(String name) {
+        return this.column(this.indexOf(name));
+    }
+
+    public String[] columnNames() {
+        String[] names = new String[this.columns.size()];
+        int i = 0;
+        while (i < names.length) {
+            names[i] = this.column(i).name();
+            i = i + 1;
+        }
+        return names;
+    }
+
+    public String toString() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("CREATE TABLE ").append(this.tableName).append(" (");
+        int i = 0;
+        while (i < this.columns.size()) {
+            if (i > 0) sb.append(", ");
+            sb.append(this.column(i).toString());
+            i = i + 1;
+        }
+        sb.append(")");
+        return sb.toString();
+    }
+}

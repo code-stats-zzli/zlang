@@ -1,0 +1,149 @@
+package z.demo.omnicode;
+
+import std.codec.Base64;
+import std.json.Json;
+import std.json.JsonValue;
+import std.lang.StringBuilder;
+import std.util.ArrayList;
+import z.util.JsonBuilder;
+import z.util.JsonUtil;
+import z.util.StringUtil;
+import z.zdb.config.ZdbConfig;
+import z.zdb.service.ZdbService;
+
+/** 工作区与会话存储：表结构与数据均由 z.zdb 内存库承载，按 projectId 隔离会话。 */
+public class ProjectStore {
+    private static boolean initialized = false;
+    private static int projectSeq = 3;
+    private static int sessionSeq = 1;
+
+    public static void init() {
+        if (initialized) return;
+        exec("CREATE TABLE IF NOT EXISTS omni_project (id INT PRIMARY KEY, name VARCHAR(128), root VARCHAR(256));");
+        exec("CREATE TABLE IF NOT EXISTS omni_session (id INT PRIMARY KEY, project_id INT, title VARCHAR(128), messages VARCHAR(8192));");
+        exec("INSERT INTO omni_project (id, name, root) VALUES (1, 'default', '.');");
+        exec("INSERT INTO omni_project (id, name, root) VALUES (2, 'zlib', 'src/z');");
+        initialized = true;
+    }
+
+    private static String url() {
+        return new ZdbConfig().url();
+    }
+
+    private static String exec(String sql) {
+        String args = new JsonBuilder().field("url", url()).field("sql", sql).build();
+        return ZdbService.dispatch("execute", args);
+    }
+
+    private static ArrayList rows(String sql) {
+        JsonValue resp = Json.parse(exec(sql));
+        if (!resp.field("ok").asBool()) return new ArrayList();
+        JsonValue first = resp.field("results").item(0);
+        return first.field("rows").asArray();
+    }
+
+    private static int rowInt(JsonValue row, String key) {
+        String raw = row.field(key).asString();
+        if (raw == null || raw.length() == 0) return 0;
+        return Integer.parseInt(raw);
+    }
+
+    private static String sqlText(String text) {
+        return "'" + StringUtil.replace(text == null ? "" : text, "'", "''") + "'";
+    }
+
+    public static String listProjects() {
+        init();
+        ArrayList list = rows("SELECT id, name, root FROM omni_project ORDER BY id;");
+        StringBuilder sb = StringBuilder.of("[");
+        int i = 0;
+        while (i < list.size()) {
+            JsonValue r = (JsonValue) list.get(i);
+            if (i > 0) sb.append(",");
+            sb.append(new JsonBuilder()
+                    .number("id", rowInt(r, "id"))
+                    .field("name", JsonUtil.str(r, "name", ""))
+                    .field("root", JsonUtil.str(r, "root", ""))
+                    .build());
+            i = i + 1;
+        }
+        return sb.append("]").toString();
+    }
+
+    public static String addProject(String name, String root) {
+        init();
+        if (StringUtil.isBlank(name)) return JsonUtil.error("项目名不能为空");
+        projectSeq = projectSeq + 1;
+        String sql = "INSERT INTO omni_project (id, name, root) VALUES ("
+                + String.valueOf(projectSeq) + ", " + sqlText(name.trim()) + ", "
+                + sqlText(StringUtil.orDefault(root.trim(), ".")) + ");";
+        JsonValue resp = Json.parse(exec(sql));
+        if (!resp.field("ok").asBool()) return JsonUtil.error(JsonUtil.str(resp, "error", "新增项目失败"));
+        return new JsonBuilder().bool("ok", true).number("id", projectSeq)
+                .field("name", name.trim()).field("root", StringUtil.orDefault(root.trim(), ".")).build();
+    }
+
+    public static String removeProject(int id) {
+        init();
+        if (id <= 2) return JsonUtil.error("内置项目不可删除");
+        exec("DELETE FROM omni_session WHERE project_id = " + String.valueOf(id) + ";");
+        JsonValue resp = Json.parse(exec("DELETE FROM omni_project WHERE id = " + String.valueOf(id) + ";"));
+        if (!resp.field("ok").asBool()) return JsonUtil.error(JsonUtil.str(resp, "error", "删除项目失败"));
+        return JsonUtil.ok();
+    }
+
+    public static String listSessions(int projectId) {
+        init();
+        String where = projectId > 0 ? " WHERE project_id = " + String.valueOf(projectId) : "";
+        ArrayList list = rows("SELECT id, project_id, title FROM omni_session" + where + " ORDER BY id;");
+        StringBuilder sb = StringBuilder.of("[");
+        int i = 0;
+        while (i < list.size()) {
+            JsonValue r = (JsonValue) list.get(i);
+            if (i > 0) sb.append(",");
+            sb.append(new JsonBuilder()
+                    .number("id", rowInt(r, "id"))
+                    .number("projectId", rowInt(r, "project_id"))
+                    .field("title", JsonUtil.str(r, "title", ""))
+                    .build());
+            i = i + 1;
+        }
+        return sb.append("]").toString();
+    }
+
+    public static String saveSession(int projectId, String title, String messagesJson) {
+        init();
+        if (StringUtil.isBlank(title)) return JsonUtil.error("会话标题不能为空");
+        sessionSeq = sessionSeq + 1;
+        String encoded = Base64.encode(messagesJson == null ? "[]" : messagesJson);
+        String sql = "INSERT INTO omni_session (id, project_id, title, messages) VALUES ("
+                + String.valueOf(sessionSeq) + ", " + String.valueOf(projectId) + ", "
+                + sqlText(title.trim()) + ", " + sqlText(encoded) + ");";
+        JsonValue resp = Json.parse(exec(sql));
+        if (!resp.field("ok").asBool()) return JsonUtil.error(JsonUtil.str(resp, "error", "保存会话失败"));
+        return new JsonBuilder().bool("ok", true).number("id", sessionSeq)
+                .number("projectId", projectId).field("title", title.trim()).build();
+    }
+
+    public static String getSession(int id) {
+        init();
+        ArrayList list = rows("SELECT id, project_id, title, messages FROM omni_session WHERE id = "
+                + String.valueOf(id) + ";");
+        if (list.size() == 0) return JsonUtil.error("会话不存在");
+        JsonValue r = (JsonValue) list.get(0);
+        String messages = Base64.decode(JsonUtil.str(r, "messages", ""));
+        return new JsonBuilder().bool("ok", true)
+                .number("id", rowInt(r, "id"))
+                .number("projectId", rowInt(r, "project_id"))
+                .field("title", JsonUtil.str(r, "title", ""))
+                .raw("messages", messages)
+                .build();
+    }
+
+    public static String deleteSession(int id) {
+        init();
+        JsonValue resp = Json.parse(exec("DELETE FROM omni_session WHERE id = " + String.valueOf(id) + ";"));
+        if (!resp.field("ok").asBool()) return JsonUtil.error(JsonUtil.str(resp, "error", "删除会话失败"));
+        return JsonUtil.ok();
+    }
+}

@@ -1,0 +1,70 @@
+package z.spring.config;
+
+import std.io.Files;
+import std.text.Strings;
+import std.util.HashMap;
+
+/** 应用配置加载器：读取 resources/application.properties（key=value，# 注释），兼容裸文件名。 */
+public class ConfigLoader {
+    private static HashMap properties = load("resources/application.properties");
+
+    private static HashMap load(String path) {
+        if (!Files.exists(path) && Files.exists("resources/" + path)) path = "resources/" + path;
+        HashMap map = new HashMap();
+        if (!Files.exists(path) || !Files.isFile(path)) return map;
+        String[] lines = Strings.split(Files.readString(path), "\n");
+        int i = 0;
+        while (i < lines.length) {
+            String line = Strings.trim(lines[i]);
+            if (line.length() > 0 && !line.startsWith("#")) {
+                int eq = line.indexOf("=");
+                if (eq > 0) {
+                    String key = Strings.trim(Strings.substring(line, 0, eq));
+                    String value = Strings.trim(Strings.substring(line, eq + 1, line.length()));
+                    map.put(key, value);
+                }
+            }
+            i = i + 1;
+        }
+        return map;
+    }
+
+    public static void reload(String path) {
+        properties = load(path);
+    }
+
+    public static void setProperty(String key, String value) {
+        properties.put(key, value);
+    }
+
+    public static String getProperty(String key, String fallback) {
+        Object value = properties.get(key);
+        if (value == null) return fallback;
+        return (String) value;
+    }
+
+    public static String getProperty(String key) {
+        return getProperty(key, "");
+    }
+
+    public static int getInt(String key, int fallback) {
+        String value = getProperty(key, "");
+        if (value.length() == 0) return fallback;
+        try {
+            return Integer.parseInt(value);
+        } catch (Exception e) {
+            return fallback;
+        }
+    }
+
+    public static boolean getBoolean(String key, boolean fallback) {
+        String value = getProperty(key, "").toLower();
+        if (value.equals("true") || value.equals("1")) return true;
+        if (value.equals("false") || value.equals("0")) return false;
+        return fallback;
+    }
+
+    public static HashMap all() {
+        return properties;
+    }
+}

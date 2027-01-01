@@ -1,0 +1,123 @@
+package z.demo.framework;
+
+import z.spring.annotation.GetMapping;
+import z.spring.annotation.PostMapping;
+import z.spring.annotation.RequestMapping;
+import z.spring.annotation.RestController;
+import z.spring.jdbc.DataSourceUtils;
+import z.tomcat.connector.Request;
+import z.tomcat.connector.Response;
+import z.util.JsonBuilder;
+import z.util.JsonUtil;
+import std.json.Json;
+import std.json.JsonValue;
+import std.util.HashMap;
+
+/** 统一页面后端接口：项目介绍 / 路由 / 源码 / AST / 内存库 / 动态业务代码。 */
+@RestController
+public class FrameworkController {
+
+    @GetMapping("/api/framework/overview")
+    public Response overview(Request request, HashMap<String, String> vars) {
+        return Response.json(FrameworkService.overview());
+    }
+
+    @GetMapping("/api/framework/routes")
+    public Response routes(Request request, HashMap<String, String> vars) {
+        return Response.json(FrameworkService.routes());
+    }
+
+    @GetMapping("/api/framework/source/tree")
+    public Response sourceTree(Request request, HashMap<String, String> vars) {
+        return Response.json(FrameworkService.sourceTree());
+    }
+
+    @GetMapping("/api/framework/source/file")
+    public Response sourceFile(Request request, HashMap<String, String> vars) {
+        return Response.json(FrameworkService.readFile(request.param("path", "")));
+    }
+
+    @PostMapping("/api/framework/source/save")
+    public Response sourceSave(Request request, HashMap<String, String> vars) {
+        JsonValue body = Json.parse(request.body);
+        return Response.json(FrameworkService.saveFile(
+                JsonUtil.str(body, "path", ""), JsonUtil.str(body, "content", "")));
+    }
+
+    @PostMapping("/api/framework/publish")
+    public Response publish(Request request, HashMap<String, String> vars) {
+        JsonValue body = Json.parse(request.body);
+        return Response.json(BusinessPublisher.publish(
+                JsonUtil.str(body, "path", ""), JsonUtil.str(body, "content", "")));
+    }
+
+    @PostMapping("/api/framework/publish/batch")
+    public Response publishBatch(Request request, HashMap<String, String> vars) {
+        JsonValue body = Json.parse(request.body);
+        String changes = body.isArray() ? request.body : JsonUtil.stringify(body.field("changes"));
+        return Response.json(BusinessPublisher.publishBatch(changes));
+    }
+
+    @GetMapping("/api/framework/ast")
+    public Response ast(Request request, HashMap<String, String> vars) {
+        return Response.json(FrameworkService.astTree());
+    }
+
+    @GetMapping("/api/framework/db/tables")
+    public Response dbTables(Request request, HashMap<String, String> vars) {
+        return Response.json(FrameworkService.dbTables());
+    }
+
+    @GetMapping("/api/framework/pool")
+    public Response pool(Request request, HashMap<String, String> vars) {
+        HashMap stats = DataSourceUtils.getPoolStats();
+        return Response.json(new JsonBuilder()
+                .bool("ok", true)
+                .number("active", Integer.parseInt(String.valueOf(stats.get("active"))))
+                .number("idle", Integer.parseInt(String.valueOf(stats.get("idle"))))
+                .number("max", Integer.parseInt(String.valueOf(stats.get("max"))))
+                .field("url", String.valueOf(stats.get("url")))
+                .build());
+    }
+
+    @PostMapping("/api/framework/demo/run")
+    public Response demoRun(Request request, HashMap<String, String> vars) {
+        JsonValue body = Json.parse(request.body);
+        JsonValue argsNode = body.field("args");
+        String args = argsNode == null || argsNode.isNull() ? "[]" : JsonUtil.stringify(argsNode);
+        if (args.length() == 0) args = "[]";
+        return Response.json(FrameworkService.runSource(
+                JsonUtil.str(body, "source", ""),
+                JsonUtil.str(body, "function", "main"), args));
+    }
+
+    @PostMapping("/api/framework/business/call")
+    public Response businessCall(Request request, HashMap<String, String> vars) {
+        JsonValue body = Json.parse(request.body);
+        JsonValue argsNode = body.field("args");
+        String args = argsNode == null || argsNode.isNull() ? "{}" : JsonUtil.stringify(argsNode);
+        if (args.length() == 0) args = "{}";
+        return Response.json(FrameworkService.callBusiness(JsonUtil.str(body, "name", ""), args));
+    }
+
+    /** 动态业务 HTTP 入口：dynamic/{name}.z 中 public static String handle(String args)。 */
+    @GetMapping("/api/business/{name}")
+    public Response businessGet(Request request, HashMap<String, String> vars) {
+        String name = request.pathVar(vars, "name");
+        JsonBuilder query = new JsonBuilder();
+        Object[] keys = request.params.keys();
+        int i = 0;
+        while (i < keys.length) {
+            query.field(String.valueOf(keys[i]), request.param(String.valueOf(keys[i]), ""));
+            i = i + 1;
+        }
+        return Response.json(FrameworkService.callBusiness(name, query.build()));
+    }
+
+    @PostMapping("/api/business/{name}")
+    public Response businessPost(Request request, HashMap<String, String> vars) {
+        String name = request.pathVar(vars, "name");
+        String body = request.body == null || request.body.length() == 0 ? "{}" : request.body;
+        return Response.json(FrameworkService.callBusiness(name, body));
+    }
+}

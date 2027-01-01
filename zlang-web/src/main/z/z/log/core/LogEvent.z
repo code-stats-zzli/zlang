@@ -1,0 +1,39 @@
+package z.log.core;
+
+import z.log.Level;
+
+/** 单条日志事件：时间戳、级别、Logger 名、线程名、消息与异常文本。 */
+public class LogEvent {
+    private long timestamp;
+    private int level;
+    private String logger;
+    private String message;
+    private String thread;
+    private String throwableText;
+
+    public LogEvent(long timestamp, int level, String logger, String message) {
+        this(timestamp, level, logger, message, "main", "");
+    }
+
+    public LogEvent(long timestamp, int level, String logger, String message, String thread) {
+        this(timestamp, level, logger, message, thread, "");
+    }
+
+    public LogEvent(long timestamp, int level, String logger, String message,
+                    String thread, String throwableText) {
+        this.timestamp = timestamp;
+        this.level = level;
+        this.logger = logger;
+        this.message = message;
+        this.thread = thread == null || thread.length() == 0 ? "main" : thread;
+        this.throwableText = throwableText == null ? "" : throwableText;
+    }
+
+    public long timestamp() { return this.timestamp; }
+    public int level() { return this.level; }
+    public String levelName() { return Level.name(this.level); }
+    public String logger() { return this.logger; }
+    public String message() { return this.message; }
+    public String thread() { return this.thread; }
+    public String throwableText() { return this.throwableText; }
+}

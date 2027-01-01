@@ -1,0 +1,105 @@
+import z.spring.context.AnnotationConfigApplicationContext;
+import z.spring.mybatis.annotation.Delete;
+import z.spring.mybatis.annotation.Insert;
+import z.spring.mybatis.annotation.Mapper;
+import z.spring.mybatis.annotation.Param;
+import z.spring.mybatis.annotation.Select;
+import z.spring.mybatis.annotation.Update;
+import z.spring.mybatis.parse.SqlParser;
+import z.spring.mybatis.proxy.MapperRegistry;
+import z.spring.annotation.Autowired;
+import z.spring.annotation.Service;
+import z.zdb.service.ZdbService;
+import std.test.Assert;
+import std.util.ArrayList;
+
+public class MybatisProbe {
+    public int id;
+    public String userName;
+    public int age;
+}
+
+@Mapper
+public interface MybatisProbeMapper {
+    @Insert("INSERT INTO mybatis_probe (id, user_name, age) VALUES (#{id}, #{userName}, #{age})")
+    int insert(MybatisProbe probe);
+
+    @Select("SELECT id, user_name, age FROM mybatis_probe WHERE id = #{id}")
+    MybatisProbe selectById(@Param("id") int id);
+
+    @Select("SELECT id, user_name, age FROM mybatis_probe ORDER BY id ASC")
+    ArrayList selectAll();
+
+    @Select("SELECT user_name FROM mybatis_probe WHERE id = #{id}")
+    String selectName(@Param("id") int id);
+
+    @Select("SELECT COUNT(*) AS cnt FROM mybatis_probe")
+    int countAll();
+
+    @Update("UPDATE mybatis_probe SET age = #{age} WHERE id = #{id}")
+    int updateAge(@Param("id") int id, @Param("age") int age);
+
+    @Delete("DELETE FROM mybatis_probe WHERE id = #{id}")
+    int deleteById(@Param("id") int id);
+}
+
+@Service
+public class MybatisProbeService {
+    @Autowired
+    private MybatisProbeMapper mapper;
+
+    public MybatisProbeMapper mapper() { return this.mapper; }
+}
+
+/** MyBatis 注解 + SqlParser + 动态代理 + IOC 注入测试。 */
+public static void testMybatisMapperProxy() {
+    ZdbService.dispatch("drivers", "{}");
+    z.spring.jdbc.JdbcTemplate.update("CREATE TABLE IF NOT EXISTS mybatis_probe "
+            + "(id INT PRIMARY KEY, user_name VARCHAR(32), age INT);", new Object[0]);
+    z.spring.jdbc.JdbcTemplate.update("DELETE FROM mybatis_probe WHERE id >= 0;", new Object[0]);
+
+    ParsedSqlCheck();
+
+    MybatisProbe p = new MybatisProbe();
+    p.id = 1;
+    p.userName = "Alice";
+    p.age = 30;
+
+    MybatisProbeMapper mapper = (MybatisProbeMapper) MapperRegistry.getBean("MybatisProbeMapper");
+    Assert.assertEquals(1, mapper.insert(p));
+    MybatisProbe found = mapper.selectById(1);
+    Assert.assertEquals("Alice", found.userName);
+    Assert.assertEquals(30, found.age);
+    Assert.assertEquals("Alice", mapper.selectName(1));
+    Assert.assertEquals(1, mapper.countAll());
+    Assert.assertEquals(1, mapper.updateAge(1, 31));
+    Assert.assertEquals(31, mapper.selectById(1).age);
+
+    ArrayList all = mapper.selectAll();
+    Assert.assertEquals(1, all.size());
+
+    Assert.assertEquals(1, mapper.deleteById(1));
+    Assert.assertEquals(0, mapper.countAll());
+
+    MybatisProbeMapper injected = mapper;
+    p.id = 2;
+    p.userName = "Bob";
+    p.age = 22;
+    Assert.assertEquals(1, injected.insert(p));
+    AnnotationConfigApplicationContext ctx = new AnnotationConfigApplicationContext("");
+    ctx.scan("MybatisProbeService,MybatisProbeMapper");
+    ctx.refresh();
+    MybatisProbeService service = (MybatisProbeService) ctx.getBean("mybatisProbeService");
+    Assert.assertNotNull(service.mapper(), "Mapper 应通过 IOC @Autowired 注入");
+    Assert.assertEquals("Bob", service.mapper().selectName(2));
+    Assert.assertEquals(1, injected.deleteById(2));
+}
+
+public static void ParsedSqlCheck() {
+    z.spring.mybatis.parse.ParsedSql parsed =
+            z.spring.mybatis.parse.SqlParser.parse("SELECT * FROM t WHERE a = #{a} AND b = #{b}");
+    Assert.assertEquals("SELECT * FROM t WHERE a = ? AND b = ?", parsed.sql());
+    Assert.assertEquals(2, parsed.paramNames().size());
+    Assert.assertEquals("a", parsed.paramNames().get(0));
+    Assert.assertEquals("b", parsed.paramNames().get(1));
+}

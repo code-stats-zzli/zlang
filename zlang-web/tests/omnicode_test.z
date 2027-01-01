@@ -1,0 +1,78 @@
+import z.demo.omnicode.AgentLoop;
+import z.demo.omnicode.CapabilityRegistry;
+import z.demo.omnicode.MemoryStore;
+import z.demo.omnicode.OmniToolkit;
+import z.demo.omnicode.ProjectStore;
+import z.demo.omnicode.AccuracyGuard;
+import z.spring.boot.SpringApplication;
+import z.util.JsonBuilder;
+import z.util.JsonUtil;
+import z.util.StringUtil;
+import std.json.Json;
+import std.json.JsonValue;
+import std.test.Assert;
+import std.util.ArrayList;
+
+/** OmniCode Z 语言实现：能力注册、风险分级、zdb 工作区/会话、分层记忆、准确层与 Agent 循环。 */
+public static void testOmniCode() {
+    SpringApplication.bootstrap("z.demo", new String[] { "--test" }, false);
+
+    JsonValue catalog = Json.parse(CapabilityRegistry.list(""));
+    Assert.assertTrue(catalog.field("ok").asBool(), "能力清单应可用");
+    Assert.assertTrue(catalog.field("count").asInt() >= 13, "至少 13 项能力");
+    Assert.assertTrue(StringUtil.contains(CapabilityRegistry.domains(), "\"code\""), "应包含 code 域");
+
+    JsonValue calc = Json.parse(CapabilityRegistry.call("expression.calc",
+            Json.parse(new JsonBuilder().field("expr", "(12+3)*4").build())));
+    Assert.assertTrue(calc.field("ok").asBool(), "表达式能力应成功");
+    JsonValue calcResult = Json.parse(JsonUtil.str(calc, "result", "{}"));
+    Assert.assertEquals("60.0", String.valueOf(calcResult.field("value").asDouble()), "表达式求值应为 60");
+
+    JsonValue digest = Json.parse(CapabilityRegistry.call("transform.digest",
+            Json.parse(new JsonBuilder().field("text", "zlib").build())));
+    Assert.assertTrue(digest.field("ok").asBool(), "摘要能力应成功");
+    String d1 = JsonUtil.str(Json.parse(JsonUtil.str(digest, "result", "{}")), "digest", "");
+    Assert.assertEquals(8, d1.length(), "摘要应为 8 位十六进制");
+
+    JsonValue blocked = Json.parse(CapabilityRegistry.call("zdb.sql",
+            Json.parse(new JsonBuilder().field("sql", "CREATE TABLE omni_guard (id INT PRIMARY KEY);").build())));
+    Assert.assertFalse(blocked.field("ok").asBool(), "写 SQL 未授权应拒绝");
+
+    JsonValue allowed = Json.parse(CapabilityRegistry.call("zdb.sql",
+            Json.parse(new JsonBuilder().field("sql", "SELECT COUNT(*) AS cnt FROM biz_task;")
+                    .bool("authorized", true).build())));
+    Assert.assertTrue(allowed.field("ok").asBool(), "授权后 SQL 能力应成功");
+
+    JsonValue projects = Json.parse(ProjectStore.listProjects());
+    Assert.assertTrue(projects.asArray().size() >= 2, "应内置工作区");
+    JsonValue added = Json.parse(ProjectStore.addProject("omni_test", "src/z"));
+    Assert.assertTrue(added.field("ok").asBool(), "应能新增工作区");
+    int pid = added.field("id").asInt();
+
+    JsonValue saved = Json.parse(ProjectStore.saveSession(pid, "测试会话", "[{\"role\":\"user\"}]"));
+    Assert.assertTrue(saved.field("ok").asBool(), "应能保存会话");
+    JsonValue session = Json.parse(ProjectStore.getSession(saved.field("id").asInt()));
+    Assert.assertEquals("测试会话", JsonUtil.str(session, "title", ""), "会话标题应一致");
+    Assert.assertEquals(pid, session.field("projectId").asInt(), "会话应按工作区隔离");
+
+    MemoryStore.remember("semantic", "ZLang TSL 支持运行中事务化改类", 9, "zlang,tsl");
+    JsonValue hits = Json.parse(MemoryStore.recall("ZLang TSL", 5));
+    Assert.assertTrue(hits.asArray().size() >= 1, "分层记忆应能按相关性召回");
+    Assert.assertTrue(Json.parse(MemoryStore.consolidate()).field("ok").asBool(), "记忆巩固应成功");
+
+    JsonValue accuracy = Json.parse(AccuracyGuard.demoReport());
+    Assert.assertTrue(accuracy.field("passed").asBool(), "准确层应通过 3 票 2 反驳");
+    Assert.assertEquals("A", JsonUtil.str(accuracy, "grade", ""), "工具证据应为 A 级");
+
+    JsonValue loop = Json.parse(AgentLoop.run("查询内存库表目录", pid));
+    Assert.assertTrue(loop.field("ok").asBool(), "Agent 循环应成功");
+    Assert.assertTrue(loop.field("rounds").asInt() >= 1, "至少执行一轮工具调用");
+    Assert.assertTrue(loop.field("trace").asArray().size() >= 1, "应输出调用轨迹");
+    Assert.assertTrue(JsonUtil.str(loop, "answer", "").length() > 0, "应给出回答");
+
+    JsonValue svg = Json.parse(OmniToolkit.diagramTree("[\"zlang\",\"zlib\",\"zlite\",\"zedit\"]"));
+    Assert.assertTrue(svg.field("ok").asBool(), "SVG 树能力应成功");
+    Assert.assertTrue(StringUtil.contains(JsonUtil.str(svg, "svg", ""), "<svg"), "应输出 SVG 标记");
+
+    Assert.assertTrue(Json.parse(ProjectStore.removeProject(pid)).field("ok").asBool(), "应能删除测试工作区");
+}

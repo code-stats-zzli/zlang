@@ -1,0 +1,37 @@
+package z.log;
+
+/** 日志级别：与 code-stats-dev com.omni.framework.log.Level 完全一致。 */
+public class Level {
+    public static final int TRACE = 0;
+    public static final int DEBUG = 1;
+    public static final int INFO = 2;
+    public static final int WARN = 3;
+    public static final int ERROR = 4;
+    public static final int OFF = 5;
+
+    public static String name(int level) {
+        if (level == TRACE) return "TRACE";
+        if (level == DEBUG) return "DEBUG";
+        if (level == INFO) return "INFO";
+        if (level == WARN) return "WARN";
+        if (level == ERROR) return "ERROR";
+        if (level == OFF) return "OFF";
+        return "INFO";
+    }
+
+    public static int parse(String text) {
+        if (text == null) return DEBUG;
+        String value = text.trim().toUpper();
+        if (value.equals("TRACE")) return TRACE;
+        if (value.equals("DEBUG")) return DEBUG;
+        if (value.equals("INFO")) return INFO;
+        if (value.equals("WARN") || value.equals("WARNING")) return WARN;
+        if (value.equals("ERROR") || value.equals("SEVERE")) return ERROR;
+        if (value.equals("OFF")) return OFF;
+        return DEBUG;
+    }
+
+    public static boolean isGreaterOrEqual(int level, int other) {
+        return level >= other;
+    }
+}

@@ -1,0 +1,144 @@
+package z.zdb.sql.ast;
+
+import z.zdb.common.Column;
+import z.zdb.common.Value;
+import std.util.ArrayList;
+import std.util.HashMap;
+
+/** SQL 语句统一表示：DDL / DML / 事务控制，字段由 Parser 按语句类型填充。 */
+public class Statement {
+    public static final int CREATE = 1;
+    public static final int INSERT = 2;
+    public static final int SELECT = 3;
+    public static final int UPDATE = 4;
+    public static final int DELETE = 5;
+    public static final int BEGIN = 6;
+    public static final int COMMIT = 7;
+    public static final int ROLLBACK = 8;
+
+    private int kind;
+    private String table;
+    private ArrayList columns;
+    private ArrayList values;
+    private HashMap assignments;
+    private Expression where;
+    private boolean selectAll;
+    private String aggregate;
+    private String aggregateArg;
+    private boolean ifNotExists;
+    private ArrayList insertColumns;
+    private ArrayList aliases;
+    private String orderBy;
+    private boolean orderDesc;
+    private int limit;
+    private int offset;
+
+    private Statement(int kind) {
+        this.kind = kind;
+        this.table = "";
+        this.columns = new ArrayList();
+        this.values = new ArrayList();
+        this.assignments = new HashMap();
+        this.where = null;
+        this.selectAll = false;
+        this.aggregate = "";
+        this.aggregateArg = "";
+        this.ifNotExists = false;
+        this.insertColumns = new ArrayList();
+        this.aliases = new ArrayList();
+        this.orderBy = "";
+        this.orderDesc = false;
+        this.limit = -1;
+        this.offset = 0;
+    }
+
+    public static Statement createTable(String table, ArrayList columns) {
+        return createTable(table, columns, false);
+    }
+
+    public static Statement createTable(String table, ArrayList columns, boolean ifNotExists) {
+        Statement s = new Statement(CREATE);
+        s.table = table;
+        s.columns = columns;
+        s.ifNotExists = ifNotExists;
+        return s;
+    }
+
+    public static Statement insert(String table, ArrayList values) {
+        return insert(table, new ArrayList(), values);
+    }
+
+    public static Statement insert(String table, ArrayList insertColumns, ArrayList values) {
+        Statement s = new Statement(INSERT);
+        s.table = table;
+        s.insertColumns = insertColumns;
+        s.values = values;
+        return s;
+    }
+
+    public static Statement select(ArrayList columns, boolean selectAll, String table,
+                                   Expression where, String aggregate, String aggregateArg) {
+        return select(columns, new ArrayList(), selectAll, table, where,
+                aggregate, aggregateArg, "", false, -1, 0);
+    }
+
+    public static Statement select(ArrayList columns, ArrayList aliases, boolean selectAll,
+                                   String table, Expression where, String aggregate,
+                                   String aggregateArg, String orderBy, boolean orderDesc,
+                                   int limit, int offset) {
+        Statement s = new Statement(SELECT);
+        s.columns = columns;
+        s.aliases = aliases;
+        s.selectAll = selectAll;
+        s.table = table;
+        s.where = where;
+        s.aggregate = aggregate;
+        s.aggregateArg = aggregateArg;
+        s.orderBy = orderBy;
+        s.orderDesc = orderDesc;
+        s.limit = limit;
+        s.offset = offset;
+        return s;
+    }
+
+    public static Statement update(String table, HashMap assignments, Expression where) {
+        Statement s = new Statement(UPDATE);
+        s.table = table;
+        s.assignments = assignments;
+        s.where = where;
+        return s;
+    }
+
+    public static Statement delete(String table, Expression where) {
+        Statement s = new Statement(DELETE);
+        s.table = table;
+        s.where = where;
+        return s;
+    }
+
+    public static Statement of(int kind) {
+        return new Statement(kind);
+    }
+
+    public int kind() { return this.kind; }
+    public String table() { return this.table; }
+    public ArrayList columns() { return this.columns; }
+    public ArrayList values() { return this.values; }
+    public HashMap assignments() { return this.assignments; }
+    public Expression where() { return this.where; }
+    public boolean selectAll() { return this.selectAll; }
+    public String aggregate() { return this.aggregate; }
+    public String aggregateArg() { return this.aggregateArg; }
+    public boolean ifNotExists() { return this.ifNotExists; }
+    public ArrayList insertColumns() { return this.insertColumns; }
+    public ArrayList aliases() { return this.aliases; }
+    public String orderBy() { return this.orderBy; }
+    public boolean orderDesc() { return this.orderDesc; }
+    public int limit() { return this.limit; }
+    public int offset() { return this.offset; }
+    public String aliasAt(int i) { return (String) this.aliases.get(i); }
+
+    public String columnAt(int i) { return (String) this.columns.get(i); }
+    public Value valueAt(int i) { return (Value) this.values.get(i); }
+    public Column columnDefAt(int i) { return (Column) this.columns.get(i); }
+}

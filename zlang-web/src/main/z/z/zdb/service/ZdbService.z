@@ -1,0 +1,72 @@
+package z.zdb.service;
+
+import z.zdb.Zdb;
+import z.zdb.api.ResultSet;
+import z.zdb.jdbc.DriverManager;
+import z.zdb.util.ZdbJson;
+import z.util.JsonBuilder;
+import z.util.JsonUtil;
+import std.json.Json;
+import std.json.JsonValue;
+import std.lang.StringBuilder;
+import std.util.ArrayList;
+
+extern void zdb.bridge.register(String className, String methodName);
+
+/**
+ * Z 语言数据库服务门面：Java JDBC 驱动经原生桥接调用本服务的 dispatch，
+ * 默认使用 z.zdb.jdbc.ZdbDriver 提供的纯 Z 内存数据库；
+ * 也可通过 registerJavaDriver 挂载外部 Java JDBC 驱动。
+ */
+public class ZdbService {
+    static {
+        zdb.bridge.register("z.zdb.service.ZdbService", "dispatch");
+    }
+
+    public static String dispatch(String op, String jsonArgs) {
+        try {
+            JsonValue args = Json.parse(jsonArgs == null || jsonArgs.length() == 0 ? "{}" : jsonArgs);
+            if (op.equals("version")) {
+                return new JsonBuilder().bool("ok", true).field("version", Zdb.VERSION).build();
+            }
+            if (op.equals("drivers")) {
+                return new JsonBuilder().bool("ok", true)
+                        .raw("prefixes", JsonUtil.arrayOf(DriverManager.prefixes())).build();
+            }
+            if (op.equals("registerJavaDriver")) {
+                DriverManager.registerJavaPrefix(JsonUtil.str(args, "prefix", ""));
+                return JsonUtil.ok();
+            }
+            String url = JsonUtil.str(args, "url", "");
+            if (op.equals("open")) {
+                DriverManager.driverFor(url);
+                return new JsonBuilder().bool("ok", true).field("url", url).build();
+            }
+            if (op.equals("close")) {
+                DriverManager.close(url);
+                return JsonUtil.ok();
+            }
+            if (op.equals("tables")) {
+                return new JsonBuilder().bool("ok", true)
+                        .raw("tables", JsonUtil.arrayOf(DriverManager.tables(url))).build();
+            }
+            if (op.equals("execute")) {
+                String sql = JsonUtil.str(args, "sql", "");
+                ArrayList results = DriverManager.execute(url, sql);
+                StringBuilder sb = StringBuilder.of("[");
+                int i = 0;
+                while (i < results.size()) {
+                    if (i > 0) sb.append(",");
+                    sb.append(ZdbJson.resultSetJson((ResultSet) results.get(i)));
+                    i = i + 1;
+                }
+                return new JsonBuilder().bool("ok", true)
+                        .bool("inTransaction", DriverManager.inTransaction(url))
+                        .raw("results", sb.append("]").toString()).build();
+            }
+            return JsonUtil.error("未知的 zdb 服务操作: " + op);
+        } catch (Exception e) {
+            return JsonUtil.error(e.getMessage() == null ? e.toString() : e.getMessage());
+        }
+    }
+}

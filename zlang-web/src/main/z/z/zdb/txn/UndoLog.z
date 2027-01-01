@@ -1,0 +1,18 @@
+package z.zdb.txn;
+
+import z.zdb.engine.Table;
+import std.util.ArrayList;
+
+/** 单张表的before-image快照，用于事务回滚。 */
+public class UndoLog {
+    private Table table;
+    private ArrayList before;
+
+    public UndoLog(Table table, ArrayList before) {
+        this.table = table;
+        this.before = before;
+    }
+
+    public Table table() { return this.table; }
+    public ArrayList before() { return this.before; }
+}

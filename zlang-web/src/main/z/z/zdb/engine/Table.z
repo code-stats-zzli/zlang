@@ -1,0 +1,115 @@
+package z.zdb.engine;
+
+import z.zdb.common.DataType;
+import z.zdb.common.Row;
+import z.zdb.common.Schema;
+import z.zdb.common.Value;
+import z.zdb.common.ZdbException;
+import z.zdb.txn.Transaction;
+import std.util.ArrayList;
+import std.util.HashMap;
+
+/** 内存表：行数组 + 主键索引，写入前通过事务记录 before-image。 */
+public class Table {
+    private Schema schema;
+    private ArrayList rows;
+    private HashMap index;
+
+    public Table(Schema schema) {
+        this.schema = schema;
+        this.rows = new ArrayList();
+        this.index = new HashMap();
+    }
+
+    public Schema schema() { return this.schema; }
+    public String name() { return this.schema.tableName(); }
+
+    private String keyOf(Value key) {
+        Value typed = key.castTo(this.schema.column(this.schema.primaryKeyIndex()).type());
+        return DataType.name(typed.type()) + ":" + typed.display();
+    }
+
+    public ArrayList snapshot() {
+        ArrayList copy = new ArrayList();
+        int i = 0;
+        while (i < this.rows.size()) {
+            copy.add(((Row) this.rows.get(i)).copy());
+            i = i + 1;
+        }
+        return copy;
+    }
+
+    public void restore(ArrayList snapshot) {
+        this.rows = new ArrayList();
+        this.index = new HashMap();
+        int i = 0;
+        while (i < snapshot.size()) {
+            Row row = ((Row) snapshot.get(i)).copy();
+            this.rows.add(row);
+            if (this.schema.hasPrimaryKey()) this.index.put(this.keyOf(row.key()), row);
+            i = i + 1;
+        }
+    }
+
+    public ArrayList scan() { return this.rows; }
+
+    public Row get(Value key) {
+        if (!this.schema.hasPrimaryKey()) return null;
+        return (Row) this.index.get(this.keyOf(key));
+    }
+
+    public void insert(Row row, Transaction txn) {
+        if (txn != null) txn.capture(this);
+        String key = this.schema.hasPrimaryKey() ? this.keyOf(row.key()) : "";
+        if (this.schema.hasPrimaryKey() && this.index.containsKey(key)) {
+            throw new ZdbException("主键重复: " + row.key().display());
+        }
+        if (this.schema.hasPrimaryKey()) this.index.put(key, row);
+        this.rows.add(row);
+    }
+
+    public void update(Value oldKey, Row updated, Transaction txn) {
+        if (txn != null) txn.capture(this);
+        String oldIndexKey = this.schema.hasPrimaryKey() ? this.keyOf(oldKey) : "";
+        String newIndexKey = this.schema.hasPrimaryKey() ? this.keyOf(updated.key()) : "";
+        if (this.schema.hasPrimaryKey() && !oldIndexKey.equals(newIndexKey)
+                && this.index.containsKey(newIndexKey)) {
+            throw new ZdbException("主键重复: " + updated.key().display());
+        }
+        int i = 0;
+        while (i < this.rows.size()) {
+            Row row = (Row) this.rows.get(i);
+            boolean same = !this.schema.hasPrimaryKey();
+            if (this.schema.hasPrimaryKey()) {
+                same = this.keyOf(row.key()).equals(oldIndexKey);
+            }
+            if (same) {
+                this.rows.set(i, updated);
+                if (this.schema.hasPrimaryKey()) {
+                    this.index.remove(oldIndexKey);
+                    this.index.put(newIndexKey, updated);
+                }
+                return;
+            }
+            i = i + 1;
+        }
+        throw new ZdbException("更新目标行不存在: " + oldKey.display());
+    }
+
+    public boolean delete(Value key, Transaction txn) {
+        int i = 0;
+        while (i < this.rows.size()) {
+            Row row = (Row) this.rows.get(i);
+            boolean same = !this.schema.hasPrimaryKey()
+                    || this.keyOf(row.key()).equals(this.keyOf(key));
+            if (same) {
+                if (txn != null) txn.capture(this);
+                this.rows.remove(i);
+                if (this.schema.hasPrimaryKey()) this.index.remove(this.keyOf(key));
+                return true;
+            }
+            i = i + 1;
+        }
+        return false;
+    }
+}

@@ -1,0 +1,21 @@
+package z.demo.controller;
+
+import z.demo.DemoService;
+import z.spring.annotation.Autowired;
+import z.spring.annotation.PostMapping;
+import z.spring.annotation.RestController;
+import z.tomcat.connector.Request;
+import z.tomcat.connector.Response;
+import std.util.HashMap;
+
+/** Z SQL 数据面板：建类、插入、事务、回滚与查询。 */
+@RestController
+public class SqlController {
+    @Autowired
+    private DemoService demo;
+
+    @PostMapping("/api/sql")
+    public Response sql(Request request, HashMap<String, String> vars) {
+        return Response.json(this.demo.withSession("sql", request));
+    }
+}

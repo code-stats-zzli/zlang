@@ -1,0 +1,84 @@
+package z.demo.business;
+
+import z.spring.annotation.Autowired;
+import z.spring.annotation.Service;
+import z.spring.jdbc.DataSourceUtils;
+import z.util.JsonBuilder;
+import z.util.StringUtil;
+import std.util.ArrayList;
+import std.util.HashMap;
+
+/** 任务业务服务：业务校验 + Mapper 调用 + 汇总统计（含连接池状态）。 */
+@Service
+public class TaskService {
+    @Autowired
+    private TaskMapper mapper;
+
+    public TaskMapper mapper() { return this.mapper; }
+
+    public TaskItem create(TaskItem item) {
+        if (item == null) throw new IllegalArgumentException("任务不能为空");
+        if (item.title == null || StringUtil.trim(item.title).length() == 0) {
+            throw new IllegalArgumentException("title 不能为空");
+        }
+        if (item.id <= 0) throw new IllegalArgumentException("id 必须为正整数");
+        if (item.status == null || item.status.length() == 0) item.status = "open";
+        if (!item.status.equals("open") && !item.status.equals("done")) {
+            throw new IllegalArgumentException("status 仅支持 open / done");
+        }
+        if (item.priority < 1 || item.priority > 5) {
+            throw new IllegalArgumentException("priority 必须在 1..5 之间");
+        }
+        if (this.mapper.findById(item.id) != null) {
+            throw new IllegalArgumentException("任务已存在: " + item.id);
+        }
+        int rows = this.mapper.insert(item);
+        if (rows != 1) throw new IllegalStateException("插入任务失败: " + item.id);
+        return this.mapper.findById(item.id);
+    }
+
+    public TaskItem get(int id) {
+        if (id <= 0) throw new IllegalArgumentException("id 必须为正整数");
+        TaskItem found = this.mapper.findById(id);
+        if (found == null) throw new IllegalArgumentException("任务不存在: " + id);
+        return found;
+    }
+
+    public ArrayList list(String status, int limit) {
+        if (limit <= 0) limit = 20;
+        if (limit > 100) limit = 100;
+        if (status != null && status.length() > 0) {
+            if (!status.equals("open") && !status.equals("done")) {
+                throw new IllegalArgumentException("status 仅支持 open / done");
+            }
+            return this.mapper.findByStatus(status, limit);
+        }
+        return this.mapper.findAll(limit);
+    }
+
+    public TaskItem complete(int id, String note) {
+        this.get(id);
+        int rows = this.mapper.updateStatus(id, "done", note);
+        if (rows != 1) throw new IllegalStateException("完成任务失败: " + id);
+        return this.mapper.findById(id);
+    }
+
+    public boolean remove(int id) {
+        this.get(id);
+        return this.mapper.deleteById(id) == 1;
+    }
+
+    public String summary() {
+        int open = this.mapper.countByStatus("open");
+        int done = this.mapper.countByStatus("done");
+        HashMap stats = DataSourceUtils.getPoolStats();
+        return new JsonBuilder()
+                .number("open", open)
+                .number("done", done)
+                .number("total", open + done)
+                .number("poolActive", Integer.parseInt(String.valueOf(stats.get("active"))))
+                .number("poolIdle", Integer.parseInt(String.valueOf(stats.get("idle"))))
+                .number("poolMax", Integer.parseInt(String.valueOf(stats.get("max"))))
+                .build();
+    }
+}

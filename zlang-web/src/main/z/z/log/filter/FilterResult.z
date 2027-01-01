@@ -1,0 +1,8 @@
+package z.log.filter;
+
+/** 过滤器判定结果：与 code-stats-dev Filter.Result 对齐。 */
+public class FilterResult {
+    public static final int ACCEPT = 1;
+    public static final int DENY = 0;
+    public static final int NEUTRAL = 2;
+}

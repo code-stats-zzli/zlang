@@ -1,0 +1,36 @@
+package z.spring.pool;
+
+extern void jdbc.close(long handle);
+extern boolean jdbc.isValid(long handle);
+
+/** 池化连接代理：close() 归还底层 JDBC 句柄到 SimpleDataSource，而非直接关闭。 */
+public class PooledConnection {
+    private SimpleDataSource dataSource;
+    private long handle;
+    private boolean closed;
+
+    public PooledConnection(long handle, SimpleDataSource dataSource) {
+        this.handle = handle;
+        this.dataSource = dataSource;
+        this.closed = false;
+    }
+
+    public long handle() { return this.handle; }
+    public boolean isClosed() { return this.closed; }
+    public boolean isValid() { return !this.closed && jdbc.isValid(this.handle); }
+
+    public void close() {
+        if (!this.closed) {
+            this.closed = true;
+            this.dataSource.returnConnection(this.handle);
+        }
+    }
+
+    /** 连接校验失败时强制销毁底层句柄并释放池许可。 */
+    public void invalidate() {
+        if (!this.closed) {
+            this.closed = true;
+            this.dataSource.discardConnection(this.handle);
+        }
+    }
+}

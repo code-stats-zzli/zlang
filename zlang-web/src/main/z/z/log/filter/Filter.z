@@ -1,0 +1,8 @@
+package z.log.filter;
+
+import z.log.core.LogEvent;
+
+/** 日志事件过滤器契约，与 code-stats-dev log.filter.Filter 对齐。 */
+public interface Filter {
+    int decide(LogEvent event);
+}

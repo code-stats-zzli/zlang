@@ -1,0 +1,91 @@
+package z.zdb.util;
+
+import z.zdb.api.ResultSet;
+import z.zdb.common.Column;
+import z.zdb.common.DataType;
+import z.zdb.common.Row;
+import z.zdb.common.Schema;
+import z.zdb.common.Value;
+import z.util.JsonBuilder;
+import z.util.JsonUtil;
+import std.json.Json;
+import std.json.JsonValue;
+import std.lang.StringBuilder;
+import std.util.ArrayList;
+
+/** zdb JSON 编解码：供 Z 服务与 Java JDBC 驱动之间的文本协议使用。 */
+public class ZdbJson {
+    public static String resultSetJson(ResultSet result) {
+        JsonBuilder builder = new JsonBuilder();
+        builder.number("updateCount", result.getUpdateCount());
+        builder.raw("columns", JsonUtil.arrayOf(result.columnNames()));
+        StringBuilder rows = StringBuilder.of("[");
+        ArrayList list = result.rows();
+        int i = 0;
+        while (i < list.size()) {
+            if (i > 0) rows.append(",");
+            Row row = (Row) list.get(i);
+            rows.append(ZdbJson.rowJson(row));
+            i = i + 1;
+        }
+        builder.raw("rows", rows.append("]").toString());
+        return builder.build();
+    }
+
+    public static String rowJson(Row row) {
+        JsonBuilder builder = new JsonBuilder();
+        String[] names = row.schema().columnNames();
+        int i = 0;
+        while (i < names.length) {
+            Value v = row.get(i);
+            if (v.isNull()) builder.raw(names[i], "null");
+            else builder.field(names[i], v.display());
+            i = i + 1;
+        }
+        return builder.build();
+    }
+
+    /** 解析 Java 驱动返回的 JSON 结果数组为 Z ResultSet 列表。 */
+    public static ArrayList resultSetsFromJson(String json) {
+        ArrayList list = new ArrayList();
+        JsonValue array = Json.parse(json == null || json.length() == 0 ? "[]" : json);
+        if (!array.isArray()) return list;
+        ArrayList items = array.asArray();
+        int i = 0;
+        while (i < items.size()) {
+            JsonValue item = (JsonValue) items.get(i);
+            int updateCount = item.field("updateCount").asInt();
+            JsonValue cols = item.field("columns");
+            String[] names = new String[cols.size()];
+            int j = 0;
+            while (j < names.length) { names[j] = cols.item(j).asString(); j = j + 1; }
+            ArrayList rows = new ArrayList();
+            JsonValue rowArray = item.field("rows");
+            j = 0;
+            while (j < rowArray.size()) {
+                JsonValue fields = rowArray.item(j);
+                ArrayList columns = new ArrayList();
+                int k = 0;
+                while (k < names.length) {
+                    columns.add(new Column(names[k], DataType.VARCHAR, 0, false));
+                    k = k + 1;
+                }
+                Schema schema = new Schema("__java__", columns);
+                Value[] values = new Value[names.length];
+                k = 0;
+                while (k < names.length) {
+                    JsonValue field = fields.field(names[k]);
+                    values[k] = field.isNull() ? Value.ofNull() : Value.ofVarchar(field.asString());
+                    k = k + 1;
+                }
+                rows.add(new Row(schema, values));
+                j = j + 1;
+            }
+            ResultSet rs = updateCount >= 0
+                    ? ResultSet.empty(updateCount) : new ResultSet(names, rows);
+            list.add(rs);
+            i = i + 1;
+        }
+        return list;
+    }
+}

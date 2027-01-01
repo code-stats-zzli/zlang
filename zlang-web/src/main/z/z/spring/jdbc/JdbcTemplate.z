@@ -1,0 +1,158 @@
+package z.spring.jdbc;
+
+import z.spring.pool.PooledConnection;
+import std.json.Json;
+import std.json.JsonValue;
+import std.util.ArrayList;
+import std.util.HashMap;
+
+extern long jdbc.prepare(long handle, String sql);
+extern void jdbc.setObject(long stmt, int index, Object value);
+extern void jdbc.setNull(long stmt, int index);
+extern void jdbc.setQueryTimeout(long stmt, int seconds);
+extern void jdbc.addBatch(long stmt);
+extern void jdbc.clearParameters(long stmt);
+extern String jdbc.execute(long stmt);
+extern String jdbc.executeBatch(long stmt);
+extern void jdbc.closeStatement(long stmt);
+
+/**
+ * Z 语言 JDBC 模板，对齐 code-stats-dev com.omni.framework.jdbc.JdbcTemplate。
+ *
+ * <p>经 DataSourceUtils → SimpleDataSource → jdbc.* 原生 → Java DriverManager →
+ * z.db.jdbc.ZdbDriver → Z 内存库，完成参数绑定、结果解析与 Bean 行映射。</p>
+ */
+public class JdbcTemplate {
+    public static PooledConnection getConnection() {
+        return DataSourceUtils.getConnection();
+    }
+
+    public static ArrayList query(String sql, Object[] args, RowMapper mapper) {
+        return query(sql, 0, args, mapper);
+    }
+
+    public static ArrayList query(String sql, int timeoutSeconds, Object[] args, RowMapper mapper) {
+        PooledConnection conn = getConnection();
+        long stmt = 0L;
+        try {
+            stmt = jdbc.prepare(conn.handle(), sql);
+            if (timeoutSeconds > 0) jdbc.setQueryTimeout(stmt, timeoutSeconds);
+            bind(stmt, args);
+            JsonValue results = Json.parse(jdbc.execute(stmt));
+            return readRows(results, mapper);
+        } finally {
+            if (stmt != 0L) jdbc.closeStatement(stmt);
+            conn.close();
+        }
+    }
+
+    public static Object queryOne(String sql, Object[] args, RowMapper mapper) {
+        return queryOne(sql, 0, args, mapper);
+    }
+
+    public static Object queryOne(String sql, int timeoutSeconds, Object[] args, RowMapper mapper) {
+        ArrayList rows = query(sql, timeoutSeconds, args, mapper);
+        if (rows.size() == 0) return null;
+        if (rows.size() > 1) throw new IllegalStateException("查询期望一行，实际 " + rows.size() + " 行");
+        return rows.get(0);
+    }
+
+    public static int update(String sql, Object[] args) {
+        return update(sql, 0, args);
+    }
+
+    public static int update(String sql, int timeoutSeconds, Object[] args) {
+        PooledConnection conn = getConnection();
+        long stmt = 0L;
+        try {
+            stmt = jdbc.prepare(conn.handle(), sql);
+            if (timeoutSeconds > 0) jdbc.setQueryTimeout(stmt, timeoutSeconds);
+            bind(stmt, args);
+            JsonValue results = Json.parse(jdbc.execute(stmt));
+            return readUpdateCount(results);
+        } finally {
+            if (stmt != 0L) jdbc.closeStatement(stmt);
+            conn.close();
+        }
+    }
+
+    public static int[] batchUpdate(String sql, ArrayList batchArgs) {
+        PooledConnection conn = getConnection();
+        long stmt = 0L;
+        try {
+            stmt = jdbc.prepare(conn.handle(), sql);
+            int i = 0;
+            while (i < batchArgs.size()) {
+                jdbc.clearParameters(stmt);
+                Object[] rowArgs = batchArgs.get(i);
+                bind(stmt, rowArgs);
+                jdbc.addBatch(stmt);
+                i = i + 1;
+            }
+            JsonValue countsJson = Json.parse(jdbc.executeBatch(stmt));
+            int[] counts = new int[countsJson.size()];
+            i = 0;
+            while (i < counts.length) {
+                counts[i] = countsJson.item(i).asInt();
+                i = i + 1;
+            }
+            return counts;
+        } finally {
+            if (stmt != 0L) jdbc.closeStatement(stmt);
+            conn.close();
+        }
+    }
+
+    public static ArrayList queryForList(String sql, Object[] args, String className) {
+        return query(sql, args, new BeanRowMapper(className));
+    }
+
+    public static Object queryForObject(String sql, Object[] args, String className) {
+        return queryOne(sql, args, new BeanRowMapper(className));
+    }
+
+    public static ArrayList queryForMapList(String sql, Object[] args) {
+        return query(sql, args, new MapRowMapper());
+    }
+
+    private static void bind(long stmt, Object[] args) {
+        if (args == null) return;
+        int i = 0;
+        while (i < args.length) {
+            if (args[i] == null) jdbc.setNull(stmt, i + 1);
+            else jdbc.setObject(stmt, i + 1, args[i]);
+            i = i + 1;
+        }
+    }
+
+    private static ArrayList readRows(JsonValue results, RowMapper mapper) {
+        ArrayList out = new ArrayList();
+        int i = 0;
+        while (i < results.size()) {
+            JsonValue item = results.item(i);
+            JsonValue columns = item.field("columns");
+            JsonValue rows = item.field("rows");
+            int r = 0;
+            while (r < rows.size()) {
+                JsonValue fields = rows.item(r);
+                HashMap map = new HashMap();
+                int k = 0;
+                while (k < columns.size()) {
+                    String name = columns.item(k).asString();
+                    JsonValue cell = fields.field(name);
+                    if (cell != null && !cell.isNull()) map.put(name, cell.asString());
+                    k = k + 1;
+                }
+                out.add(mapper.mapRow(map));
+                r = r + 1;
+            }
+            i = i + 1;
+        }
+        return out;
+    }
+
+    private static int readUpdateCount(JsonValue results) {
+        if (results.size() == 0) return 0;
+        return results.item(0).field("updateCount").asInt();
+    }
+}

@@ -1,0 +1,85 @@
+package z.zdb.cli;
+
+import z.zdb.api.ResultSet;
+import z.zdb.common.Row;
+import std.lang.StringBuilder;
+import std.util.ArrayList;
+
+extern void io.print(String text);
+
+/** ASCII 表格打印器：与 code-stats-dev Repl.printResult 输出一致。 */
+public class Repl {
+    private Repl() {
+    }
+
+    public static String formatResult(ResultSet result) {
+        int updateCount = result.getUpdateCount();
+        if (updateCount >= 0) return "OK, " + updateCount + " row(s) affected.";
+        String[] header = result.columnNames();
+        if (header.length == 0) return "(no result)";
+        ArrayList cells = new ArrayList();
+        ArrayList rows = result.rows();
+        int i = 0;
+        while (i < rows.size()) {
+            cells.add(((Row) rows.get(i)).displayValues());
+            i = i + 1;
+        }
+        int[] widths = new int[header.length];
+        i = 0;
+        while (i < header.length) { widths[i] = header[i].length(); i = i + 1; }
+        i = 0;
+        while (i < cells.size()) {
+            String[] line = cells.get(i);
+            int j = 0;
+            while (j < widths.length) {
+                if (line[j].length() > widths[j]) widths[j] = line[j].length();
+                j = j + 1;
+            }
+            i = i + 1;
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append(border(widths)).append("\n");
+        sb.append(formatLine(header, widths)).append("\n");
+        sb.append(border(widths)).append("\n");
+        i = 0;
+        while (i < cells.size()) {
+            String[] values = cells.get(i);
+            sb.append(formatLine(values, widths)).append("\n");
+            i = i + 1;
+        }
+        sb.append(border(widths)).append("\n");
+        sb.append("(" + cells.size() + " row(s))");
+        return sb.toString();
+    }
+
+    public static void printResult(ResultSet result) {
+        io.print(Repl.formatResult(result));
+    }
+
+    private static String border(int[] widths) {
+        StringBuilder sb = StringBuilder.of("+");
+        int i = 0;
+        while (i < widths.length) {
+            sb.append(repeat('-', widths[i] + 2)).append("+");
+            i = i + 1;
+        }
+        return sb.toString();
+    }
+
+    private static String formatLine(String[] values, int[] widths) {
+        StringBuilder sb = StringBuilder.of("|");
+        int i = 0;
+        while (i < widths.length) {
+            sb.append(" ").append(values[i]).append(repeat(' ', widths[i] - values[i].length())).append(" |");
+            i = i + 1;
+        }
+        return sb.toString();
+    }
+
+    private static String repeat(char c, int count) {
+        StringBuilder sb = new StringBuilder();
+        int i = 0;
+        while (i < count) { sb.appendChar(c); i = i + 1; }
+        return sb.toString();
+    }
+}

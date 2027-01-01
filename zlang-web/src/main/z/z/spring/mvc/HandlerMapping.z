@@ -1,0 +1,6 @@
+package z.spring.mvc;
+
+/** 处理器映射契约：按 HTTP 方法与路径定位 HandlerMethod。 */
+public interface HandlerMapping {
+    HandlerMethod find(String method, String path);
+}

@@ -1,0 +1,136 @@
+package z.spring.mybatis.proxy;
+
+import z.spring.jdbc.BeanRowMapper;
+import z.spring.jdbc.JdbcTemplate;
+import z.spring.mybatis.parse.ParsedSql;
+import z.spring.mybatis.parse.SqlParser;
+import z.util.ReflectUtil;
+import std.reflect.Annotations;
+import std.reflect.InvocationHandler;
+import std.text.Strings;
+import std.util.ArrayList;
+import std.util.HashMap;
+
+extern String reflect.methodType(String className, String methodName);
+extern String object.typeOf(Object value);
+extern String annotation.paramValue(String className, String methodName,
+                                    int paramIndex, String annotationName, String key);
+extern String annotation.methodValue(String className, String methodName,
+                                     String annotationName, String key);
+
+/**
+ * Z 侧 MyBatis Mapper 动态代理处理器，对齐 code-stats-dev MapperProxy。
+ *
+ * <p>由 reflect.proxy 创建接口代理，本类按方法上的 @Select/@Insert/@Update/@Delete
+ * 解析 SQL、组装 #{name} 参数并委派 JdbcTemplate 执行。</p>
+ */
+public class MapperProxy implements InvocationHandler {
+    private String className;
+    private JdbcTemplate jdbc;
+
+    public MapperProxy(String className, JdbcTemplate jdbc) {
+        this.className = className;
+        this.jdbc = jdbc;
+    }
+
+    public Object invoke(Object proxy, String method, Object[] args) {
+        String ann = "";
+        boolean isQuery = false;
+        if (Annotations.hasMethod(this.className, method, "Select")
+                || Annotations.hasMethod(this.className, method, "z.spring.mybatis.annotation.Select")) {
+            ann = "Select";
+            isQuery = true;
+        } else if (Annotations.hasMethod(this.className, method, "Insert")
+                || Annotations.hasMethod(this.className, method, "z.spring.mybatis.annotation.Insert")) {
+            ann = "Insert";
+        } else if (Annotations.hasMethod(this.className, method, "Update")
+                || Annotations.hasMethod(this.className, method, "z.spring.mybatis.annotation.Update")) {
+            ann = "Update";
+        } else if (Annotations.hasMethod(this.className, method, "Delete")
+                || Annotations.hasMethod(this.className, method, "z.spring.mybatis.annotation.Delete")) {
+            ann = "Delete";
+        } else {
+            throw new IllegalStateException("Mapper 方法缺少 @Select/@Insert/@Update/@Delete: "
+                    + this.className + "#" + method);
+        }
+
+        String rawSql = this.methodValue(method, ann, "value");
+        int timeout = this.timeout(method, ann);
+        ParsedSql parsed = SqlParser.parse(rawSql);
+        Object[] params = this.buildParams(method, args, parsed.paramNames());
+
+        if (!isQuery) {
+            return this.jdbc.update(parsed.sql(), timeout, params);
+        }
+
+        String returnType = reflect.methodType(this.className, method);
+        if (returnType.startsWith("ArrayList")) {
+            String element = "HashMap";
+            int lt = Strings.indexOf(returnType, "<");
+            int gt = Strings.lastIndexOf(returnType, ">");
+            if (lt > 0 && gt > lt) element = returnType.substring(lt + 1, gt);
+            return this.jdbc.query(parsed.sql(), timeout, params, new BeanRowMapper(element));
+        }
+        return this.jdbc.queryOne(parsed.sql(), timeout, params, new BeanRowMapper(returnType));
+    }
+
+    private String methodValue(String method, String ann, String key) {
+        String v = annotation.methodValue(this.className, method, ann, key);
+        if (v.length() == 0) {
+            v = annotation.methodValue(this.className, method, "z.spring.mybatis.annotation." + ann, key);
+        }
+        if (v.length() == 0) throw new IllegalStateException("Mapper 注解缺少 " + key + ": " + method);
+        return v;
+    }
+
+    private int timeout(String method, String ann) {
+        String v = annotation.methodValue(this.className, method, ann, "timeout");
+        if (v.length() == 0) {
+            v = annotation.methodValue(this.className, method, "z.spring.mybatis.annotation." + ann, "timeout");
+        }
+        try { return v.length() == 0 ? 10 : Integer.parseInt(v); }
+        catch (Exception e) { return 10; }
+    }
+
+    private Object[] buildParams(String method, Object[] args, ArrayList names) {
+        HashMap named = new HashMap();
+        if (args != null) {
+            int i = 0;
+            while (i < args.length) {
+                String p = annotation.paramValue(this.className, method, i, "Param", "value");
+                if (p.length() == 0) {
+                    p = annotation.paramValue(this.className, method, i,
+                            "z.spring.mybatis.annotation.Param", "value");
+                }
+                if (p.length() > 0 && args[i] != null) named.put(p, args[i]);
+                String objType = args[i] == null ? "" : object.typeOf(args[i]);
+                if (args.length == 1 && objType.length() > 0
+                        && ReflectUtil.fieldNames(objType).length > 0) {
+                    String[] fields = ReflectUtil.fieldNames(objType);
+                    int k = 0;
+                    while (k < fields.length) {
+                        named.put(fields[k], ReflectUtil.getField(args[i], fields[k]));
+                        k = k + 1;
+                    }
+                }
+                i = i + 1;
+            }
+        }
+        Object[] out = new Object[names.size()];
+        int i = 0;
+        while (i < names.size()) {
+            String name = String.valueOf(names.get(i));
+            if (named.containsKey(name)) out[i] = named.get(name);
+            else {
+                try {
+                    int idx = Integer.parseInt(name);
+                    if (args != null && idx < args.length) out[i] = args[idx];
+                } catch (Exception ignored) {
+                    out[i] = null;
+                }
+            }
+            i = i + 1;
+        }
+        return out;
+    }
+}

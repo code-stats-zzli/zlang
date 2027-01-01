@@ -1,0 +1,122 @@
+import z.demo.framework.BusinessPublisher;
+import z.spring.boot.SpringApplication;
+import z.spring.context.SpringContextHolder;
+import z.util.JsonBuilder;
+import z.util.JsonUtil;
+import z.util.ReflectUtil;
+import z.util.StringUtil;
+import std.io.Files;
+import std.json.Json;
+import std.json.JsonValue;
+import std.test.Assert;
+import std.util.ArrayList;
+
+extern void zclass.dropAll(String classNamesJson);
+
+/** 变更集发布：无注解类可用、多类互相依赖原子提交、失败整体回滚。 */
+public static void testBusinessPublish() {
+    SpringApplication.bootstrap("z.demo", new String[] { "--test" }, false);
+    String helperPath = "src/z/demo/business/BatchHelper.z";
+    String servicePath = "src/z/demo/business/BatchService.z";
+    String controllerPath = "src/z/demo/business/BatchController.z";
+    String plainPath = "src/z/demo/business/PlainProbe.z";
+    String taskPath = "src/z/demo/business/TaskService.z";
+    String originalTaskSource = Files.readString(taskPath);
+    Files.delete(helperPath);
+    Files.delete(servicePath);
+    Files.delete(controllerPath);
+    Files.delete(plainPath);
+    try {
+    String plainSource = "package z.demo.business; public class PlainProbe {"
+            + " public static int value() { return 42; } }\n";
+    JsonValue plain = Json.parse(BusinessPublisher.publish(plainPath, plainSource));
+    Assert.assertTrue(plain.field("ok").asBool(), "无注解业务类应可发布: " + JsonUtil.stringify(plain));
+    Assert.assertEquals("", JsonUtil.str(plain, "bean", "x"), "无注解类不应注册 Bean");
+    Assert.assertNull(SpringContextHolder.getBean("plainProbe"));
+    Assert.assertEquals("42", String.valueOf(
+            ReflectUtil.invokeStatic("z.demo.business.PlainProbe", "value", new Object[0])),
+            "无注解类应可被业务调用");
+    Files.delete(plainPath);
+
+    String helperV1 = "package z.demo.business;\npublic class BatchHelper {"
+            + " public static String tag() { return BatchService.prefix() + \"-v1\"; } }\n";
+    String serviceV1 = "package z.demo.business;\nimport z.spring.annotation.Service;\n"
+            + "@Service public class BatchService { public static String prefix() { return \"batch\"; }"
+            + " public String label() { return BatchHelper.tag(); } }\n";
+    String controllerV1 = "package z.demo.business;\nimport z.spring.annotation.Autowired;\n"
+            + "import z.spring.annotation.RestController;\nimport z.spring.annotation.GetMapping;\n"
+            + "import z.spring.web.Request;\nimport z.spring.web.Response;\nimport std.util.HashMap;\n"
+            + "@RestController @RequestMapping(\"/api/batch-probe\") public class BatchController {"
+            + " @Autowired private BatchService service;"
+            + " @GetMapping(\"/hello\") public Response hello(Request request, HashMap<String, String> vars) {"
+            + " return Response.json(\"{\\\"value\\\":\\\"\" + this.service.label() + \"\\\"}\"); } }\n";
+
+    ArrayList batch1 = new ArrayList();
+    batch1.add(Json.parse(new JsonBuilder().field("path", helperPath).field("content", helperV1).build()));
+    batch1.add(Json.parse(new JsonBuilder().field("path", servicePath).field("content", serviceV1).build()));
+    batch1.add(Json.parse(new JsonBuilder().field("path", controllerPath).field("content", controllerV1).build()));
+    JsonValue added = Json.parse(BusinessPublisher.publishBatch(JsonUtil.arrayOf(batch1)));
+    Assert.assertTrue(added.field("ok").asBool(), "互相依赖的变更集应原子发布: " + JsonUtil.stringify(added));
+    Assert.assertEquals(3, added.field("count").asInt(), "变更集应包含 3 个类");
+    Object controller = SpringContextHolder.getBean("batchController");
+    Assert.assertNotNull(controller, "Controller Bean 应进入容器");
+    Object service = ReflectUtil.getField(controller, "service");
+    Assert.assertNotNull(service, "Controller 的 @Autowired 依赖应已注入");
+    Assert.assertEquals("batch-v1", String.valueOf(ReflectUtil.invoke(service, "label", new Object[0])),
+            "无注解工具类与 Bean 应协同工作");
+    Assert.assertTrue(!SpringContextHolder.getMapping()
+            .controllerRoutes("z.demo.business.BatchController").isEmpty(), "Controller 路由应已注册");
+
+    String helperV2 = StringUtil.replace(helperV1, "-v1", "-v2");
+    String serviceV2 = StringUtil.replace(serviceV1, "return \"batch\";", "return \"batch2\";");
+    ArrayList batch2 = new ArrayList();
+    batch2.add(Json.parse(new JsonBuilder().field("path", helperPath).field("content", helperV2).build()));
+    batch2.add(Json.parse(new JsonBuilder().field("path", servicePath).field("content", serviceV2).build()));
+    JsonValue updated = Json.parse(BusinessPublisher.publishBatch(JsonUtil.arrayOf(batch2)));
+    Assert.assertTrue(updated.field("ok").asBool(), "批量更新应成功: " + JsonUtil.stringify(updated));
+    Object freshService = ReflectUtil.getField(SpringContextHolder.getBean("batchController"), "service");
+    Assert.assertEquals("batch2-v2", String.valueOf(ReflectUtil.invoke(freshService, "label", new Object[0])),
+            "批量更新后新 Bean 应按新类定义执行");
+    Assert.assertEquals("batch2-v2", String.valueOf(ReflectUtil.invoke(service, "label", new Object[0])),
+            "批量更新后旧 Bean 引用应按新类定义执行");
+
+    String helperBad = "package z.demo.business; public class BatchHelper {"
+            + " public static String tag() { return BatchService.missing(); } }\n";
+    String serviceBad = StringUtil.replace(serviceV1, "return \"batch\";", "return \"broken\";");
+    ArrayList batchBad = new ArrayList();
+    batchBad.add(Json.parse(new JsonBuilder().field("path", helperPath).field("content", helperBad).build()));
+    batchBad.add(Json.parse(new JsonBuilder().field("path", servicePath).field("content", serviceBad).build()));
+    JsonValue failed = Json.parse(BusinessPublisher.publishBatch(JsonUtil.arrayOf(batchBad)));
+    Assert.assertTrue(!failed.field("ok").asBool(), "语义错误的变更集必须整体拒绝");
+    Assert.assertEquals("batch2-v2", String.valueOf(ReflectUtil.invoke(service, "label", new Object[0])),
+            "失败后应保留原有类定义与 Bean 行为");
+    Assert.assertTrue(StringUtil.indexOf(Files.readString(servicePath), "batch2") >= 0,
+            "失败后应恢复旧文件内容");
+
+    String original = originalTaskSource;
+    String changed = StringUtil.replace(original, "public String summary()",
+            "public String publishedMarker() { return \"v2\"; }\n\n    public String summary()");
+    JsonValue single = Json.parse(BusinessPublisher.publish(taskPath, changed));
+    Assert.assertTrue(single.field("ok").asBool(), "修改已有业务类应成功: " + JsonUtil.stringify(single));
+    Assert.assertEquals("v2", String.valueOf(ReflectUtil.invoke(
+            SpringContextHolder.getBean("taskService"), "publishedMarker", new Object[0])),
+            "新发布的方法应可调用");
+    JsonValue restored = Json.parse(BusinessPublisher.publish(taskPath, original));
+    Assert.assertTrue(restored.field("ok").asBool(), "恢复原业务类应成功");
+
+    } finally {
+        zclass.dropAll(JsonUtil.arrayOf(new String[] {
+            "z.demo.business.PlainProbe", "z.demo.business.BatchHelper",
+            "z.demo.business.BatchService", "z.demo.business.BatchController"
+        }));
+        Assert.assertTrue(!ReflectUtil.exists("z.demo.business.BatchService"),
+                "清理后不应残留 BatchService 类定义");
+        Files.delete(helperPath);
+        Files.delete(servicePath);
+        Files.delete(controllerPath);
+        Files.delete(plainPath);
+        try {
+            BusinessPublisher.publish(taskPath, originalTaskSource);
+        } catch (Exception ignored) { }
+    }
+}

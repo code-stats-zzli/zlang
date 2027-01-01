@@ -1,0 +1,21 @@
+package z.demo.controller;
+
+import z.demo.DemoService;
+import z.spring.annotation.Autowired;
+import z.spring.annotation.PostMapping;
+import z.spring.annotation.RestController;
+import z.tomcat.connector.Request;
+import z.tomcat.connector.Response;
+import std.util.HashMap;
+
+/** 统一交互终端：同一输入混输 Z 语句与 SQL 命令。 */
+@RestController
+public class ShellController {
+    @Autowired
+    private DemoService demo;
+
+    @PostMapping("/api/shell")
+    public Response shell(Request request, HashMap<String, String> vars) {
+        return Response.json(this.demo.withSession("shell", request));
+    }
+}

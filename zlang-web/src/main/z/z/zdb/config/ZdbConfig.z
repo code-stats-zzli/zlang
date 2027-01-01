@@ -1,0 +1,45 @@
+package z.zdb.config;
+
+import std.io.Files;
+import std.text.Strings;
+import std.util.HashMap;
+
+/** zdb.properties 配置加载器（与 code-stats-dev ZdbConfig 语义对应）。 */
+public class ZdbConfig {
+    private HashMap properties;
+
+    public ZdbConfig() {
+        this("resources/zdb.properties");
+    }
+
+    public ZdbConfig(String path) {
+        if (!Files.exists(path) && Files.exists("resources/" + path)) path = "resources/" + path;
+        this.properties = new HashMap();
+        if (!Files.exists(path) || !Files.isFile(path)) return;
+        String[] lines = Strings.split(Files.readString(path), "\n");
+        int i = 0;
+        while (i < lines.length) {
+            String line = Strings.trim(lines[i]);
+            if (line.length() > 0 && !line.startsWith("#")) {
+                int eq = line.indexOf("=");
+                if (eq > 0) {
+                    this.properties.put(Strings.trim(Strings.substring(line, 0, eq)),
+                            Strings.trim(Strings.substring(line, eq + 1, line.length())));
+                }
+            }
+            i = i + 1;
+        }
+    }
+
+    public String get(String key, String fallback) {
+        Object value = this.properties.get(key);
+        if (value == null) return fallback;
+        return (String) value;
+    }
+
+    public boolean enabled() { return this.get("zdb.enabled", "true").equals("true"); }
+    public String database() { return this.get("zdb.database", "zlib"); }
+    public String url() { return this.get("zdb.url", "jdbc:zdb:memory:zlib"); }
+    public String driver() { return this.get("zdb.driver", "z.zdb.jdbc.ZdbDriver"); }
+    public String schemaFile() { return this.get("zdb.schema.file", "resources/zdb/schema.sql"); }
+}

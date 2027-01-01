@@ -1,0 +1,80 @@
+package z.util;
+
+import std.text.Strings;
+import std.lang.StringBuilder;
+
+/** 字符串工具：空值安全判断、裁剪、切分、拼接与大小写处理。 */
+public class StringUtil {
+    public static boolean isEmpty(String s) {
+        return s == null || Strings.trim(s).length() == 0;
+    }
+
+    public static boolean isBlank(String s) {
+        return isEmpty(s);
+    }
+
+    public static String trim(String s) {
+        return s == null ? "" : Strings.trim(s);
+    }
+
+    public static String orDefault(String s, String fallback) {
+        return isEmpty(s) ? fallback : s;
+    }
+
+    public static boolean equals(String a, String b) {
+        if (a == null) return b == null;
+        return a.equals(b);
+    }
+
+    public static boolean startsWith(String s, String prefix) {
+        return s != null && prefix != null && Strings.startsWith(s, prefix);
+    }
+
+    public static boolean endsWith(String s, String suffix) {
+        return s != null && suffix != null && Strings.endsWith(s, suffix);
+    }
+
+    public static int indexOf(String s, String needle) {
+        return s == null || needle == null ? -1 : Strings.indexOf(s, needle);
+    }
+
+    public static boolean contains(String s, String needle) {
+        return indexOf(s, needle) >= 0;
+    }
+
+    public static String substring(String s, int from, int to) {
+        return s == null ? "" : Strings.substring(s, from, to);
+    }
+
+    public static String replace(String s, String from, String to) {
+        return s == null ? "" : Strings.replace(s, from, to);
+    }
+
+    public static String lower(String s) {
+        return s == null ? "" : Strings.lower(s);
+    }
+
+    public static String upper(String s) {
+        return s == null ? "" : Strings.upper(s);
+    }
+
+    public static String[] split(String s, String sep) {
+        return s == null ? new String[0] : Strings.split(s, sep);
+    }
+
+    public static String join(String sep, String[] parts) {
+        if (parts == null || parts.length == 0) return "";
+        StringBuilder sb = new StringBuilder();
+        int i = 0;
+        while (i < parts.length) {
+            if (i > 0) sb.append(sep);
+            sb.append(parts[i]);
+            i = i + 1;
+        }
+        return sb.toString();
+    }
+
+    public static String concat(String a, String b) {
+        return (a == null ? "" : a).concat(b == null ? "" : b);
+    }
+}

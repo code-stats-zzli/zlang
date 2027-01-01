@@ -1,0 +1,55 @@
+package z.zdb;
+
+import z.zdb.api.Database;
+import z.zdb.api.ResultSet;
+import z.zdb.api.Session;
+import z.zdb.cli.Repl;
+import std.util.ArrayList;
+
+/**
+ * Z 内存数据库引擎门面：一个 ZdbEngine 对应一个独立内存库与会话。
+ * 与 code-stats-dev ZdbEngine 语义一致，底层完全由 Z 源码实现。
+ */
+public class ZdbEngine {
+    private Database database;
+    private Session session;
+
+    private ZdbEngine(Database database) {
+        this.database = database;
+        this.session = database.createSession();
+    }
+
+    public static ZdbEngine openInMemory() {
+        return new ZdbEngine(Database.openInMemory());
+    }
+
+    public Database database() { return this.database; }
+    public Session session() { return this.session; }
+    public boolean inTransaction() { return this.session.inTransaction(); }
+
+    public ArrayList execute(String sql) {
+        return this.session.executeAll(sql);
+    }
+
+    public ResultSet executeOne(String sql) {
+        return this.session.execute(sql);
+    }
+
+    public void executeAndPrint(String sql) {
+        ArrayList results = this.execute(sql);
+        int i = 0;
+        while (i < results.size()) {
+            Repl.printResult((ResultSet) results.get(i));
+            i = i + 1;
+        }
+    }
+
+    public void close() {
+        this.session.close();
+        this.database.close();
+    }
+
+    public static String version() {
+        return Zdb.VERSION;
+    }
+}

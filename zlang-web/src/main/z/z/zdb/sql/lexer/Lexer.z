@@ -1,0 +1,157 @@
+package z.zdb.sql.lexer;
+
+import z.zdb.common.ZdbException;
+import std.lang.StringBuilder;
+import std.text.Strings;
+
+/** 手写单字符前瞻词法分析器：标识符/关键字、整数、单引号字符串、比较符与注释。 */
+public class Lexer {
+    private String sql;
+    private int pos;
+
+    public Lexer(String sql) {
+        this.sql = sql == null ? "" : sql;
+        this.pos = 0;
+    }
+
+    public Token next() {
+        this.skipIgnored();
+        int start = this.pos;
+        if (this.pos >= this.sql.length()) return new Token(TokenType.EOF, "<EOF>", start);
+        char c = this.sql.charAt(this.pos);
+        if (this.isLetter(c) || c == '_') return this.readWord();
+        if (c >= '0' && c <= '9') return this.readNumber();
+        if (c == '\'') return this.readString();
+        if (c == '"') return this.readQuotedIdent();
+        this.pos = this.pos + 1;
+        if (c == '(') return new Token(TokenType.LPAREN, "(", start);
+        if (c == ')') return new Token(TokenType.RPAREN, ")", start);
+        if (c == ',') return new Token(TokenType.COMMA, ",", start);
+        if (c == '*') return new Token(TokenType.STAR, "*", start);
+        if (c == ';') return new Token(TokenType.SEMI, ";", start);
+        if (c == '=') return new Token(TokenType.EQ, "=", start);
+        if (c == '<') {
+            if (this.nextChar() == '=') { this.pos = this.pos + 1; return new Token(TokenType.LE, "<=", start); }
+            if (this.nextChar() == '>') { this.pos = this.pos + 1; return new Token(TokenType.NE, "<>", start); }
+            return new Token(TokenType.LT, "<", start);
+        }
+        if (c == '>') {
+            if (this.nextChar() == '=') { this.pos = this.pos + 1; return new Token(TokenType.GE, ">=", start); }
+            return new Token(TokenType.GT, ">", start);
+        }
+        if (c == '!') {
+            if (this.nextChar() == '=') { this.pos = this.pos + 1; return new Token(TokenType.NE, "!=", start); }
+            throw this.error(start, "孤立的 '!'，是否想写 '!=' ?");
+        }
+        throw this.error(start, "无法识别的字符: '" + c + "'");
+    }
+
+    private Token readWord() {
+        int start = this.pos;
+        while (this.pos < this.sql.length()) {
+            char c = this.sql.charAt(this.pos);
+            if (this.isLetter(c) || (c >= '0' && c <= '9') || c == '_') this.pos = this.pos + 1;
+            else break;
+        }
+        String word = this.sql.substring(start, this.pos);
+        String upper = word.toUpper();
+        if (this.isKeyword(upper)) return new Token(TokenType.KEYWORD, upper, start);
+        return new Token(TokenType.IDENT, word, start);
+    }
+
+    private Token readNumber() {
+        int start = this.pos;
+        while (this.pos < this.sql.length()) {
+            char c = this.sql.charAt(this.pos);
+            if (c >= '0' && c <= '9') this.pos = this.pos + 1;
+            else break;
+        }
+        return new Token(TokenType.INT_LIT, this.sql.substring(start, this.pos), start);
+    }
+
+    private Token readString() {
+        int start = this.pos;
+        this.pos = this.pos + 1;
+        StringBuilder sb = new StringBuilder();
+        boolean closed = false;
+        while (this.pos < this.sql.length()) {
+            char c = this.sql.charAt(this.pos);
+            this.pos = this.pos + 1;
+            if (c == '\'') {
+                if (this.pos < this.sql.length() && this.sql.charAt(this.pos) == '\'') {
+                    sb.appendChar('\'');
+                    this.pos = this.pos + 1;
+                } else {
+                    closed = true;
+                    break;
+                }
+            } else {
+                sb.appendChar(c);
+            }
+        }
+        if (!closed) throw this.error(start, "字符串字面量没有闭合的单引号");
+        return new Token(TokenType.STR_LIT, sb.toString(), start);
+    }
+
+    private Token readQuotedIdent() {
+        int start = this.pos;
+        this.pos = this.pos + 1;
+        int end = this.pos;
+        while (end < this.sql.length() && this.sql.charAt(end) != '"') end = end + 1;
+        if (end >= this.sql.length()) throw this.error(start, "双引号标识符没有闭合");
+        String text = this.sql.substring(this.pos, end);
+        this.pos = end + 1;
+        return new Token(TokenType.IDENT, text, start);
+    }
+
+    private void skipIgnored() {
+        while (this.pos < this.sql.length()) {
+            char c = this.sql.charAt(this.pos);
+            if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
+                this.pos = this.pos + 1;
+            } else if (c == '-' && this.peek() == '-') {
+                int nl = Strings.indexOf(Strings.substring(this.sql, this.pos + 2), "\n");
+                this.pos = nl < 0 ? this.sql.length() : this.pos + 2 + nl + 1;
+            } else if (c == '/' && this.peek() == '*') {
+                int end = Strings.indexOf(Strings.substring(this.sql, this.pos + 2), "*/");
+                this.pos = end < 0 ? this.sql.length() : this.pos + 2 + end + 2;
+            } else {
+                break;
+            }
+        }
+    }
+
+    private char peek() {
+        return this.pos + 1 < this.sql.length() ? this.sql.charAt(this.pos + 1) : '\0';
+    }
+
+    /** next() 已消费当前字符，此处读取紧随其后的字符用于识别 >= / <= / <> / !=。 */
+    private char nextChar() {
+        return this.pos < this.sql.length() ? this.sql.charAt(this.pos) : '\0';
+    }
+
+    private boolean isLetter(char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+    }
+
+    private boolean isKeyword(String word) {
+        return word.equals("CREATE") || word.equals("TABLE") || word.equals("INSERT")
+            || word.equals("INTO") || word.equals("VALUES") || word.equals("SELECT")
+            || word.equals("FROM") || word.equals("WHERE") || word.equals("UPDATE")
+            || word.equals("SET") || word.equals("DELETE") || word.equals("PRIMARY")
+            || word.equals("KEY") || word.equals("AND") || word.equals("OR")
+            || word.equals("NOT") || word.equals("INT") || word.equals("INTEGER")
+            || word.equals("BIGINT") || word.equals("VARCHAR") || word.equals("BOOLEAN")
+            || word.equals("BOOL") || word.equals("STRING") || word.equals("BEGIN")
+            || word.equals("COMMIT") || word.equals("ROLLBACK") || word.equals("COUNT")
+            || word.equals("AS") || word.equals("TRUE") || word.equals("FALSE")
+            || word.equals("NULL") || word.equals("IF") || word.equals("EXISTS")
+            || word.equals("ORDER") || word.equals("BY") || word.equals("ASC")
+            || word.equals("DESC") || word.equals("LIMIT") || word.equals("OFFSET")
+            || word.equals("IS");
+    }
+
+    private ZdbException error(int pos, String message) {
+        return new ZdbException("词法错误 @ " + pos + ": " + message);
+    }
+}

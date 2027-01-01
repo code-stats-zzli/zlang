@@ -1,0 +1,23 @@
+package z.tomcat.servlet;
+
+import z.tomcat.connector.Request;
+import z.tomcat.session.HttpSession;
+import z.tomcat.session.SessionManager;
+import std.util.HashMap;
+
+/** Servlet 风格请求对象，在 HTTP Request 之上提供会话绑定。 */
+public class HttpServletRequest extends Request {
+    private HttpSession session;
+
+    public HttpServletRequest(String method, String target, HashMap<String, String> headers, String body) {
+        super(method, target, headers, body);
+        this.session = null;
+    }
+
+    public HttpSession getSession(SessionManager manager, boolean create) {
+        if (this.session == null) {
+            this.session = manager.getSession(this.cookie("ZSESSIONID"), create);
+        }
+        return this.session;
+    }
+}

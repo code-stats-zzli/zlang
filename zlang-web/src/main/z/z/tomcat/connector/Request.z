@@ -1,0 +1,85 @@
+package z.tomcat.connector;
+
+import z.util.StringUtil;
+import z.util.UrlUtil;
+import std.json.Json;
+import std.json.JsonValue;
+import std.util.HashMap;
+
+/** HTTP 请求对象：方法、路径、查询串、请求头、Cookie、路径参数与请求体。 */
+public class Request {
+    public String method;
+    public String path;
+    public String query;
+    public String body;
+    public HashMap<String, String> headers;
+    public HashMap<String, String> params;
+    public HashMap<String, String> cookies;
+    public HashMap<String, Object> attributes;
+
+    public Request(String method, String target, HashMap<String, String> headers, String body) {
+        this.method = method;
+        this.headers = headers;
+        this.body = body == null ? "" : body;
+        this.params = new HashMap<String, String>();
+        this.cookies = UrlUtil.parseCookies(this.header("Cookie"));
+        this.attributes = new HashMap<String, Object>();
+        int q = StringUtil.indexOf(target, "?");
+        if (q < 0) {
+            this.path = target;
+            this.query = "";
+        } else {
+            this.path = StringUtil.substring(target, 0, q);
+            this.query = StringUtil.substring(target, q + 1, target.length());
+        }
+        HashMap<String, String> queryParams = UrlUtil.parseQuery(this.query);
+        String[] keys = z.util.MapUtil.keysAsStrings(queryParams);
+        int i = 0;
+        while (i < keys.length) {
+            this.params.put(keys[i], queryParams.get(keys[i]));
+            i = i + 1;
+        }
+        String contentType = this.header("Content-Type");
+        if (contentType != null && StringUtil.contains(contentType.toLower(), "application/x-www-form-urlencoded")) {
+            HashMap<String, String> form = UrlUtil.parseQuery(this.body);
+            keys = z.util.MapUtil.keysAsStrings(form);
+            i = 0;
+            while (i < keys.length) {
+                this.params.put(keys[i], form.get(keys[i]));
+                i = i + 1;
+            }
+        }
+    }
+
+    public String header(String name) {
+        return z.util.MapUtil.str(this.headers, name, "");
+    }
+
+    public String param(String name) {
+        return z.util.MapUtil.str(this.params, name, "");
+    }
+
+    public String param(String name, String fallback) {
+        return z.util.MapUtil.str(this.params, name, fallback);
+    }
+
+    public String cookie(String name) {
+        return z.util.MapUtil.str(this.cookies, name, "");
+    }
+
+    public JsonValue json() {
+        return Json.parse(this.body);
+    }
+
+    public String pathVar(HashMap<String, String> vars, String name) {
+        return z.util.MapUtil.str(vars, name, "");
+    }
+
+    public String remoteAddress() {
+        return this.header("X-Forwarded-For");
+    }
+
+    public String requestUri() {
+        return this.path;
+    }
+}

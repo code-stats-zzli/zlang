@@ -1,0 +1,13 @@
+package z.spring.annotation;
+
+import std.lang.annotation.Retention;
+import std.lang.annotation.RetentionPolicy;
+import std.lang.annotation.Target;
+import std.lang.annotation.ElementType;
+
+/** 轻量 Spring 注解：GetMapping。 */
+@Retention(RetentionPolicy.RUNTIME)
+@Target({ElementType.METHOD})
+public @interface GetMapping {
+    String value() default "";
+}

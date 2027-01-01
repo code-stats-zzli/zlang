@@ -1,0 +1,106 @@
+package z.demo.business;
+
+import z.spring.annotation.Autowired;
+import z.spring.annotation.GetMapping;
+import z.spring.annotation.PostMapping;
+import z.spring.annotation.RequestMapping;
+import z.spring.annotation.RestController;
+import z.tomcat.connector.Request;
+import z.tomcat.connector.Response;
+import z.util.JsonBuilder;
+import z.util.JsonUtil;
+import std.json.JsonValue;
+import std.lang.StringBuilder;
+import std.util.HashMap;
+
+/**
+ * 任务业务 HTTP 接口，贯通 Controller → Service → @Mapper → JdbcTemplate → 连接池 → JDBC → zdb。
+ *
+ * <pre>
+ * GET    /api/tasks               列表（可选 status、limit）
+ * GET    /api/tasks/summary       状态统计与连接池状态
+ * GET    /api/tasks/{id}          单条详情
+ * POST   /api/tasks               创建任务
+ * POST   /api/tasks/{id}/complete 完成任务（可带 note）
+ * DELETE /api/tasks/{id}          删除任务
+ * </pre>
+ */
+@RestController
+@RequestMapping("/api/tasks")
+public class TaskController {
+    @Autowired
+    private TaskService service;
+
+    public TaskService service() { return this.service; }
+
+    @GetMapping("")
+    public Response list(Request request, HashMap<String, String> vars) {
+        String status = request.param("status", "");
+        int limit = Integer.parseInt(request.param("limit", "20"));
+        ArrayList items = this.service.list(status, limit);
+        return Response.json(JsonUtil.wrapOk("items", TaskController.itemsJson(items)));
+    }
+
+    @GetMapping("/summary")
+    public Response summary(Request request, HashMap<String, String> vars) {
+        return Response.json(JsonUtil.wrapOk("summary", this.service.summary()));
+    }
+
+    @GetMapping("/{id}")
+    public Response get(Request request, HashMap<String, String> vars) {
+        int id = Integer.parseInt(request.pathVar(vars, "id"));
+        return Response.json(JsonUtil.wrapOk("task", TaskController.taskJson(this.service.get(id))));
+    }
+
+    @PostMapping("")
+    public Response create(Request request, HashMap<String, String> vars) {
+        JsonValue body = request.json();
+        TaskItem item = new TaskItem();
+        item.id = JsonUtil.intOf(body, "id", 0);
+        item.title = JsonUtil.str(body, "title", "");
+        item.status = JsonUtil.str(body, "status", "open");
+        item.priority = JsonUtil.intOf(body, "priority", 3);
+        item.ownerName = JsonUtil.str(body, "ownerName", "");
+        item.note = body.field("note").isNull() ? null : JsonUtil.str(body, "note", "");
+        return Response.json(JsonUtil.wrapOk("task", TaskController.taskJson(this.service.create(item))));
+    }
+
+    @PostMapping("/{id}/complete")
+    public Response complete(Request request, HashMap<String, String> vars) {
+        int id = Integer.parseInt(request.pathVar(vars, "id"));
+        JsonValue body = request.json();
+        String note = body.field("note").isNull() ? null : JsonUtil.str(body, "note", "");
+        return Response.json(JsonUtil.wrapOk("task", TaskController.taskJson(this.service.complete(id, note))));
+    }
+
+    @RequestMapping(value = "/{id}", method = "DELETE")
+    public Response delete(Request request, HashMap<String, String> vars) {
+        int id = Integer.parseInt(request.pathVar(vars, "id"));
+        boolean removed = this.service.remove(id);
+        return Response.json(new JsonBuilder().bool("ok", true)
+                .bool("removed", removed).number("id", id).build());
+    }
+
+    public static String taskJson(TaskItem item) {
+        if (item == null) return "null";
+        return new JsonBuilder()
+                .number("id", item.id)
+                .field("title", item.title)
+                .field("status", item.status)
+                .number("priority", item.priority)
+                .field("ownerName", item.ownerName)
+                .raw("note", item.note == null ? "null" : JsonUtil.quote(item.note))
+                .build();
+    }
+
+    public static String itemsJson(ArrayList items) {
+        StringBuilder sb = StringBuilder.of("[");
+        int i = 0;
+        while (i < items.size()) {
+            if (i > 0) sb.append(",");
+            sb.append(TaskController.taskJson((TaskItem) items.get(i)));
+            i = i + 1;
+        }
+        return sb.append("]").toString();
+    }
+}

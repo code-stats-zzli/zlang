@@ -1,0 +1,63 @@
+package z.spring.mybatis.proxy;
+
+import z.spring.jdbc.JdbcTemplate;
+import z.util.ReflectUtil;
+import z.util.StringUtil;
+import std.reflect.Annotations;
+import std.util.ArrayList;
+import std.util.HashMap;
+
+extern Object reflect.proxy(String interfaceName, Object handler);
+
+/** @Mapper 接口动态代理注册表：与 IOC 容器协作，按接口名提供代理单例。 */
+public class MapperRegistry {
+    private static HashMap proxies = new HashMap();
+
+    public static Object register(String className) {
+        Object existing = proxies.get(className);
+        if (existing != null) return existing;
+        Object proxy = reflect.proxy(className,
+                new MapperProxy(className, new JdbcTemplate()));
+        proxies.put(className, proxy);
+        return proxy;
+    }
+
+    public static Object getBean(String className) {
+        return register(className);
+    }
+
+    public static boolean isMapper(String className) {
+        return Annotations.hasClass(className, "Mapper")
+                || Annotations.hasClass(className, "z.spring.mybatis.annotation.Mapper");
+    }
+
+    public static String[] scan(String basePackage) {
+        ArrayList found = new ArrayList();
+        String[] packages = StringUtil.split(basePackage == null ? "" : basePackage, ",");
+        String[] classes = ReflectUtil.loadedClasses();
+        int i = 0;
+        while (i < classes.length) {
+            String name = classes[i];
+            if (MapperRegistry.isMapper(name) && inPackages(name, packages)) found.add(name);
+            i = i + 1;
+        }
+        String[] out = new String[found.size()];
+        i = 0;
+        while (i < out.length) { out[i] = String.valueOf(found.get(i)); i = i + 1; }
+        return out;
+    }
+
+    private static boolean inPackages(String className, String[] prefixes) {
+        int i = 0;
+        while (i < prefixes.length) {
+            String p = prefixes[i];
+            if (p.length() > 0 && className.startsWith(p)) return true;
+            i = i + 1;
+        }
+        return false;
+    }
+
+    public static int size() {
+        return proxies.size();
+    }
+}

@@ -1,0 +1,9 @@
+package z.spring.beans.factory;
+
+/** IoC Bean 工厂契约。 */
+public interface BeanFactory {
+    Object getBean(String name);
+    Object getBeanByType(String className);
+    boolean containsBean(String name);
+    String[] beanNames();
+}

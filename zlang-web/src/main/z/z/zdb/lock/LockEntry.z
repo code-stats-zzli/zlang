@@ -1,0 +1,12 @@
+package z.zdb.lock;
+
+/** 表级锁条目：记录持有锁的事务 ID 与锁模式。 */
+public class LockEntry {
+    public int owner;
+    public int mode;
+
+    public LockEntry(int owner, int mode) {
+        this.owner = owner;
+        this.mode = mode;
+    }
+}

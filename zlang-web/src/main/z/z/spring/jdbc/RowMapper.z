@@ -1,0 +1,8 @@
+package z.spring.jdbc;
+
+import std.util.HashMap;
+
+/** 行映射契约：把一行列名→值映射为业务对象，对齐 JdbcTemplate.RowMapper。 */
+public interface RowMapper {
+    Object mapRow(HashMap row);
+}

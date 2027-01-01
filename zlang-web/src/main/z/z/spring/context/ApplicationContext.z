@@ -1,0 +1,12 @@
+package z.spring.context;
+
+import z.spring.beans.factory.DefaultListableBeanFactory;
+
+/** Spring 应用上下文契约。 */
+public interface ApplicationContext {
+    Object getBean(String name);
+    Object getBeanByType(String className);
+    boolean containsBean(String name);
+    String[] beanNames();
+    DefaultListableBeanFactory beanFactory();
+}

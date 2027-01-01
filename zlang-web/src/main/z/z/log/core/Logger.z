@@ -1,0 +1,128 @@
+package z.log.core;
+
+import z.log.Level;
+import z.log.LoggerFactory;
+import z.log.appender.Appender;
+import z.log.config.LoggerConfig;
+import std.time.Time;
+import std.util.ArrayList;
+
+extern void io.err(String text);
+
+/** 命名 Logger：按 log-config.xml 继承级别与输出器，支持 additivity、{} 占位与异常文本。 */
+public class Logger {
+    private String name;
+
+    public Logger(String name) {
+        this.name = name;
+    }
+
+    public String name() { return this.name; }
+
+    private LoggerConfig config() {
+        return LoggerFactory.configuration().getLoggerConfig(this.name);
+    }
+
+    public int level() {
+        return this.config().level;
+    }
+
+    public void setLevel(int level) {
+        this.config().level = level;
+    }
+
+    public boolean isTraceEnabled() { return this.isEnabled(Level.TRACE); }
+    public boolean isDebugEnabled() { return this.isEnabled(Level.DEBUG); }
+    public boolean isInfoEnabled()  { return this.isEnabled(Level.INFO); }
+    public boolean isWarnEnabled()  { return this.isEnabled(Level.WARN); }
+    public boolean isErrorEnabled() { return this.isEnabled(Level.ERROR); }
+
+    public boolean isEnabled(int level) {
+        LoggerConfig cfg = this.config();
+        if (cfg == null || cfg.level == Level.OFF) return false;
+        return Level.isGreaterOrEqual(level, cfg.level);
+    }
+
+    public void trace(String msg) { this.log(Level.TRACE, msg, ""); }
+    public void debug(String msg) { this.log(Level.DEBUG, msg, ""); }
+    public void info(String msg)  { this.log(Level.INFO, msg, ""); }
+    public void warn(String msg)  { this.log(Level.WARN, msg, ""); }
+    public void error(String msg) { this.log(Level.ERROR, msg, ""); }
+
+    public void trace(String format, String a) { this.log(Level.TRACE, formatMessage(format, a), ""); }
+    public void debug(String format, String a) { this.log(Level.DEBUG, formatMessage(format, a), ""); }
+    public void info(String format, String a)  { this.log(Level.INFO, formatMessage(format, a), ""); }
+    public void warn(String format, String a)  { this.log(Level.WARN, formatMessage(format, a), ""); }
+    public void trace(String format, String a, String b) {
+        this.log(Level.TRACE, formatMessage(formatMessage(format, a), b), "");
+    }
+    public void debug(String format, String a, String b) {
+        this.log(Level.DEBUG, formatMessage(formatMessage(format, a), b), "");
+    }
+    public void info(String format, String a, String b) {
+        this.log(Level.INFO, formatMessage(formatMessage(format, a), b), "");
+    }
+    public void warn(String format, String a, String b) {
+        this.log(Level.WARN, formatMessage(formatMessage(format, a), b), "");
+    }
+    public void error(String format, String a, String b) {
+        this.log(Level.ERROR, formatMessage(formatMessage(format, a), b), "");
+    }
+    public void error(String message, String throwableText) {
+        this.log(Level.ERROR, message, throwableText);
+    }
+
+    public void log(int level, String message, String throwableText) {
+        LoggerConfig cfg = this.config();
+        if (cfg == null || cfg.level == Level.OFF) return;
+        if (!Level.isGreaterOrEqual(level, cfg.level)) return;
+
+        LogEvent event = new LogEvent(Time.now(), level, this.name,
+                message, Time.threadName(), throwableText);
+        this.dispatch(cfg, event);
+        if (cfg.additive && !cfg.name.equals("ROOT")) {
+            String parentName = this.name;
+            int dot = parentName.lastIndexOf(".");
+            parentName = dot > 0 ? parentName.substring(0, dot) : "ROOT";
+            if (!parentName.equals(this.name)) {
+                LoggerFactory.getLogger(parentName).dispatchOnly(level, event);
+            }
+        }
+    }
+
+    private void dispatchOnly(int level, LogEvent event) {
+        LoggerConfig cfg = this.config();
+        if (cfg == null || cfg.level == Level.OFF) return;
+        if (!Level.isGreaterOrEqual(level, cfg.level)) return;
+        this.dispatch(cfg, event);
+        if (cfg.additive && !cfg.name.equals("ROOT")) {
+            String parentName = this.name;
+            int dot = parentName.lastIndexOf(".");
+            parentName = dot > 0 ? parentName.substring(0, dot) : "ROOT";
+            if (!parentName.equals(this.name)) {
+                LoggerFactory.getLogger(parentName).dispatchOnly(level, event);
+            }
+        }
+    }
+
+    private void dispatch(LoggerConfig cfg, LogEvent event) {
+        ArrayList appenders = cfg.appenders;
+        int i = 0;
+        while (i < appenders.size()) {
+            Appender appender = (Appender) appenders.get(i);
+            try {
+                appender.doAppend(event);
+            } catch (Exception e) {
+                io.err("[ZLog] appender failed: " + e.getMessage());
+            }
+            i = i + 1;
+        }
+    }
+
+    private static String formatMessage(String format, String value) {
+        if (format == null) return "";
+        int idx = format.indexOf("{}");
+        if (idx < 0) return format + " " + value;
+        return format.substring(0, idx) + value + format.substring(idx + 2, format.length());
+    }
+}

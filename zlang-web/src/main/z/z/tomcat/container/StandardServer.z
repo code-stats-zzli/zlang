@@ -1,0 +1,8 @@
+package z.tomcat.container;
+
+/** 顶层 Server 容器：持有若干 Service。 */
+public class StandardServer extends ContainerBase {
+    public StandardServer() {
+        super("Catalina");
+    }
+}

@@ -1,0 +1,57 @@
+package z.demo.controller;
+
+import z.demo.DemoService;
+import z.spring.annotation.Autowired;
+import z.spring.annotation.GetMapping;
+import z.spring.annotation.PostMapping;
+import z.spring.annotation.RestController;
+import z.tomcat.connector.Request;
+import z.tomcat.connector.Response;
+import std.util.HashMap;
+
+/** 工作目录浏览、项目运行与常驻交互式进程控制。 */
+@RestController
+public class WorkspaceController {
+    @Autowired
+    private DemoService demo;
+
+    @GetMapping("/api/workspace/tree")
+    public Response tree(Request request, HashMap<String, String> vars) {
+        return Response.json(this.demo.unwrap("workspace/tree", "{}", "workspace"));
+    }
+
+    @PostMapping("/api/workspace/file")
+    public Response file(Request request, HashMap<String, String> vars) {
+        return Response.json(this.demo.unwrap("workspace/file", this.demo.body(request), "file"));
+    }
+
+    @GetMapping("/api/workspace/run-targets")
+    public Response runTargets(Request request, HashMap<String, String> vars) {
+        return Response.json(this.demo.unwrap("workspace/run-targets", "{}", "targets"));
+    }
+
+    @PostMapping("/api/workspace/run")
+    public Response run(Request request, HashMap<String, String> vars) {
+        return Response.json(this.demo.withSession("workspace/run", request));
+    }
+
+    @PostMapping("/api/workspace/run-source")
+    public Response runSource(Request request, HashMap<String, String> vars) {
+        return Response.json(this.demo.withSession("workspace/run-source", request));
+    }
+
+    @PostMapping("/api/workspace/stop")
+    public Response stop(Request request, HashMap<String, String> vars) {
+        return Response.json(this.demo.unwrap("workspace/stop", this.demo.body(request), "process"));
+    }
+
+    @PostMapping("/api/workspace/interactive")
+    public Response interactive(Request request, HashMap<String, String> vars) {
+        return Response.json(this.demo.withSession("workspace/interactive", request));
+    }
+
+    @PostMapping("/api/workspace/send")
+    public Response send(Request request, HashMap<String, String> vars) {
+        return Response.json(this.demo.unwrap("workspace/send", this.demo.body(request), "sent"));
+    }
+}

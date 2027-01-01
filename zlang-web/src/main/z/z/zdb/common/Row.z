@@ -1,0 +1,63 @@
+package z.zdb.common;
+
+/** 行数据：按 Schema 列顺序保存 Value，支持按下标/列名读写与复制。 */
+public class Row {
+    private Schema schema;
+    private Value[] values;
+
+    public Row(Schema schema, Value[] values) {
+        if (values.length != schema.size()) {
+            throw new ZdbException("行值数量与列数不匹配: " + values.length + " vs " + schema.size());
+        }
+        this.schema = schema;
+        this.values = values;
+        int i = 0;
+        while (i < values.length) {
+            this.values[i] = values[i].castTo(schema.column(i).type());
+            i = i + 1;
+        }
+    }
+
+    public Schema schema() { return this.schema; }
+    public int size() { return this.values.length; }
+
+    public Value get(int index) { return this.values[index]; }
+
+    public Value get(String name) {
+        return this.values[this.schema.indexOf(name)];
+    }
+
+    public void set(int index, Value value) {
+        this.values[index] = value.castTo(this.schema.column(index).type());
+    }
+
+    public void set(String name, Value value) {
+        this.set(this.schema.indexOf(name), value);
+    }
+
+    public Value key() {
+        int pk = this.schema.primaryKeyIndex();
+        if (pk < 0) throw new ZdbException("表没有主键: " + this.schema.tableName());
+        return this.values[pk];
+    }
+
+    public Row copy() {
+        Value[] copy = new Value[this.values.length];
+        int i = 0;
+        while (i < copy.length) {
+            copy[i] = this.values[i];
+            i = i + 1;
+        }
+        return new Row(this.schema, copy);
+    }
+
+    public String[] displayValues() {
+        String[] out = new String[this.values.length];
+        int i = 0;
+        while (i < out.length) {
+            out[i] = this.values[i].display();
+            i = i + 1;
+        }
+        return out;
+    }
+}

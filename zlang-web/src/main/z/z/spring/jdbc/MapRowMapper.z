@@ -1,0 +1,10 @@
+package z.spring.jdbc;
+
+import std.util.HashMap;
+
+/** 把结果行直接映射为 HashMap（列名→值），对应 JdbcTemplate.queryForMapList。 */
+public class MapRowMapper implements RowMapper {
+    public Object mapRow(HashMap row) {
+        return row;
+    }
+}
