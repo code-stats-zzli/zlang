@@ -7,7 +7,7 @@
     <parent>
         <groupId>dev.zlang</groupId>
         <artifactId>zlang-parent</artifactId>
-        <version>0.9.2-beta</version>
+        <version>0.9.3-beta</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
 
@@ -25,7 +25,7 @@
     </dependencies>
 
     <build>
-        <!-- 发行包命名带组织标识与版本：dev.zlang-zlang-core-0.9.2-beta.jar -->
+        <!-- 发行包命名带组织标识与版本：dev.zlang-zlang-core-0.9.3-beta.jar -->
         <finalName>${project.groupId}-${project.artifactId}-${project.version}</finalName>
         <plugins>
             <plugin>
@@ -66,7 +66,7 @@
                     </execution>
                 </executions>
             </plugin>
-            <!-- 可执行 fat jar：java -jar dev.zlang-zlang-core-0.9.2-beta.jar 走统一启动器 -->
+            <!-- 可执行 fat jar：java -jar dev.zlang-zlang-core-0.9.3-beta.jar 走统一启动器 -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-jar-plugin</artifactId>

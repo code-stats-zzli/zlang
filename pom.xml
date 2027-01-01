@@ -15,7 +15,7 @@
 
     <groupId>dev.zlang</groupId>
     <artifactId>zlang-parent</artifactId>
-    <version>0.9.2-beta</version>
+    <version>0.9.3-beta</version>
     <packaging>pom</packaging>
     <name>Z Language Parent</name>
     <description>Z 语言内核 + 统一数据引擎(zdb) + Spring Boot Web 演示，父子多模块工程</description>
@@ -23,6 +23,7 @@
     <modules>
         <module>zlang-core</module>
         <module>zlang-web</module>
+        <module>web</module>
     </modules>
 
     <properties>
