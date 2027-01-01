@@ -15,7 +15,8 @@
 
     <!-- ② 滚动文件：logs/app.log，父目录自动创建 -->
     <appender name="FILE" class="z.log.appender.RollingFileAppender">
-        <param name="file" value="${user.dir}/logs/app.log"/>
+        <!-- 相对 Z 引擎 fs-root 沙箱解析，避免 IDEA 以仓库根为工作目录时越出授权目录 -->
+        <param name="file" value="logs/app.log"/>
         <param name="maxFileSize" value="10MB"/>
         <param name="maxBackupIndex" value="5"/>
         <layout class="z.log.layout.PatternLayout">
