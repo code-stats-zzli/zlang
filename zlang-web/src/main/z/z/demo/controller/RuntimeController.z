@@ -18,7 +18,7 @@ public class RuntimeController {
 
     @PostMapping("/api/completions")
     public Response completions(Request request, HashMap<String, String> vars) {
-        return Response.json(this.demo.withSession("completions", request));
+        return Response.json(this.demo.unwrap("completions", this.demo.body(request), "items"));
     }
 
     @GetMapping("/api/status")
