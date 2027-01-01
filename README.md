@@ -16,21 +16,22 @@
 ![Z 测试](https://img.shields.io/badge/Z%20tests-61%20passed-brightgreen)
 ![License](https://img.shields.io/badge/License-Apache--2.0-blue)
 
-## 当前版本（v0.9.2-beta）：定位与能力
+## 当前版本（v0.9.3-beta）：定位与能力
 
 **定位**：Z 语言（事务型静态语言，TSL）公开测试版，**当前由 Java 8 实现内核与运行时**。它不是「Java 的脚本规则引擎」，而是一门可独立运行、可嵌入宿主、可在运行中安全演化的静态类型语言内核。当前版本聚焦把「静态校验 + 事务化在线改类 + 嵌入式运行」这条主链路做通、做实、可验证。
 
 | 维度 | 当前版本已实现 |
 | --- | --- |
-| 语言内核 | 8 种基础类型、类 / 接口 / 继承 / 泛型 / 受检异常 / Lambda / 注解；`Parser + Sema` 静态类型检查；214 个 Z 源码标准类内嵌于单个 `z.jar`（零第三方依赖） |
-| 双执行路径 | 源码直跑（`Interpreter`）与编译执行（`Compiler → ZBC3 v9 → Vm`）共享同一 `ObjectTable`，结果一致 |
+| 语言内核 | 8 种基础类型、类 / 接口 / 继承 / 泛型 / 受检异常 / Lambda / 注解；`Parser + Sema` 静态类型检查；216 个 Z 源码标准类内嵌于单个 `z.jar`（零第三方依赖） |
+| 双执行路径 | 源码直跑（`Interpreter`）与编译执行（`Compiler → ZBC3 v10 → Vm`）共享同一 `ObjectTable`，结果一致 |
 | 事务型静态语言（TSL） | 类定义、方法体源码与对象堆同处 SQL 数据平面；`BEGIN/COMMIT/ROLLBACK` 严格快照事务 + WAL + 快照恢复；`COMMIT` 前全量静态校验，失败一键回滚，老对象 OID 与字段值不变、服务不重启 |
 | 嵌入式与 Spring | `ZEmbed` 统一 `inMemory()` / `persistent(Path)`，支持多套独立实例；启动 SQL 初始化类与固定 `@1` 对象，HTTP 接口拿到带类信息的对象后手动调用，SQL 改类后同一对象直接执行新代码 |
-| 数据平面与 Web | Z + SQL 一体终端、运行态源码树、堆关系图；`zdb` 内存关系表与 JDBC 桥接；Spring Boot Web 演示台「内嵌」页签 11 步一键演示 + AST 多类持有树 |
+| 数据平面与 Web | Z + SQL 一体终端、运行态源码树、堆关系图；`zdb` 内存关系表与 JDBC 桥接；Web 三场景演示台：① Java 内嵌脚本、② 内嵌 Spring REST 边界、③ 纯 Z 服务自己（zweb）；11 步一键演示 + AST 多类持有树（[真实截图与复现](docs/THREE-SCENARIOS.md)） |
 | Java 8 及以下 jar 加载与双向互操作（TSL-J8） | `--jar` 检查、`--run-jar` 用 Z 指令执行 Java 8 及以下 jar（major ≤ 52）、`--export-java` 导出 Java 8 源码；`ZEmbed.loadJar` / `POST /embed/jar` 导入后纳入同一 `Catalog + ObjectStore`，可 SQL 事务实时改类与回滚；独立「导入 Jar」页签演示导入 → 业务 API 请求 → 改类 → 再请求 → 回滚（[支持范围与限制](#tsl-j8java-8-及以下-jar-加载支持范围与限制) · [设计说明](docs/TSL-J8-DESIGN.md)） |
-| 安全与验证 | `NativeRegistry` 173 个 `extern` 白名单，`--fs-root` / `--net` / `--process` 显式授权；291 个 JUnit（249 core + 42 web，1 skipped）+ 61 个 Z 用例通过 |
+| 三种运行形态与三个发行包 | `zlang`（内核 jar）、`web`（Spring 宿主三场景演示台）、`zweb`（z + zlib + 前端整合包，唯一 z main 入口、解压即跑 88 路由 / 18 Bean） |
+| 安全与验证 | `NativeRegistry` 173 个 `extern` 白名单，`--fs-root` / `--net` / `--process` 显式授权；291 个 JUnit（249 core + 42 web，1 skipped）+ 61 个 Z 用例 + 17 个 zlib 迁入 Z 用例通过 |
 
-**当前边界**：`v0.9.2-beta` 多数对外 API 仍为 `experimental`（见 [API 稳定性政策](docs/API-STABILITY.md)）；SQL 不支持 `JOIN` / 子查询 / `ORDER BY` / 聚合；无动态代理、FFI 与完整 Java 反射；同一持久化目录不可并发打开两套 `ZEmbed`；jar 加载仅支持 Java 8 及以下可表达子集（[TSL-J8 支持与限制](#tsl-j8java-8-及以下-jar-加载支持范围与限制)，见 [当前状态与边界](docs/PROJECT-STRUCTURE.md#当前状态与边界)）。
+**当前边界**：`v0.9.3-beta` 多数对外 API 仍为 `experimental`（见 [API 稳定性政策](docs/API-STABILITY.md)）；SQL 不支持 `JOIN` / 子查询 / `ORDER BY` / 聚合；无动态代理、FFI 与完整 Java 反射；同一持久化目录不可并发打开两套 `ZEmbed`；jar 加载仅支持 Java 8 及以下可表达子集（[TSL-J8 支持与限制](#tsl-j8java-8-及以下-jar-加载支持范围与限制)，见 [当前状态与边界](docs/PROJECT-STRUCTURE.md#当前状态与边界)）。
 
 ## 版本与语言规划
 
@@ -44,22 +45,24 @@
 | 第四阶段 | **C 实现内核与标准库** | 用 C 重写内核与标准库，去掉 JVM 依赖，提供原生级运行与独立发行形态 |
 | 第五阶段 | **通用语言** | 成为面向通用场景的编程语言，补齐跨平台工具链、包管理与生态 |
 
-> 上表是规划方向，不是已交付能力；当前可运行、可验证的产物仍为 `v0.9.2-beta` 的 Java 实现。
+> 上表是规划方向，不是已交付能力；当前可运行、可验证的产物为 `v0.9.3-beta` 的三个发行包。
 
 ## 30 秒跑起来
 
-从 [Releases](https://gitee.com/zhouzuoli/zlang/releases) 下载 `dev.zlang-zlang-core-0.9.2-beta.jar` 或 `dev.zlang-zlang-web-demo-0.9.2-beta.jar`：
+从 [Releases](https://gitee.com/zhouzuoli/zlang/releases) 下载 `v0.9.3-beta` 三个包（`zlang` / `web` / `zweb`）：
 
 ```bash
-java -jar dev.zlang-zlang-core-0.9.2-beta.jar --help
+# ① zlang 内核 CLI
+java -jar dev.zlang-zlang-core-0.9.3-beta.jar --help
 
-# zlang-web 唯一默认入口：z main（兼容 Spring 风格 application.properties 配置，不启动 Java Spring 容器）
-cd zlang-web
-bash run.sh            # 默认 z main 入口 → http://127.0.0.1:28080
-bash run-zlib.sh       # zlib 单独 z 入口（仍由 Z 引擎运行）
+# ② web 三场景演示台（8080：内嵌脚本 / 内嵌 Spring / 探测 zweb）
+java -jar dev.zlang-zlang-web-embed-0.9.3-beta.jar
+
+# ③ zweb 整合包（28080：z + zlib + 前端，唯一 z main 入口，解压即跑）
+cd zweb && bash run.sh
 ```
 
-当前 `zlang-web` 已迁入 [`zlib`](https://gitee.com/zhouzuoli/zlib) 的完整工作台与纯 Z OmniCode 原版界面，详见 [zlib 迁移到 zlang-web](docs/ZLIB-MIGRATION.md)。
+三种运行形态的真实代码、接口链路与截图见 [三场景真实演示](docs/THREE-SCENARIOS.md)；`zlang-web` 已迁入 [`zlib`](https://gitee.com/zhouzuoli/zlib) 的完整工作台与纯 Z OmniCode 原版界面，详见 [zlib 迁移到 zlang-web](docs/ZLIB-MIGRATION.md)。
 
 ![内嵌 tab：默认脚本 → SQL 改类 → 同一对象执行新代码](demos/screenshots/04-embed-live-reclass.png)
 
@@ -69,7 +72,8 @@ bash run-zlib.sh       # zlib 单独 z 入口（仍由 Z 引擎运行）
 
 | 想看什么 | 去哪里 |
 | --- | --- |
-| 当前版本定位与能力 | [v0.9.2-beta：定位与能力](#当前版本v092-beta定位与能力) |
+| 当前版本定位与能力 | [v0.9.3-beta：定位与能力](#当前版本v093-beta定位与能力) |
+| 三种运行形态真实演示 | [内嵌脚本 / 内嵌 Spring / Z 语言服务自己](docs/THREE-SCENARIOS.md) |
 | 版本与语言规划（含 C 内核远景） | [版本与语言规划](#版本与语言规划) |
 | 核心演示：Spring 内嵌实时改类 | [首要演示：内嵌 + Spring 实时改类](#首要演示内嵌--spring-实时改类接口不重启即运行新代码) |
 | Z 语法与 SQL 怎么写 | [Z 语法与 SQL 完整手册](docs/Z-SYNTAX-SQL-COOKBOOK.md) · [9 个可运行示例](examples/cookbook/) |
@@ -78,7 +82,7 @@ bash run-zlib.sh       # zlib 单独 z 入口（仍由 Z 引擎运行）
 | Java / Spring 集成 | [嵌入式 API](docs/EMBEDDED-API.md) · [ZEmbedDemo.java](examples/embed/ZEmbedDemo.java) |
 | Java 8 及以下 jar 加载（TSL-J8） | [支持范围与限制](#tsl-j8java-8-及以下-jar-加载支持范围与限制) · [设计说明](docs/TSL-J8-DESIGN.md) · [示例与测试 jar](examples/j8/README.md) |
 | 纯 Z 源码 Web 框架与能力演示 | [zlib 能力演示与推荐](#zlib-能力演示与推荐-beta-之后第一个完整的-z-内部业务框架) · [演示指南](docs/ZLIB-DEMO-GUIDE.md) |
-| 发版与产物 | [v0.9.2-beta](#发版与产物v092-beta) |
+| 发版与产物 | [v0.9.3-beta（zlang / web / zweb）](#发版与产物v093-beta) |
 | 作者与关联项目 | [作者与关联项目](#作者与关联项目) |
 | 给 AI 的索引 | [llms.txt](llms.txt)（简短索引，含全仓 raw 地址） |
 
@@ -155,22 +159,28 @@ bash run-zlib.sh       # zlib 单独 z 入口（仍由 Z 引擎运行）
 | **8** | **现代语法 + 内嵌标准库**       | 类 Java 语法与 214 个 Z 源码标准类，单 jar 开箱即用                                 | [语法示例](docs/Z-SYNTAX-SQL-COOKBOOK.md) · [详细](docs/Z-SUPERPOWERS.md) |
 | **9** | **安全边界**               | 文件与网络默认拒绝，宿主按目录/开关显式授权                                              | [详细](docs/Z-SUPERPOWERS.md)             |
 
-## 发版与产物（v0.9.2-beta）
+## 发版与产物（v0.9.3-beta）
 
-> 公开测试版（Beta），组织标识 `dev.zlang`，版本 `0.9.2-beta`（Git 标签 `v0.9.2-beta`，详见 [RELEASE-NOTES.md](RELEASE-NOTES.md)）。**内核与 Web 两个包均带组织标识与版本号**：
+> 公开测试版（Beta），组织标识 `dev.zlang`，版本 `0.9.3-beta`（Git 标签 `v0.9.3-beta`，详见 [RELEASE-NOTES.md](RELEASE-NOTES.md)）。**本次发布 `zlang` / `web` / `zweb` 三个包**：
 
-| 包（Maven 坐标） | 发行 jar | 说明 |
+| 包 | 文件 | 说明 |
 | --- | --- | --- |
-| `dev.zlang:zlang-core:0.9.2-beta` | `zlang-core/target/dev.zlang-zlang-core-0.9.2-beta.jar`（兼容别名 `z.jar`） | 零第三方依赖内核 fat jar，内嵌 214 个 Z 标准类；CLI / 嵌入式 `ZEmbed` |
-| `dev.zlang:zlang-web-demo:0.9.2-beta` | `zlang-web/target/dev.zlang-zlang-web-demo-0.9.2-beta.jar` | 唯一 z main 入口（兼容 Spring 风格 `application.properties` 配置，不启动 Java Spring 容器）；主实现位于 `zlang-web/src/main/z` + `resources/`，见 [ZLIB-MIGRATION.md](docs/ZLIB-MIGRATION.md) |
+| **zlang** `dev.zlang:zlang-core:0.9.3-beta` | `zlang-core/target/dev.zlang-zlang-core-0.9.3-beta.jar`（兼容别名 `z.jar`） | 零第三方依赖内核 fat jar，ZBC3 v10、内嵌 216 个 Z 标准类；CLI / `ZEmbed` / TSL-J8 |
+| **web** `dev.zlang:zlang-web-embed:0.9.3-beta` | `web/target/dev.zlang-zlang-web-embed-0.9.3-beta.jar` | Spring Boot 三场景演示台（8080）：内嵌脚本、内嵌 Spring、真实探测 zweb；见 [THREE-SCENARIOS.md](docs/THREE-SCENARIOS.md) |
+| **zweb** | `dist/zweb-v0.9.3-beta.zip` | z 内核 + zlib 全栈纯 Z 实现 + 前端整合包（28080），唯一 z main 入口，解压 `bash run.sh` 即跑 88 路由 / 18 Bean / 原版 OmniCode 界面 |
 
 ```bash
-# 内核 CLI
-java -jar zlang-core/target/dev.zlang-zlang-core-0.9.2-beta.jar --help
+# ① zlang 内核 CLI
+java -jar zlang-core/target/dev.zlang-zlang-core-0.9.3-beta.jar --help
 
-# zlang-web（默认 z main 入口，浏览器打开 http://127.0.0.1:28080）
-cd zlang-web && bash run.sh
+# ② web 三场景演示台（http://127.0.0.1:8080/?tab=overview）
+java -jar web/target/dev.zlang-zlang-web-embed-0.9.3-beta.jar
+
+# ③ zweb 整合包（http://127.0.0.1:28080/）
+unzip dist/zweb-v0.9.3-beta.zip && cd zweb && bash run.sh
 ```
+
+![三场景总览](demos/screenshots/v093-00-overview.png)
 
 从源码重建：`./mvnw clean verify`（产物与坐标由 [pom.xml](pom.xml) 统一定义）。
 
