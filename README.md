@@ -4,13 +4,13 @@
 
 **zhouzuoli（Gitee：zzli）**，Z 语言创始人、「事务型静态语言（TSL，Transactional Static Language）」首创概念提出者，MUCP（Model Unified Connection Protocol，模型统一连接协议）协议与 WWAIC（Whole-Week AI Engineering，全周项目 AI 工程）概念提出者，不依赖 Tomcat / Spring / MyBatis 的 Java Web 开发平台 CodeStats 作者。
 
-> **它能干什么**：把 Java 风格静态类型语言的类定义与方法体放进 SQL 数据平面。运行中一条 SQL 就能改类、新增方法，提交前经完整静态类型校验，失败一键回滚；已持有的对象不重建，在线服务不重启。可独立运行，也可通过 `ZEmbed` 嵌入 Java / Spring。Java 8 实现，零第三方依赖，214 个 Z 源码标准类内嵌于单个 `z.jar`。
+> **它能干什么**：把 Java 风格静态类型语言的类定义与方法体放进 SQL 数据平面。运行中一条 SQL 就能改类、新增方法，提交前经完整静态类型校验，失败一键回滚；已持有的对象不重建，在线服务不重启。可独立运行，也可通过 `ZEmbed` 嵌入 Java / Spring。Java 8 实现，零第三方依赖，216 个 Z 源码标准类内嵌于单个 `z.jar`。
 
-![Release](https://img.shields.io/badge/Release-v0.9.2--beta-blue)
+![Release](https://img.shields.io/badge/Release-v0.9.3--beta-blue)
 ![TSL](https://img.shields.io/badge/TSL-Transactional%20Static%20Language-orange)
 ![Maven](https://img.shields.io/badge/org-dev.zlang-purple)
 ![Java 8](https://img.shields.io/badge/Java-8%2B-blue)
-![ZBC3 v9](https://img.shields.io/badge/ZBC3-v9-orange)
+![ZBC3 v10](https://img.shields.io/badge/ZBC3-v10-orange)
 ![标准库](https://img.shields.io/badge/z.stdlib-3.5.0%20%7C%20214%20classes-green)
 ![JUnit](https://img.shields.io/badge/JUnit-291%20tests-brightgreen)
 ![Z 测试](https://img.shields.io/badge/Z%20tests-61%20passed-brightgreen)
@@ -40,7 +40,7 @@
 | 阶段 | 版本 / 目标 | 重点 |
 | --- | --- | --- |
 | 第一阶段 | **Java 内嵌 + 动态改类与生态落地**（`v0.9.x`） | `ZEmbed` 嵌入 Java / Spring，运行中 SQL 动态改类、老对象不重建、不重启；以 Z 语言实现类 Spring 框架 [`zlib`](https://gitee.com/zhouzuoli/zlib)（容器 / IoC / MVC / 日志 / zdb），可承载 Java Web 项目并对任意类动态修改；Agent 自迭代链路（观测 → 改写 → 静态校验 → 提交 / 回滚）支持稳定 |
-| 第二阶段 | **`v1.0` 正式版** | 稳定核心 API（`ZEngine` / `ZEmbed` / ZBC3 v9 / SQL 数据平面），收敛已知边界与兼容性，形成可长期维护的正式版 |
+| 第二阶段 | **`v1.0` 正式版** | 稳定核心 API（`ZEngine` / `ZEmbed` / ZBC3 v10 / SQL 数据平面），收敛已知边界与兼容性，形成可长期维护的正式版 |
 | 第三阶段 | **多语言内嵌探索** | 将嵌入式动态改类内核扩展到更多主流语言宿主，如 Python、Go、Rust、JavaScript 等；实现语言不设限 |
 | 第四阶段 | **C 实现内核与标准库** | 用 C 重写内核与标准库，去掉 JVM 依赖，提供原生级运行与独立发行形态 |
 | 第五阶段 | **通用语言** | 成为面向通用场景的编程语言，补齐跨平台工具链、包管理与生态 |
@@ -156,7 +156,7 @@ cd zweb && bash run.sh
 | **5** | **脚本与源码直跑**            | 不编译直接跑 `.z`，运行目录可热重载                                                | [详细](docs/Z-SUPERPOWERS.md)             |
 | **6** | **统一交互**               | Z + SQL 一体 cmd 终端、智能补全、运行态源码树与全局环境                                  | [详细](docs/Z-SUPERPOWERS.md)             |
 | **7** | **单一内核三路径一致**          | 编译执行 / 源码直跑 / SQL 热更新共用 AST、类型系统与对象堆                                | [详细](docs/Z-SUPERPOWERS.md)             |
-| **8** | **现代语法 + 内嵌标准库**       | 类 Java 语法与 214 个 Z 源码标准类，单 jar 开箱即用                                 | [语法示例](docs/Z-SYNTAX-SQL-COOKBOOK.md) · [详细](docs/Z-SUPERPOWERS.md) |
+| **8** | **现代语法 + 内嵌标准库**       | 类 Java 语法与 216 个 Z 源码标准类，单 jar 开箱即用                                 | [语法示例](docs/Z-SYNTAX-SQL-COOKBOOK.md) · [详细](docs/Z-SUPERPOWERS.md) |
 | **9** | **安全边界**               | 文件与网络默认拒绝，宿主按目录/开关显式授权                                              | [详细](docs/Z-SUPERPOWERS.md)             |
 
 ## 发版与产物（v0.9.3-beta）
@@ -466,7 +466,7 @@ Agent 驱动的自我进化闭环见 [`AgentSelfEvolve.java`](examples/self-evol
 
 ## 语言内核与架构
 
-Z 是一门用 Java 实现的**静态类型语言**：类 Java 语法、八种基础类型、继承/接口/泛型/Lambda/Stream/受检异常/注解，编译为 ZBC3 v9 字节码或由 AST 解释器直接执行；上述特殊能力不是外挂，而是由内核的单一类型系统与统一对象堆自然支撑。
+Z 是一门用 Java 实现的**静态类型语言**：类 Java 语法、八种基础类型、继承/接口/泛型/Lambda/Stream/受检异常/注解，编译为 ZBC3 v10 字节码或由 AST 解释器直接执行；上述特殊能力不是外挂，而是由内核的单一类型系统与统一对象堆自然支撑。
 
 ```text
                     ┌─────────────────────────────────────┐
@@ -484,12 +484,12 @@ Z 是一门用 Java 实现的**静态类型语言**：类 Java 语法、八种�
         └──────────────────────────┘   └───────────┬──────────────────┘
                                                    │ 加载
                                        ┌───────────▼──────────────────┐
-                                       │ stdlib：214 个 Z 源码类      │
-                                       │ 编译为 ZBC3 v9，内嵌 z.jar   │
+                                       │ stdlib：216 个 Z 源码类      │
+                                       │ 编译为 ZBC3 v10，内嵌 z.jar   │
                                        └──────────────────────────────┘
 ```
 
-三条执行路径——**编译执行**（`.z` → `.zbc` → VM）、**源码直跑**（解析 + 类型检查 + AST 解释）、**SQL 实时修改**（DDL 渲染成 Z 源码 → 同一 `Parser + Sema`）共享同一个内核、对象堆与 GC，不会出现两套规则漂移。一个 `zlang-core/target/z.jar` 即为全部运行时（已内嵌 214 个标准类）。
+三条执行路径——**编译执行**（`.z` → `.zbc` → VM）、**源码直跑**（解析 + 类型检查 + AST 解释）、**SQL 实时修改**（DDL 渲染成 Z 源码 → 同一 `Parser + Sema`）共享同一个内核、对象堆与 GC，不会出现两套规则漂移。一个 `zlang-core/target/z.jar` 即为全部运行时（已内嵌 216 个标准类）。
 
 ## 类加载、运行逻辑与修改类的完整原理
 
@@ -691,7 +691,7 @@ java -jar zlang-core/target/dev.zlang-zlang-core-0.9.2-beta.jar --sql --dir .zru
 | **内嵌 + Spring 实时改类（首要演示）** | `z.jar` 嵌入 Java/Spring，启动 SQL 初始化并固定持有 ZObject；HTTP 接口按 OID 调用，SQL 改类方法后同一对象无需重启即运行新代码；支持纯内存与指定路径持久化、多套实例并存（[示例](examples/embed/ZEmbedDemo.java) · [接口](docs/EMBEDDED-API.md)） |
 | 单一内核 | 类 Java 语法与历史 v1 语法解析到同一 AST，解释器与 ZBC3 字节码 VM 双模式逐字节一致 |
 | 现代语言特性 | 继承/接口/`default` 与 `static` 方法、泛型（通配符/diamond/有界）、嵌套类与匿名类、`enum`/`switch`、注解与元注解、Lambda 与函数式接口、`Stream`、varargs、multi-catch、受检异常强制检查、`assert`、`try-with-resources`、`synchronized` |
-| 标准库 | 214 个 Z 源码类：`std.lang`/`std.util`/`std.util.function`（Java 8 全部 43 个接口）/`std.time`（Java 8 日期时间）/`std.io`/`std.net`/`std.codec`/`std.regex`/`std.json`/`std.concurrent`/`std.reflect`/`std.test` 等，编译产物内嵌进 `z.jar` |
+| 标准库 | 216 个 Z 源码类：`std.lang`/`std.util`/`std.util.function`（Java 8 全部 43 个接口）/`std.time`（Java 8 日期时间）/`std.io`/`std.net`/`std.codec`/`std.regex`/`std.json`/`std.concurrent`/`std.reflect`/`std.test` 等，编译产物内嵌进 `z.jar` |
 | SQL 数据平面 | `CREATE/ALTER/DROP CLASS`、字段类型迁移、对象 CRUD、`CALL`、`RUN`、事务/WAL/快照恢复；SQL 建的类对源码直接可见 |
 | 统一交互 shell | `--shell` 与 Web 控制台提供持久化 Z + SQL 一体 REPL：变量/函数跨输入保留、历史不重放、裸表达式回显、`@OID` 直接引用 SQL 对象，共享同一 `ObjectStore` |
 | zdb 与 Web | 统一门面 `ZdbDataEngine` 同时承载对象数据面板与关系表；Spring Boot Web 演示台提供源码树、SQL 控制台与堆关系图 |
@@ -766,10 +766,10 @@ java -jar zlang-core/target/dev.zlang-zlang-core-0.9.2-beta.jar --sql --dir .zru
 | 提出概念 | **WWAIC**（Whole-Week AI Engineering，全周项目 AI 工程） | 一周内将项目完整上下文一次性交给 AI、直接生成可运行完整系统的开发范式，首个实证为 CodeStats | [CodeStats](https://gitee.com/zhouzuoli/code-stats) |
 | 项目 | **CodeStats** | 完全自研的轻量级 Java Web 平台：Mini Tomcat / Mini Spring / Mini MVC / Mini MyBatis，集成 zdb、zlang 运行态、MUCP、AI Agent、3D 可视化与工具台 | [code-stats](https://gitee.com/zhouzuoli/code-stats) |
 | 项目 | **Omni Agent**（omni-code） | Spring Boot 后端驱动的 Java Agent：77 项自有 `domain.action` 能力、分层记忆、对抗验证与结构化 AST 编辑 | [omni-code](https://gitee.com/zhouzuoli/omni-code) |
-| 项目 | **zlib** | `v0.9.1-beta` 已发版；最新主干 181 个 `.z`、88 个路由、`zlite + zedit` 7 页签工作台 + 与 `omni-code` 完全一致的 OmniCode 界面，配置归拢 `resources/`，已迁入 `zlang-web`（唯一默认入口 z main，兼容 Spring 风格配置；zlib 保留单独 z 入口），见 [ZLIB-MIGRATION.md](docs/ZLIB-MIGRATION.md) | [zlib](https://gitee.com/zhouzuoli/zlib) · [演示指南](docs/ZLIB-DEMO-GUIDE.md) |
+| 项目 | **zlib** | `v0.9.3-beta` 已迁入 `zlang-web`；182 个 `.z`、88 个路由、`zlite + zedit` 7 页签工作台 + 与 `omni-code` 完全一致的 OmniCode 界面，配置归拢 `resources/`，已迁入 `zlang-web`（唯一默认入口 z main，兼容 Spring 风格配置；zlib 保留单独 z 入口），见 [ZLIB-MIGRATION.md](docs/ZLIB-MIGRATION.md) | [zlib](https://gitee.com/zhouzuoli/zlib) · [演示指南](docs/ZLIB-DEMO-GUIDE.md) |
 | 项目 | **zedit** | 纯 JS 零依赖统一前端基座：模型驱动块级编辑器 + Agent 流式对话工作台 + 可视化组件，单文件 `zedit.min.js` | [zedit](https://gitee.com/zhouzuoli/zedit) |
 | 项目 | **zlite** | 纯 JS 类 Vue 响应式前端框架：模板编译、组件化、路由、71 个 UI 组件与 107 枚 SVG 图标，单文件 `zlite.min.js` | [zlite](https://gitee.com/zhouzuoli/zlite) |
-| 项目 | **zlang** | Z 语言内核、214 个 Z 源码标准类、`ZEmbed` 嵌入式与 Spring 内嵌实时改类演示、Web 演示台 | [zlang](https://gitee.com/zhouzuoli/zlang) |
+| 项目 | **zlang** | Z 语言内核、216 个 Z 源码标准类、`ZEmbed` 嵌入式与 Spring 内嵌实时改类演示、Web 演示台 | [zlang](https://gitee.com/zhouzuoli/zlang) |
 
 ## 贡献与许可
 

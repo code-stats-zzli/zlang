@@ -70,7 +70,7 @@ TaskController → TaskService → TaskMapper(@Mapper 代理)
   → PooledConnection → JDBC 原生 → ZdbDriver → z.zdb 内存库
 ```
 
-在工作台「API 接口」页签可看到 48 个已注册路由并直接发请求测试；任务 CRUD 与汇总接口 `GET/POST /api/tasks`、`GET/DELETE /api/tasks/{id}`、`POST /api/tasks/{id}/complete`、`GET /api/tasks/summary` 已端到端跑通。
+在工作台「API 接口」页签可看到 88 个已注册路由并直接发请求测试；任务 CRUD 与汇总接口 `GET/POST /api/tasks`、`GET/DELETE /api/tasks/{id}`、`POST /api/tasks/{id}/complete`、`GET /api/tasks/summary` 已端到端跑通。
 
 ![zlib 统一工作台 · API 接口与在线请求](../demos/screenshots/08-zlib-api-routes.png)
 
