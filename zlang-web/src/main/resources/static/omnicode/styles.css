@@ -1,0 +1,3 @@
+/* 基础宿主样式：完整界面与主题令牌由 zedit.min.js 的 <sw-workbench> 注入 */
+html,body{height:100%;margin:0;}
+body{background:#fdfefe;}

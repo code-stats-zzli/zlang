@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" font-family="-apple-system,Segoe UI,Microsoft YaHei,sans-serif">
+  <rect width="960" height="520" fill="#f7f8fc"/>
+  <text x="480" y="38" text-anchor="middle" font-size="24" font-weight="700" fill="#1d2230">Agent 循环 · 运行原理</text>
+  <text x="480" y="62" text-anchor="middle" font-size="13" fill="#697184">位于「接收任务」之后、「输出结果」之前，是 harness 的核心引擎</text>
+
+  <!-- 主循环节点 -->
+  <rect x="360" y="96" width="240" height="52" rx="10" fill="#2f6bff"/>
+  <text x="480" y="120" text-anchor="middle" font-size="14" fill="#fff" font-weight="600">① 调模型（决策）</text>
+  <text x="480" y="139" text-anchor="middle" font-size="11" fill="#dbe7ff">输出：调哪个工具 + 参数</text>
+
+  <rect x="360" y="196" width="240" height="52" rx="10" fill="#12996b"/>
+  <text x="480" y="220" text-anchor="middle" font-size="14" fill="#fff" font-weight="600">② 执行工具（行动）</text>
+  <text x="480" y="239" text-anchor="middle" font-size="11" fill="#d5f5e8">搜索 / 计算 / 文件 / API</text>
+
+  <rect x="360" y="296" width="240" height="52" rx="10" fill="#6a52d8"/>
+  <text x="480" y="320" text-anchor="middle" font-size="14" fill="#fff" font-weight="600">③ 观察结果（真实反馈）</text>
+  <text x="480" y="339" text-anchor="middle" font-size="11" fill="#e5dfff">把工具结果喂回模型</text>
+
+  <line x1="480" y1="148" x2="480" y2="196" stroke="#9aa4bf" stroke-width="2" marker-end="url(#a)"/>
+  <line x1="480" y1="248" x2="480" y2="296" stroke="#9aa4bf" stroke-width="2" marker-end="url(#a)"/>
+
+  <!-- 回环：完成判断 -->
+  <path d="M360 322 C270 322 270 122 360 122" fill="none" stroke="#f7b955" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#a)"/>
+  <rect x="120" y="196" width="150" height="56" rx="10" fill="#fff" stroke="#f7b955" stroke-width="2"/>
+  <text x="195" y="220" text-anchor="middle" font-size="13" font-weight="600" fill="#c98a1f">完成了吗？</text>
+  <text x="195" y="240" text-anchor="middle" font-size="11" fill="#8b93a7">否 → 带新信息再转一圈</text>
+
+  <!-- 输出 -->
+  <rect x="680" y="296" width="200" height="52" rx="10" fill="#1f2937"/>
+  <text x="780" y="320" text-anchor="middle" font-size="14" fill="#fff" font-weight="600">输出结果</text>
+  <text x="780" y="339" text-anchor="middle" font-size="11" fill="#cbd5e1">是 → 结束循环</text>
+  <path d="M600 322 C680 322 700 322 680 322" fill="none" stroke="#9aa4bf" stroke-width="2" marker-end="url(#a)"/>
+
+  <!-- 三道守卫 -->
+  <rect x="40" y="392" width="880" height="100" rx="10" fill="#eef2fb"/>
+  <text x="60" y="418" font-size="13" font-weight="700" fill="#2f6bff">三道守卫（稳定层，只保证「不跑飞」，不决定对错）</text>
+  <rect x="60" y="430" width="260" height="48" rx="8" fill="#fff" stroke="#d5ddea"/>
+  <text x="76" y="450" font-size="12" font-weight="600" fill="#1d2230">maxTurns 限次</text>
+  <text x="76" y="468" font-size="11" fill="#8b93a7">到顶返回部分结果，不死循环</text>
+  <rect x="340" y="430" width="260" height="48" rx="8" fill="#fff" stroke="#d5ddea"/>
+  <text x="356" y="450" font-size="12" font-weight="600" fill="#1d2230">循环守卫 LoopGuard</text>
+  <text x="356" y="468" font-size="11" fill="#8b93a7">重复调用同工具 → 禁用并提示</text>
+  <rect x="620" y="430" width="280" height="48" rx="8" fill="#fff" stroke="#d5ddea"/>
+  <text x="636" y="450" font-size="12" font-weight="600" fill="#1d2230">上下文压缩 ContextManager</text>
+  <text x="636" y="468" font-size="11" fill="#8b93a7">窗口将满 → 摘要早期对话</text>
+
+  <defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#9aa4bf"/></marker></defs>
+</svg>

@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 700" font-family="-apple-system,Segoe UI,Microsoft YaHei,sans-serif">
+  <rect width="960" height="700" fill="#f7f8fc"/>
+  <text x="480" y="38" text-anchor="middle" font-size="24" font-weight="700" fill="#1d2230">Omni Agent · Spring 父子项目架构（工具项目 + 记忆系统）</text>
+  <text x="480" y="62" text-anchor="middle" font-size="13" fill="#697184">omni-code（父）· toolkit（44 工具）· agent（引擎+记忆）· demo（Spring Boot Web）</text>
+  <rect x="40" y="84" width="880" height="52" rx="10" fill="#1f2937"/>
+  <text x="60" y="106" font-size="15" font-weight="700" fill="#fff">omni-code（父项目 · pom）</text>
+  <text x="60" y="126" font-size="12" fill="#cbd5e1">统一 Java 版本与依赖管理，聚合三个子模块：toolkit · agent · demo</text>
+  <rect x="40" y="156" width="440" height="230" rx="12" fill="#fff" stroke="#c25f1f" stroke-width="2"/>
+  <text x="58" y="182" font-size="16" font-weight="700" fill="#c25f1f">toolkit 子模块 · 工具项目（纯 JDK）</text>
+  <text x="58" y="202" font-size="11" fill="#8b93a7">自有能力 domain.action 契约；含 file/code/document/browser 与 patch/AST 结构化编辑</text>
+  <rect x="58" y="214" width="400" height="26" rx="5" fill="#fdf1e8"/>
+  <text x="68" y="232" font-size="11" fill="#4a5568">fs(8) 读写/列目录/结构/搜索/Grep/模糊查/代码分析</text>
+  <rect x="58" y="244" width="400" height="26" rx="5" fill="#fdf1e8"/>
+  <text x="68" y="262" font-size="11" fill="#4a5568">cmd(8) exec_command/git_status/maven_build/download/pack…</text>
+  <rect x="58" y="274" width="400" height="26" rx="5" fill="#fdf1e8"/>
+  <text x="68" y="292" font-size="11" fill="#4a5568">sys(3) disk(4) net(4) port_check/disk_scan/http_call…</text>
+  <rect x="58" y="304" width="400" height="26" rx="5" fill="#fdf1e8"/>
+  <text x="68" y="322" font-size="11" fill="#4a5568">db(7) ssh(3) office(4) mem(1) transfer(2) + 高危命令拦截</text>
+  <text x="58" y="356" font-size="11" fill="#c25f1f">完全离线可用：命令/文件/网络/数据库/SSH 全自建，不依赖公网 SaaS</text>
+  <rect x="500" y="156" width="420" height="384" rx="12" fill="#fff" stroke="#12996b" stroke-width="2"/>
+  <text x="518" y="182" font-size="16" font-weight="700" fill="#12996b">agent 子模块 · Agent 核心引擎 + 记忆</text>
+  <text x="518" y="202" font-size="11" fill="#8b93a7">所有 Agent 逻辑在此，可被任意 Java 应用复用</text>
+  <rect x="518" y="214" width="384" height="48" rx="8" fill="#eef2fb" stroke="#8b7bff"/>
+  <text x="532" y="234" font-size="12" font-weight="700" fill="#6a52d8">LLM 层（可替换）· LlmClient</text>
+  <text x="532" y="252" font-size="11" fill="#4a5568">OpenAI 兼容 function calling + Mock · 内网换 baseUrl</text>
+  <rect x="518" y="268" width="384" height="44" rx="8" fill="#eefaf4" stroke="#39a97a"/>
+  <text x="532" y="288" font-size="12" font-weight="700" fill="#12996b">① 能力层 · Tool + ToolkitAdapter</text>
+  <text x="532" y="305" font-size="11" fill="#4a5568">4 核心工具 + toolkit 能力（77 项工具在线）</text>
+  <rect x="518" y="318" width="384" height="44" rx="8" fill="#eef2fb" stroke="#2f6bff"/>
+  <text x="532" y="338" font-size="12" font-weight="700" fill="#2f6bff">② 稳定层 · AgentLoop + LoopGuard + 压缩</text>
+  <text x="532" y="355" font-size="11" fill="#4a5568">maxTurns 限次 · 防重复调用 · 上下文压缩</text>
+  <rect x="518" y="368" width="384" height="44" rx="8" fill="#fdf1e8" stroke="#c25f1f"/>
+  <text x="532" y="388" font-size="12" font-weight="700" fill="#c25f1f">③ 准确层 · 3票2反驳 + 来源分级 + JSON校验</text>
+  <text x="532" y="405" font-size="11" fill="#4a5568">DeepResearchWorkflow 五阶段 · 纯逻辑，内网可用</text>
+  <rect x="518" y="418" width="384" height="106" rx="8" fill="#f3eefe" stroke="#7b52c8" stroke-width="1.5"/>
+  <text x="532" y="438" font-size="12" font-weight="700" fill="#6a2fb8">④ 记忆层 · memory/</text>
+  <text x="532" y="458" font-size="11" fill="#4a5568">WorkingMemory 短期：消息 / 事实 / 工具轨迹</text>
+  <text x="532" y="476" font-size="11" fill="#4a5568">MemoryStore 长期：画像 profile + 事实 facts</text>
+  <text x="532" y="494" font-size="11" fill="#4a5568">每日摘要 daily/ + 对话归档 dialogues/</text>
+  <text x="532" y="512" font-size="11" fill="#c25f1f">JSON 落盘 agent-memory/{user}/ · 每轮自动抽取</text>
+  <rect x="40" y="404" width="440" height="224" rx="12" fill="#fff" stroke="#2f6bff" stroke-width="2"/>
+  <text x="58" y="430" font-size="16" font-weight="700" fill="#2f6bff">demo 子模块 · Spring Boot</text>
+  <text x="58" y="450" font-size="11" fill="#8b93a7">Web 应用，依赖 agent + toolkit</text>
+  <rect x="58" y="462" width="404" height="76" rx="8" fill="#eef2fb" stroke="#d5ddea"/>
+  <text x="72" y="482" font-size="12" font-weight="700" fill="#1d2230">AgentController（REST）</text>
+  <text x="72" y="500" font-size="11" fill="#4a5568">/api/chat · /api/research · /api/tools</text>
+  <text x="72" y="518" font-size="11" fill="#4a5568">/api/memory · /memory/fact · /memory/profile</text>
+  <text x="72" y="534" font-size="11" fill="#4a5568">/api/config · /api/config/test</text>
+  <rect x="58" y="546" width="404" height="70" rx="8" fill="#eef2fb" stroke="#d5ddea"/>
+  <text x="72" y="566" font-size="12" font-weight="700" fill="#1d2230">AgentBeans（装配）</text>
+  <text x="72" y="584" font-size="11" fill="#4a5568">ToolRegistry(48 工具) · MemoryStore · LlmClient</text>
+  <text x="72" y="602" font-size="11" fill="#4a5568">ToolkitAdapter 把 44 个工具接入引擎</text>
+  <rect x="58" y="624" width="404" height="48" rx="8" fill="#f0f2f7" stroke="#d5ddea"/>
+  <text x="72" y="642" font-size="12" font-weight="700" fill="#1d2230">static/ · 纯展示页面（含「记忆」面板）</text>
+  <text x="72" y="661" font-size="11" fill="#c25f1f">JS 只发请求 + 渲染 DOM，不含 Agent 逻辑 · 端口 8787</text>
+  <line x1="480" y1="270" x2="500" y2="270" stroke="#9aa4bf" stroke-width="2" marker-end="url(#a)"/>
+  <text x="474" y="262" font-size="10" fill="#8b93a7" text-anchor="end">接入</text>
+  <line x1="480" y1="520" x2="500" y2="520" stroke="#9aa4bf" stroke-width="2" marker-end="url(#a)"/>
+  <rect x="40" y="650" width="880" height="38" rx="10" fill="#eef2fb"/>
+  <text x="60" y="674" font-size="12" font-weight="600" fill="#2f6bff">一句话：77 项工具给原料（含补丁/AST 改写、代码分析/合并、磁盘、zdb SQL 解析）→ 循环跑起来 → 验证层决定可不可信 → 记忆层沉淀经验 → 才产出准确结果</text>
+  <defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#9aa4bf"/></marker></defs>
+</svg>

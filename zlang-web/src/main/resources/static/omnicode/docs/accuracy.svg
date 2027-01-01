@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" font-family="-apple-system,Segoe UI,Microsoft YaHei,sans-serif">
+  <rect width="960" height="560" fill="#f7f8fc"/>
+  <text x="480" y="38" text-anchor="middle" font-size="24" font-weight="700" fill="#1d2230">准确层 · 五阶段验证流水线</text>
+  <text x="480" y="62" text-anchor="middle" font-size="13" fill="#697184">把「准确」做成可执行流程，模型只是其中一个环节</text>
+
+  <!-- 五个阶段 -->
+  <g>
+    <rect x="40" y="100" width="160" height="70" rx="10" fill="#2f6bff"/>
+    <text x="120" y="128" text-anchor="middle" font-size="14" fill="#fff" font-weight="600">① 规划</text>
+    <text x="120" y="150" text-anchor="middle" font-size="11" fill="#dbe7ff">拆 3 个检索角度</text>
+
+    <rect x="220" y="100" width="160" height="70" rx="10" fill="#12996b"/>
+    <text x="300" y="128" text-anchor="middle" font-size="14" fill="#fff" font-weight="600">② 检索</text>
+    <text x="300" y="150" text-anchor="middle" font-size="11" fill="#d5f5e8">并行查内网来源</text>
+
+    <rect x="400" y="100" width="160" height="70" rx="10" fill="#6a52d8"/>
+    <text x="480" y="128" text-anchor="middle" font-size="14" fill="#fff" font-weight="600">③ 提取断言</text>
+    <text x="480" y="150" text-anchor="middle" font-size="11" fill="#e5dfff">附引文 + 来源分级</text>
+
+    <rect x="580" y="100" width="160" height="70" rx="10" fill="#c25f1f"/>
+    <text x="660" y="128" text-anchor="middle" font-size="14" fill="#fff" font-weight="600">④ 对抗验证</text>
+    <text x="660" y="150" text-anchor="middle" font-size="11" fill="#ffe3cf">3 票投票 · 2 票反驳淘汰</text>
+
+    <rect x="760" y="100" width="160" height="70" rx="10" fill="#1f2937"/>
+    <text x="840" y="128" text-anchor="middle" font-size="14" fill="#fff" font-weight="600">⑤ 综合</text>
+    <text x="840" y="150" text-anchor="middle" font-size="11" fill="#cbd5e1">置信度排序 + 诚实降级</text>
+
+    <line x1="200" y1="135" x2="220" y2="135" stroke="#9aa4bf" stroke-width="2" marker-end="url(#a)"/>
+    <line x1="380" y1="135" x2="400" y2="135" stroke="#9aa4bf" stroke-width="2" marker-end="url(#a)"/>
+    <line x1="560" y1="135" x2="580" y2="135" stroke="#9aa4bf" stroke-width="2" marker-end="url(#a)"/>
+    <line x1="740" y1="135" x2="760" y2="135" stroke="#9aa4bf" stroke-width="2" marker-end="url(#a)"/>
+  </g>
+
+  <!-- 对抗验证放大 -->
+  <rect x="500" y="210" width="420" height="200" rx="12" fill="#fff" stroke="#c25f1f" stroke-width="2"/>
+  <text x="520" y="238" font-size="15" font-weight="700" fill="#c25f1f">④ 对抗验证细节（最狠的一道）</text>
+  <text x="520" y="264" font-size="12" fill="#4a5568">每条断言交给 3 个独立视角：支持者 / 怀疑者 / 事实核查员</text>
+  <text x="520" y="288" font-size="12" fill="#4a5568">识别营销话术、新闻稿、挑过的 benchmark、论坛猜测 → 判 refuted</text>
+  <rect x="520" y="302" width="110" height="34" rx="8" fill="#12996b"/>
+  <text x="575" y="324" text-anchor="middle" font-size="12" fill="#fff">✓ 支持</text>
+  <rect x="640" y="302" width="110" height="34" rx="8" fill="#12996b"/>
+  <text x="695" y="324" text-anchor="middle" font-size="12" fill="#fff">✓ 支持</text>
+  <rect x="760" y="302" width="110" height="34" rx="8" fill="#dc4c4c"/>
+  <text x="815" y="324" text-anchor="middle" font-size="12" fill="#fff">✗ 反驳</text>
+  <text x="520" y="366" font-size="12" fill="#4a5568">结果：1 票反驳 &lt; 2 → 断言存活；若 2 票反驳 → 淘汰</text>
+  <text x="520" y="392" font-size="11" fill="#8b93a7">全被反驳时不硬编答案，返回「研究无定论」</text>
+
+  <!-- 来源分级 -->
+  <rect x="40" y="210" width="430" height="200" rx="12" fill="#fff" stroke="#6a52d8" stroke-width="2"/>
+  <text x="60" y="238" font-size="15" font-weight="700" fill="#6a52d8">来源分级（提取断言时打标签）</text>
+  <g font-size="12" fill="#4a5568">
+    <rect x="60" y="252" width="60" height="26" rx="6" fill="#12996b"/><text x="90" y="270" text-anchor="middle" fill="#fff">primary</text>
+    <text x="130" y="270">一手来源 · 最高权重</text>
+    <rect x="60" y="286" width="76" height="26" rx="6" fill="#2f6bff"/><text x="98" y="304" text-anchor="middle" fill="#fff">secondary</text>
+    <text x="146" y="304">二手资料</text>
+    <rect x="60" y="320" width="56" height="26" rx="6" fill="#f7b955"/><text x="88" y="338" text-anchor="middle" fill="#222">blog</text>
+    <text x="126" y="338">博客</text>
+    <rect x="60" y="354" width="60" height="26" rx="6" fill="#e07b39"/><text x="90" y="372" text-anchor="middle" fill="#fff">forum</text>
+    <text x="130" y="372">论坛</text>
+    <rect x="220" y="354" width="92" height="26" rx="6" fill="#dc4c4c"/><text x="266" y="372" text-anchor="middle" fill="#fff">unreliable</text>
+    <text x="322" y="372">不可靠</text>
+  </g>
+  <text x="60" y="398" font-size="11" fill="#8b93a7">规则：非常规断言需要一手来源（extraordinary claims need primary sources）</text>
+
+  <!-- 结构化校验 + 诚实降级 -->
+  <rect x="40" y="440" width="880" height="96" rx="10" fill="#eef2fb"/>
+  <text x="60" y="466" font-size="13" font-weight="700" fill="#2f6bff">两道保险</text>
+  <text x="60" y="490" font-size="12" fill="#4a5568">结构化校验：自写 extractJSON + validateJSON，字段/枚举/数组长度逐一校验，不信任模型输出格式</text>
+  <text x="60" y="514" font-size="12" fill="#4a5568">诚实降级：综合失败时回退到已验证断言，而不是编造；无来源时明确说明，不臆测</text>
+
+  <defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#9aa4bf"/></marker></defs>
+</svg>

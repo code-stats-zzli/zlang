@@ -1,0 +1,176 @@
+package z.demo.omnicode;
+
+import std.json.Json;
+import std.json.JsonValue;
+import std.lang.StringBuilder;
+import std.util.ArrayList;
+import z.util.JsonBuilder;
+import z.util.JsonUtil;
+
+/** omni-code 原版工作台协议 → zlib 纯 Z 能力适配层（不引入 Java 业务代码）。 */
+public class OmniWorkbenchService {
+
+    /** 模型配置快照：纯 Z 运行态无外部模型端点，如实标注来源。 */
+    public static String config() {
+        return new JsonBuilder()
+                .bool("ok", true)
+                .field("_source", "zlib-local")
+                .field("_path", "resources/omni-config.json")
+                .field("name", "Omni Agent · Z 本地")
+                .field("baseUrl", "")
+                .field("apiKey", "")
+                .field("model", "ZLocal")
+                .raw("temperature", "0.2")
+                .number("maxTokens", 2048)
+                .bool("supportsFunctionCalling", true)
+                .raw("agent", "{\"maxTurns\":4,\"contextMaxChars\":8000,\"votesPerClaim\":3,\"refutationsRequired\":2}")
+                .build();
+    }
+
+    /** 配置连通性：如实降级，不做离线模拟。 */
+    public static String testConfig() {
+        return new JsonBuilder().bool("ok", false)
+                .field("detail", "纯 Z 运行态未接入外部模型端点；本地 Agent 可通过 /api/chat/stream 走工具取证与准确层回答")
+                .build();
+    }
+
+    /** 能力清单：把 domain.action 契约映射为 zedit 工作台的 name/description 字段。 */
+    public static String tools() {
+        CapabilityRegistry.init();
+        ArrayList caps = Json.parse(CapabilityRegistry.list("")).field("capabilities").asArray();
+        StringBuilder sb = StringBuilder.of("{\"ok\":true,\"tools\":[");
+        int i = 0;
+        while (i < caps.size()) {
+            if (i > 0) sb.append(",");
+            JsonValue c = (JsonValue) caps.get(i);
+            sb.append(new JsonBuilder()
+                    .field("name", c.field("id").asString())
+                    .field("description", c.field("purpose").asString())
+                    .field("domain", c.field("domain").asString())
+                    .field("risk", c.field("risk").asString())
+                    .field("schema", c.field("schema").asString())
+                    .build());
+            i = i + 1;
+        }
+        return sb.append("]}").toString();
+    }
+
+    /** 对话流式输出：把纯 Z AgentLoop 的轨迹与准确层封装为 SSE 帧序列。 */
+    public static String chatSse(String question, String sessionId) {
+        JsonValue result = Json.parse(AgentLoop.run(question, 1));
+        String answer = JsonUtil.str(result, "answer", "");
+        StringBuilder sb = StringBuilder.of("");
+        sb.append(sse("status", new JsonBuilder().field("text", "Agent 编排中…").build()));
+        ArrayList trace = result.field("trace").asArray();
+        int i = 0;
+        while (i < trace.size()) {
+            JsonValue step = (JsonValue) trace.get(i);
+            String action = JsonUtil.str(step, "action", "");
+            String summary = JsonUtil.str(step, "summary", "");
+            sb.append(sse("action", new JsonBuilder().number("seq", i + 1)
+                    .field("tool", action).field("label", summary).build()));
+            sb.append(sse("result", new JsonBuilder().number("seq", i + 1)
+                    .field("tool", action).bool("ok", true).field("detail", summary).build()));
+            i = i + 1;
+        }
+        JsonValue accuracy = result.field("accuracy");
+        String note = JsonUtil.str(accuracy, "grade", "") + " 级证据 · "
+                + String.valueOf(JsonUtil.intOf(accuracy, "votes", 0)) + " 票 "
+                + String.valueOf(JsonUtil.intOf(accuracy, "rebuts", 0)) + " 反驳";
+        sb.append(sse("note", new JsonBuilder().field("text", note).build()));
+        sb.append(sse("answer_delta", new JsonBuilder().field("text", answer).build()));
+        sb.append(sse("answer", new JsonBuilder().field("text", answer).build()));
+        sb.append(sse("done", new JsonBuilder().field("text", answer)
+                .field("sessionId", sessionId == null ? "" : sessionId)
+                .raw("meta", new JsonBuilder().number("turns", JsonUtil.intOf(result, "rounds", 0))
+                        .field("engine", "zlib-pure-z").field("accuracy", accuracy.toString()).build())
+                .build()));
+        return sb.toString();
+    }
+
+    /** 深度研究：用真实 AgentLoop + 准确层输出五阶段报告，不虚构检索来源。 */
+    public static String research(String question) {
+        JsonValue result = Json.parse(AgentLoop.run(question, 1));
+        String answer = JsonUtil.str(result, "answer", "");
+        ArrayList trace = result.field("trace").asArray();
+        StringBuilder sources = StringBuilder.of("[");
+        StringBuilder claims = StringBuilder.of("[");
+        int i = 0;
+        while (i < trace.size()) {
+            JsonValue step = (JsonValue) trace.get(i);
+            if (i > 0) { sources.append(","); claims.append(","); }
+            String action = JsonUtil.str(step, "action", "");
+            String summary = JsonUtil.str(step, "summary", "");
+            sources.append(new JsonBuilder().field("title", action).field("source", "tool_result").build());
+            claims.append(new JsonBuilder().field("text", summary).build());
+            i = i + 1;
+        }
+        sources.append("]");
+        claims.append("]");
+        JsonValue accuracy = result.field("accuracy");
+        int verified = JsonUtil.intOf(accuracy, "votes", 0);
+        int refuted = JsonUtil.intOf(accuracy, "rebuts", 0);
+        String stages = "["
+                + new JsonBuilder().field("stage", "plan").raw("angles", "[\"" + question + "\"]").build() + ","
+                + new JsonBuilder().field("stage", "search").number("sourceCount", trace.size())
+                        .raw("sources", sources.toString()).build() + ","
+                + new JsonBuilder().field("stage", "extract").number("claimCount", trace.size())
+                        .raw("claims", claims.toString()).build() + ","
+                + new JsonBuilder().field("stage", "verify").number("verified", verified)
+                        .number("refuted", refuted).build() + ","
+                + new JsonBuilder().field("stage", "synthesize").field("content", answer).build()
+                + "]";
+        return new JsonBuilder().bool("ok", true).raw("stages", stages)
+                .raw("result", new JsonBuilder().field("content", answer).build()).build();
+    }
+
+    /** 分层记忆视图：对齐 zedit 的 prompt / semantic / episodes / profile / daily 字段。 */
+    public static String memoryView(String query) {
+        JsonValue snap = Json.parse(MemoryStore.snapshot());
+        String facts = snap.field("facts").toString();
+        String episodes = snap.field("episodes").toString();
+        ArrayList factItems = snap.field("facts").asArray();
+        StringBuilder prompt = StringBuilder.of("");
+        int i = 0;
+        while (i < factItems.size()) {
+            JsonValue item = Json.parse(((JsonValue) factItems.get(i)).asString());
+            if (i > 0) prompt.append("\n");
+            prompt.append("- ").append(JsonUtil.str(item, "text", ""));
+            i = i + 1;
+        }
+        return new JsonBuilder()
+                .field("dir", "zdb://omni_memory")
+                .raw("profile", "{\"engine\":\"zlib-pure-z\"}")
+                .raw("semantic", facts)
+                .raw("episodes", episodes)
+                .raw("facts", facts)
+                .raw("daily", "[]")
+                .raw("dialogues", "[]")
+                .field("prompt", prompt.toString())
+                .build();
+    }
+
+    /** 相关性召回：映射为 zedit 的 kind / topic / content / relevance。 */
+    public static String memoryMatches(String query) {
+        ArrayList hits = Json.parse(MemoryStore.recall(query == null ? "" : query, 8)).asArray();
+        StringBuilder sb = StringBuilder.of("[");
+        int i = 0;
+        while (i < hits.size()) {
+            if (i > 0) sb.append(",");
+            JsonValue h = (JsonValue) hits.get(i);
+            sb.append(new JsonBuilder()
+                    .field("kind", JsonUtil.str(h, "kind", "semantic"))
+                    .field("topic", JsonUtil.str(h, "tags", ""))
+                    .field("content", JsonUtil.str(h, "text", ""))
+                    .number("relevance", JsonUtil.intOf(h, "confidence", 0))
+                    .build());
+            i = i + 1;
+        }
+        return new JsonBuilder().bool("ok", true).field("query", query == null ? "" : query)
+                .raw("matches", sb.append("]").toString()).build();
+    }
+
+    private static String sse(String type, String json) {
+        return "data: {\"type\":\"" + type + "\"," + json.substring(1) + "\r\n\r\n";
+    }
+}

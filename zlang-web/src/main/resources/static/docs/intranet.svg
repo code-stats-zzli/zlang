@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" font-family="-apple-system,Segoe UI,Microsoft YaHei,sans-serif">
+  <rect width="960" height="540" fill="#f7f8fc"/>
+  <text x="480" y="38" text-anchor="middle" font-size="24" font-weight="700" fill="#1d2230">内网落地 · 替换方案</text>
+  <text x="480" y="62" text-anchor="middle" font-size="13" fill="#697184">五阶段验证流程不动，只把「眼睛（检索）」和「大脑（模型）」换成内网版</text>
+
+  <!-- 表头 -->
+  <rect x="40" y="90" width="270" height="40" fill="#1f2937"/>
+  <rect x="310" y="90" width="300" height="40" fill="#c25f1f"/>
+  <rect x="610" y="90" width="310" height="40" fill="#12996b"/>
+  <text x="175" y="116" text-anchor="middle" font-size="14" fill="#fff" font-weight="600">环节</text>
+  <text x="460" y="116" text-anchor="middle" font-size="14" fill="#fff" font-weight="600">公网默认（内网失效）</text>
+  <text x="765" y="116" text-anchor="middle" font-size="14" fill="#fff" font-weight="600">内网替换（本项目）</text>
+
+  <!-- 行 -->
+  <g font-size="12" fill="#4a5568">
+    <!-- row1 -->
+    <rect x="40" y="130" width="880" height="54" fill="#fff"/>
+    <text x="56" y="152" font-weight="600" fill="#1d2230">模型推理</text><text x="56" y="170" font-size="11" fill="#8b93a7">LLM</text>
+    <text x="326" y="162">公网大模型 API</text>
+    <text x="626" y="152" font-weight="600" fill="#12996b">OpenAI 兼容自有端点</text>
+    <text x="626" y="170" font-size="11">config/models.json → baseUrl</text>
+
+    <!-- row2 -->
+    <rect x="40" y="184" width="880" height="54" fill="#f0f2f7"/>
+    <text x="56" y="206" font-weight="600" fill="#1d2230">检索取证</text><text x="56" y="224" font-size="11" fill="#8b93a7">工具</text>
+    <text x="326" y="216">WebSearch / WebFetch</text>
+    <text x="626" y="206" font-weight="600" fill="#12996b">knowledge_search</text>
+    <text x="626" y="224" font-size="11">本地 KB → ES / Confluence</text>
+
+    <!-- row3 -->
+    <rect x="40" y="238" width="880" height="54" fill="#fff"/>
+    <text x="56" y="260" font-weight="600" fill="#1d2230">准确验证</text><text x="56" y="278" font-size="11" fill="#8b93a7">五阶段</text>
+    <text x="326" y="268">依赖上面两者</text>
+    <text x="626" y="260" font-weight="600" fill="#12996b">纯逻辑，无需改动</text>
+    <text x="626" y="278" font-size="11">投票 / 分级 / 引文 / 校验照常</text>
+
+    <!-- row4 -->
+    <rect x="40" y="292" width="880" height="54" fill="#f0f2f7"/>
+    <text x="56" y="314" font-weight="600" fill="#1d2230">循环稳定</text><text x="56" y="332" font-size="11" fill="#8b93a7">loop</text>
+    <text x="326" y="324">与网络无关</text>
+    <text x="626" y="324" font-weight="600" fill="#12996b">原样保留</text>
+
+    <!-- row5 -->
+    <rect x="40" y="346" width="880" height="54" fill="#fff"/>
+    <text x="56" y="368" font-weight="600" fill="#1d2230">控制面</text><text x="56" y="386" font-size="11" fill="#8b93a7">登录/配置/计费</text>
+    <text x="326" y="378">厂商控制面域名</text>
+    <text x="626" y="368" font-weight="600" fill="#c25f1f">本项目无控制面依赖</text>
+    <text x="626" y="386" font-size="11">无需外网账号体系</text>
+  </g>
+
+  <!-- 底部三步 -->
+  <rect x="40" y="430" width="880" height="88" rx="10" fill="#eef2fb"/>
+  <text x="60" y="456" font-size="13" font-weight="700" fill="#2f6bff">内网落地三种投入</text>
+  <text x="60" y="480" font-size="12" fill="#4a5568">① 最小可用：只用本地知识检索 + 自有 API，模型配置页切换即可</text>
+  <text x="60" y="502" font-size="12" fill="#4a5568">② 推荐：把 knowledge_search 换成内网搜索 MCP（ES/Confluence/wiki），五阶段流程一行不改</text>
+  <text x="60" y="520" font-size="12" fill="#4a5568">③ 完整私有化：控制面也需落地，须厂商支持——不是改工具能解决的</text>
+</svg>

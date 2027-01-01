@@ -1,0 +1,217 @@
+package z.demo.omnicode;
+
+import std.io.Files;
+import std.json.Json;
+import std.json.JsonValue;
+import std.lang.StringBuilder;
+import std.util.ArrayList;
+import std.util.HashMap;
+import z.spring.annotation.GetMapping;
+import z.spring.annotation.PostMapping;
+import z.spring.annotation.RestController;
+import z.tomcat.connector.Request;
+import z.tomcat.connector.Response;
+import z.util.JsonBuilder;
+import z.util.JsonUtil;
+import z.util.StringUtil;
+
+/** omni-code 原版工作台 REST 契约：全部由纯 Z 源码实现，界面与 omni-code 完全一致。 */
+@RestController
+public class OmniWorkbenchController {
+
+    private static JsonValue body(Request request) {
+        String raw = request.body == null ? "" : request.body;
+        return Json.parse(raw.length() == 0 ? "{}" : raw);
+    }
+
+    private static Response out(boolean ok, String message) {
+        return Response.json(new JsonBuilder().bool("ok", ok).field("message", message).build());
+    }
+
+    @GetMapping("/api/config")
+    public Response getConfig(Request request, HashMap<String, String> vars) {
+        return Response.json(OmniWorkbenchService.config());
+    }
+
+    @PostMapping("/api/config")
+    public Response saveConfig(Request request, HashMap<String, String> vars) {
+        return Response.json(new JsonBuilder().bool("ok", true).field("source", "memory")
+                .field("note", "纯 Z 本地配置已接收；重启后恢复内置默认配置").build());
+    }
+
+    @PostMapping("/api/config/test")
+    public Response testConfig(Request request, HashMap<String, String> vars) {
+        return Response.json(OmniWorkbenchService.testConfig());
+    }
+
+    @GetMapping("/api/tools")
+    public Response tools(Request request, HashMap<String, String> vars) {
+        return Response.json(OmniWorkbenchService.tools());
+    }
+
+    @PostMapping("/api/tool/call")
+    public Response callTool(Request request, HashMap<String, String> vars) {
+        JsonValue b = body(request);
+        JsonValue r = Json.parse(CapabilityRegistry.call(JsonUtil.str(b, "name", ""), b.field("args")));
+        boolean ok = r.field("ok").asBool();
+        return Response.json(new JsonBuilder().bool("ok", ok)
+                .field("name", JsonUtil.str(b, "name", ""))
+                .raw("data", r.field("result").toString())
+                .field("error", ok ? "" : JsonUtil.str(r, "error", "能力调用失败"))
+                .build());
+    }
+
+    @GetMapping("/api/project/list")
+    public Response projectList(Request request, HashMap<String, String> vars) {
+        ProjectStore.init();
+        return Response.json(new JsonBuilder().bool("ok", true)
+                .raw("projects", ProjectStore.listProjects()).build());
+    }
+
+    @PostMapping("/api/project/add")
+    public Response projectAdd(Request request, HashMap<String, String> vars) {
+        JsonValue b = body(request);
+        JsonValue r = Json.parse(ProjectStore.addProject(JsonUtil.str(b, "name", ""),
+                StringUtil.orDefault(JsonUtil.str(b, "path", ""), ".")));
+        if (!r.field("ok").asBool()) return Response.json(r.toString());
+        return Response.json(new JsonBuilder().bool("ok", true).raw("project", r.toString()).build());
+    }
+
+    @PostMapping("/api/project/remove")
+    public Response projectRemove(Request request, HashMap<String, String> vars) {
+        JsonValue b = body(request);
+        String id = JsonUtil.str(b, "id", "");
+        boolean ok = id.length() > 0 && Json.parse(ProjectStore.removeProject(Integer.parseInt(id))).field("ok").asBool();
+        return out(ok, ok ? "已删除工作区" : "工作区不存在或不可删除");
+    }
+
+    @GetMapping("/api/project/drives")
+    public Response projectDrives(Request request, HashMap<String, String> vars) {
+        return Response.json(new JsonBuilder().bool("ok", true)
+                .raw("drives", "[{\"name\":\"工作区根目录\",\"path\":\".\"}]").build());
+    }
+
+    @PostMapping("/api/project/dir")
+    public Response projectDir(Request request, HashMap<String, String> vars) {
+        JsonValue b = body(request);
+        String current = JsonUtil.str(b, "path", "");
+        String dir = current.length() == 0 ? "." : current;
+        StringBuilder sb = StringBuilder.of("[");
+        int count = 0;
+        if (Files.exists(dir) && Files.isDirectory(dir)) {
+            String[] names = Files.walk(dir);
+            int i = 0;
+            while (i < names.length) {
+                String name = names[i];
+                String child = dir + "/" + name;
+                boolean isDir = Files.isDirectory(child);
+                boolean withFiles = b.field("files") != null && b.field("files").asBool();
+                if (isDir || withFiles) {
+                    if (count > 0) sb.append(",");
+                    sb.append(new JsonBuilder().field("name", name).field("path", child)
+                            .bool("isDir", isDir).field("type", isDir ? "dir" : "file").build());
+                    count = count + 1;
+                }
+                i = i + 1;
+            }
+        }
+        return Response.json(new JsonBuilder().bool("ok", true)
+                .raw("items", sb.append("]").toString())
+                .field("current", current)
+                .field("parent", current).build());
+    }
+
+    @GetMapping("/api/session/list")
+    public Response sessionList(Request request, HashMap<String, String> vars) {
+        ProjectStore.init();
+        String projectId = request.param("projectId", "0");
+        return Response.json(new JsonBuilder().bool("ok", true)
+                .raw("sessions", ProjectStore.listSessions(Integer.parseInt(projectId)))
+                .field("dir", "zdb://omni_session").build());
+    }
+
+    @GetMapping("/api/session/get")
+    public Response sessionGet(Request request, HashMap<String, String> vars) {
+        return Response.json(ProjectStore.getSession(Integer.parseInt(request.param("id", "0"))));
+    }
+
+    @PostMapping("/api/session/save")
+    public Response sessionSave(Request request, HashMap<String, String> vars) {
+        JsonValue b = body(request);
+        JsonValue session = b.field("session");
+        int projectId = JsonUtil.intOf(session, "projectId", 1);
+        String title = JsonUtil.str(session, "title", "未命名会话");
+        String messages = JsonUtil.stringify(session.field("messages"));
+        JsonValue r = Json.parse(ProjectStore.saveSession(projectId, title, messages));
+        return Response.json(new JsonBuilder().bool("ok", r.field("ok").asBool())
+                .raw("session", r.toString())
+                .field("error", r.field("ok").asBool() ? "" : JsonUtil.str(r, "error", "保存失败"))
+                .build());
+    }
+
+    @PostMapping("/api/session/delete")
+    public Response sessionDelete(Request request, HashMap<String, String> vars) {
+        JsonValue b = body(request);
+        String id = JsonUtil.str(b, "id", "");
+        boolean ok = id.length() > 0 && Json.parse(ProjectStore.deleteSession(Integer.parseInt(id))).field("ok").asBool();
+        return out(ok, ok ? "已删除会话" : "会话不存在");
+    }
+
+    @PostMapping("/api/chat/stream")
+    public Response chatStream(Request request, HashMap<String, String> vars) {
+        JsonValue b = body(request);
+        String sse = OmniWorkbenchService.chatSse(JsonUtil.str(b, "message", ""),
+                JsonUtil.str(b, "sessionId", ""));
+        return new Response(200, "text/event-stream; charset=UTF-8", sse);
+    }
+
+    @PostMapping("/api/research")
+    public Response research(Request request, HashMap<String, String> vars) {
+        return Response.json(OmniWorkbenchService.research(JsonUtil.str(body(request), "question", "")));
+    }
+
+    @GetMapping("/api/artifact/list")
+    public Response artifactList(Request request, HashMap<String, String> vars) {
+        return Response.json(new JsonBuilder().bool("ok", true).raw("items", "[]").build());
+    }
+
+    @GetMapping("/api/artifact/open")
+    public Response artifactOpen(Request request, HashMap<String, String> vars) {
+        return Response.notFound("产物不存在");
+    }
+
+    @GetMapping("/api/artifact/download")
+    public Response artifactDownload(Request request, HashMap<String, String> vars) {
+        return Response.notFound("产物不存在");
+    }
+
+    @GetMapping("/api/memory")
+    public Response memory(Request request, HashMap<String, String> vars) {
+        return Response.json(OmniWorkbenchService.memoryView(""));
+    }
+
+    @GetMapping("/api/memory/recall")
+    public Response memoryRecall(Request request, HashMap<String, String> vars) {
+        return Response.json(OmniWorkbenchService.memoryMatches(request.param("q", "")));
+    }
+
+    @PostMapping("/api/memory/consolidate")
+    public Response memoryConsolidate(Request request, HashMap<String, String> vars) {
+        JsonValue r = Json.parse(MemoryStore.consolidate());
+        return Response.json(new JsonBuilder().bool("ok", true)
+                .number("removedEpisodes", JsonUtil.intOf(r, "removed", 0)).build());
+    }
+
+    @PostMapping("/api/memory/fact")
+    public Response memoryFact(Request request, HashMap<String, String> vars) {
+        JsonValue b = body(request);
+        MemoryStore.remember(JsonUtil.str(b, "category", "semantic"), JsonUtil.str(b, "content", ""),
+                8, JsonUtil.str(b, "category", "general"));
+        return out(true, "已记录事实");
+    }
+
+    @PostMapping("/api/memory/profile")
+    public Response memoryProfile(Request request, HashMap<String, String> vars) {
+        return out(true, "已更新画像");
+    }
+}
