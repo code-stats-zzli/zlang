@@ -47,6 +47,8 @@ JAVA_HOME=/d/work/idea/jbr bash test.sh
 
 三种入口访问同一地址 `http://127.0.0.1:28080/`，实测均为 **88 路由 / 18 Bean / 181 个 `.z` / 13 项 OmniCode 能力**。
 
+**IDEA 直接运行 `z.web.ZWebApplication`**：入口会自动按候选路径定位 `zlang-web` 模块根（同时校验 `src/main/z` 与 `resources/application.properties`），因此 Working directory 设为 `zlang` 根目录或 `zlang-web` 目录均可启动；也可用 `-Dzlang.web.home=<zlang-web 绝对路径>` 显式指定。注意 Spring Boot 2.7.18 的 ASM 仅支持 Java 8 目标字节码（根 `pom.xml` 已设 `java.version=1.8`），请用 Maven/IDEA 构建而非直接用高版本 JDK `javac` 覆盖 `target/classes`。
+
 ## 3 OmniCode 界面与 omni-code 完全一致（非自创）
 
 `zlang-web/resources/static/omnicode/` 原样复用 `omni-code/demo/src/main/resources/static/`：
