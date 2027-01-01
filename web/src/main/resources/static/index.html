@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Z 语言 · 三场景真实演示台 v0.9.3-beta</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo">Z</span>
+    <div>
+      <h1>Z 语言 · 三种运行形态真实演示</h1>
+      <p>内嵌脚本 · 内嵌 Spring · Z 语言服务自己（全部调用真实项目代码与服务）</p>
+    </div>
+  </div>
+  <div class="session-box">
+    <span class="dot" id="statusDot"></span>
+    <span id="statusText">连接中…</span>
+    <button id="newSessionBtn" class="btn ghost">新会话</button>
+  </div>
+</header>
+
+<nav class="tabs">
+  <button class="tab active" data-tab="overview">三场景总览</button>
+  <button class="tab" data-tab="embed">① 内嵌脚本</button>
+  <button class="tab" data-tab="spring">② 内嵌 Spring</button>
+  <button class="tab" data-tab="zweb">③ Z 语言服务自己</button>
+  <button class="tab" data-tab="jar">导入 Jar</button>
+  <button class="tab" data-tab="sql">Z + SQL 终端</button>
+  <button class="tab" data-tab="runtime">运行态</button>
+  <button class="tab" data-tab="about">关于 Z</button>
+</nav>
+
+<main>
+  <section class="panel active" id="panel-overview">
+    <div class="scenario-intro">
+      <h2>Z 语言三种运行形态 · 真实场景演示</h2>
+      <p class="muted">全部基于当前仓库真实代码与运行态服务：Java 内嵌 Z 脚本、Spring Boot 宿主内嵌 Z 引擎、以及纯 Z main 启动的完整 Web 服务（zweb）。点击场景卡片可直接进入真实接口交互。</p>
+    </div>
+    <div class="scenario-cards">
+      <article class="scenario-card">
+        <div class="scenario-num">①</div>
+        <h3>内嵌脚本</h3>
+        <p>Java 通过 <code>ZEmbed</code> 启动内嵌 Z 运行时，执行 <code>embed-init.sql</code>，运行期用 SQL 实时改类，同一固定对象按新定义分派。</p>
+        <div class="scenario-meta">真实代码：<code>web/src/main/java/z/web/ZEmbedService.java</code><br>真实接口：<code>/embed/sql</code> · <code>/embed/object/call</code></div>
+        <img class="scenario-shot" src="shots/01-embed-script.png" alt="内嵌脚本真实运行截图">
+        <button class="btn primary" type="button" onclick="window.ZScenario.go('embed')">进入场景 ①</button>
+      </article>
+      <article class="scenario-card">
+        <div class="scenario-num">②</div>
+        <h3>内嵌 Spring</h3>
+        <p>Spring Boot 提供 REST 边界 <code>ZEmbedController</code>，把 HTTP 请求转换为 Z 引擎调用与 SQL 事务，老对象在改类 / 回滚后继续按最新定义执行。</p>
+        <div class="scenario-meta">真实代码：<code>web/src/main/java/z/web/ZEmbedController.java</code><br>真实接口：<code>/embed/info</code> · <code>/embed/object</code> · <code>/embed/sql</code></div>
+        <img class="scenario-shot" src="shots/02-embed-spring.png" alt="内嵌 Spring 真实运行截图">
+        <button class="btn primary" type="button" onclick="window.ZScenario.go('spring')">进入场景 ②</button>
+      </article>
+      <article class="scenario-card">
+        <div class="scenario-num">③</div>
+        <h3>Z 语言服务自己</h3>
+        <p>不依赖 Java Spring 容器：<code>z.engine.Main</code> 以 <code>z main</code> 单一入口运行 zlib 全栈纯 Z 实现，88 路由、18 IoC Bean、原版 OmniCode 工作台。</p>
+        <div class="scenario-meta">真实代码：<code>zlang-web/src/main/z/</code> + <code>resources/static/</code><br>真实接口：<code>http://127.0.0.1:28080/api/framework/overview</code></div>
+        <img class="scenario-shot" src="shots/03-zweb-service.png" alt="Z 语言服务自己真实运行截图">
+        <button class="btn primary" type="button" onclick="window.ZScenario.go('zweb')">进入场景 ③</button>
+      </article>
+    </div>
+    <div class="scenario-foot">
+      <span id="scenarioInfo">加载发行信息…</span>
+      <span class="muted">当前 Web 包：<code>dev.zlang-zlang-web-0.9.3-beta.jar</code></span>
+    </div>
+  </section>
+  <section class="panel" id="panel-sql">
+    <div class="repl-page">
+      <div class="repl-head">
+        <div class="col-head">
+          <h2>Z + SQL 交互终端</h2>
+          <div class="doc-tools">
+            <span class="badge" id="sqlReplCompletionCount">智能提示 0</span>
+            <button id="sqlReplHelpBtn" class="btn ghost mini">help</button>
+            <button id="sqlReplClearBtn" class="btn ghost mini">清屏</button>
+          </div>
+        </div>
+        <div class="sql-console-scenarios">
+          <span class="muted">交互示例</span>
+          <select id="sqlReplGroup" class="sel mini repl-group-sel" title="按分类筛选交互示例"></select>
+          <span id="sqlReplScenarios" class="repl-scenario-buttons"></span>
+        </div>
+      </div>
+
+      <div class="repl-subtabs" id="replSubTabs">
+        <button type="button" class="repl-subtab active" data-repltab="command">命令交互</button>
+        <button type="button" class="repl-subtab" data-repltab="batch">批量执行</button>
+      </div>
+
+      <div class="repl-subpanel active" data-repltab="command">
+        <div class="cmd-workbench">
+          <section class="cmd-window" id="cmdWindow">
+            <div class="cmd-titlebar">
+              <div class="cmd-title">
+                <span class="cmd-led"></span><b>Z + SQL 命令窗口</b>
+                <span class="muted">回车执行 · 结果同窗口回显 · Tab 补全 · ↑/↓ 命令历史</span>
+              </div>
+              <div class="doc-tools">
+                <span class="badge" id="sqlReplCompletionCount">智能提示 0</span>
+                <button id="sqlReplRunBtn" class="btn primary mini">▶ 执行</button>
+                <button id="sqlReplClearEditorBtn" class="btn ghost mini">清空输入</button>
+                <button id="sqlReplHelpBtn" class="btn ghost mini">help</button>
+                <button id="sqlReplClearBtn" class="btn ghost mini">清屏</button>
+              </div>
+            </div>
+            <div class="cmd-screen" id="cmdScreen">
+              <div id="sqlReplOutput" class="cmd-history"><div class="sql-console-entry welcome">Z + SQL 命令窗口：输入 int x = 10;、std.time.LocalDate.of(2026, 12, 24);、SELECT ... 后回车，命令与结果在同一窗口依次回显；右侧实时显示全局环境的类与变量。</div></div>
+              <div class="cmd-input-line" id="cmdInputLine">
+                <span class="cmd-prompt">&gt;</span>
+                <div id="sqlReplEditor" class="zedit-repl-editor cmd-editor"></div>
+                <div id="sqlReplHints" class="sql-console-hints cmd-hints" hidden></div>
+              </div>
+            </div>
+          </section>
+          <aside class="env-panel" id="globalEnvPanel">
+            <div class="col-head">
+              <h3>全局环境</h3>
+              <button id="envRefreshBtn" class="btn ghost mini">刷新</button>
+            </div>
+            <div class="env-section">
+              <div class="env-section-head"><b>变量</b><span id="envVarCount" class="badge">0</span></div>
+              <div id="envVars" class="env-list"><div class="muted empty">暂无变量，输入 int x = 10; 回车</div></div>
+            </div>
+            <div class="env-section">
+              <div class="env-section-head"><b>类</b><span id="envClassCount" class="badge">0</span></div>
+              <div id="envClasses" class="env-list"><div class="muted empty">暂无运行类</div></div>
+            </div>
+          </aside>
+        </div>
+      </div>
+
+      <div class="repl-subpanel" data-repltab="batch">
+        <div class="split">
+          <div class="editor-col">
+            <div class="col-head">
+              <h3>批量脚本</h3>
+              <div>
+                <select id="sqlExample" class="sel"></select>
+                <button id="runSqlBtn" class="btn primary mini">▶ 执行</button>
+                <button id="clearSqlEditorBtn" class="btn ghost mini">清空</button>
+              </div>
+            </div>
+            <div id="sqlBatchEditor" class="zedit-repl-editor"></div>
+            <div id="sqlBatchHints" class="sql-console-hints" hidden></div>
+            <div class="hint">批量执行逐条运行 Z 语句与 SQL 命令（含完整 .z 源码与 CREATE CLASS / ALTER / INSERT / SELECT / CALL / RUN / 事务），查询结果在右侧以表格显示。</div>
+          </div>
+          <div class="output-col">
+            <div class="col-head"><h3>结果（批量执行）</h3><button id="clearSqlOut" class="btn ghost mini">清空</button></div>
+            <pre id="sqlOut" class="output">// 批量执行结果显示在这里</pre>
+            <div id="sqlResultTable" class="query-result" data-empty="查询类结果以表格显示"><div class="muted empty">查询类结果以表格显示</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" id="panel-runtime">
+    <div class="runtime-head">
+      <div class="runtime-title">
+        <h2>实时运行态</h2>
+        <span class="hint-icon" tabindex="0" role="button" aria-label="布局说明">?<span class="hint-bubble">当前工作目录即主项目空间 · 左：工作目录源码树（zedit 目录树）· 中：代码（zedit 编辑 + 智能提示 + 含 main() 的类内「运行」按钮）· 类（数据/字段/方法/引用）· Z + SQL 交互终端 · 关系图 · 命令手册 · 底：运行日志/SQL执行/查询结果/类列表，可拖动、可切换下方/右方。</span></span>
+      </div>
+      <div class="runtime-tools">
+        <span class="badge" id="runtimeClock">--:--:--</span>
+        <span class="badge" id="statusSummary">运行就绪</span>
+        <div class="run-controls">
+          <select id="runTargetSelect" class="sel run-target" title="配置主类：当前工作目录全部 .z 源码，选择运行入口"></select>
+          <span class="badge" id="runMainClass">主类 · 默认演示</span>
+          <button id="runProjectBtn" class="btn primary mini">▶ 运行</button>
+          <button id="interactiveBtn" class="btn ghost mini">▶ 纯交互</button>
+          <button id="stopProcessBtn" class="btn danger mini" hidden>■ 停止服务</button>
+          <input id="processCmdInput" class="sql-console-input process-cmd" type="text" autocomplete="off" spellcheck="false" placeholder="向存活进程发送 Z/SQL 命令，回车执行" hidden />
+        </div>
+        <button id="dockToggleBtn" class="btn ghost">停靠：下方</button>
+        <button id="refreshRuntimeBtn" class="btn ghost">立即刷新</button>
+      </div>
+    </div>
+
+    <div class="runtime-shell" id="runtimeShell">
+      <div class="runtime-main">
+        <aside class="runtime-left">
+          <div class="tree-card tree-card-main">
+            <div class="col-head">
+              <h3>工作目录 · 源码</h3>
+              <span class="badge" id="workspaceBadge">.z 文件</span>
+            </div>
+            <sw-tree id="codeWorkspaceTree" class="ws-tree"><div class="muted">加载中…</div></sw-tree>
+            <div class="muted tree-tip">单击文件/目录 → 右侧显示源码并设为当前加载目标；悬浮显示完整路径。</div>
+          </div>
+        </aside>
+
+        <section class="runtime-center">
+          <div class="toplevel-tabs" id="runtimeTopTabs">
+            <button type="button" class="toplevel-tab active" data-toptab="code">代码</button>
+            <button type="button" class="toplevel-tab" data-toptab="class">类</button>
+            <button type="button" class="toplevel-tab" data-toptab="sql">Z + SQL 交互终端</button>
+            <button type="button" class="toplevel-tab" data-toptab="graph">关系图</button>
+            <button type="button" class="toplevel-tab" data-toptab="sqldoc">命令手册</button>
+          </div>
+
+          <div class="toplevel-panel active" data-toptab="code">
+            <div class="subpanel active" id="centerCode">
+              <div class="code-head">
+                <div>
+                  <b>工作目录 · Z 语言编辑器</b>
+                  <span class="muted">左侧 zedit 目录树选文件或目录，右侧 zedit 编辑区载入源码、智能提示；含 main() 的源码在编辑器内直接显示「运行」按钮。</span>
+                </div>
+                <div>
+                  <span class="badge" id="codeCurrentClass">未选中类</span>
+                  <button id="codeLoadBtn" class="btn ghost mini">仅加载类</button>
+                  <button id="classDdlBtn" class="btn ghost mini" disabled>当前类 DDL / 修改</button>
+                </div>
+              </div>
+              <div class="code-pane">
+                <div class="code-pane-head">
+                  <b>文件内容 / 目录内容</b>
+                  <span class="badge" id="codeFileBadge">未选择</span>
+                  <div class="code-run-tools">
+                    <span class="badge" id="codeMainBadge" hidden>main() 入口</span>
+                    <button id="codeRunBtn" class="btn primary mini" hidden>▶ 运行</button>
+                  </div>
+                </div>
+                <div id="codeFileView" class="code-editor"></div>
+                <div id="codeFileHints" class="sql-console-hints" hidden></div>
+                <div class="muted">点编辑器内 main() 上方的「▶ 运行」直接跑当前编辑内容；「仅加载类」只注册完整 class 定义，摘要统一显示在底部「SQL执行」日志。</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="toplevel-panel" data-toptab="class">
+            <div class="subtabs" id="classTabs">
+              <button type="button" class="subtab active" data-subtab="data">数据</button>
+              <button type="button" class="subtab" data-subtab="fields">字段</button>
+              <button type="button" class="subtab" data-subtab="methods">方法</button>
+              <button type="button" class="subtab" data-subtab="refs">引用</button>
+            </div>
+
+            <div class="subpanel active" id="centerData" data-subtab="data">
+              <div class="col-head"><h2 id="detailTitle">实例数据</h2><span class="badge" id="dataBadge">未选中类</span></div>
+              <div id="classDetail" class="detail-body"><div class="muted empty">请从左侧「类列表」选择一个类。</div></div>
+            </div>
+            <div class="subpanel" id="centerFields" data-subtab="fields">
+              <div class="col-head"><h2>字段</h2><span class="badge" id="fieldBadge">0 个字段</span></div>
+              <div id="fieldsDetail" class="detail-body"><div class="muted empty">未选中类</div></div>
+            </div>
+            <div class="subpanel" id="centerMethods" data-subtab="methods">
+              <div class="col-head"><h2>方法</h2><span class="badge" id="methodBadge">0 个方法</span></div>
+              <div id="methodsDetail" class="detail-body"><div class="muted empty">未选中类</div></div>
+            </div>
+            <div class="subpanel" id="centerRefs" data-subtab="refs">
+              <div class="col-head"><h2>引用关系</h2><span class="badge" id="refBadge">0 条引用</span></div>
+              <div id="refsDetail" class="detail-body"><div class="muted empty">未选中类</div></div>
+            </div>
+          </div>
+
+          <div class="toplevel-panel" data-toptab="sql">
+            <div class="subpanel active" id="centerSql">
+              <div class="col-head">
+                <h2>Z + SQL 交互终端（运行中可改类）</h2>
+                <div>
+                  <select id="runtimeSqlExample" class="sel"></select>
+                  <button id="runRuntimeSqlBtn" class="btn primary mini">执行</button>
+                </div>
+              </div>
+              <div class="sql-console-scenarios"><span class="muted">交互示例</span><select id="runtimeReplGroup" class="sel mini repl-group-sel" title="选择示例分类"></select><span id="runtimeReplScenarios" class="repl-scenario-buttons"></span></div>
+              <div id="runtimeReplOutput" class="sql-console-output sql-repl-output"><div class="sql-console-entry welcome">Z + SQL 交互终端：可输入 int x = 10;、x、SELECT ...；按分类筛选示例并一键运行，变量与对象同当前会话其他面板共享。</div></div>
+              <div class="sql-console-input-wrap">
+                <span class="sql-console-prompt">&gt;</span>
+                <input id="runtimeReplInput" class="sql-console-input" type="text" autocomplete="off" spellcheck="false" placeholder="例如：int x = 10; / x / SELECT OID, value FROM Counter;" />
+                <button id="runtimeReplRunBtn" class="btn primary mini">执行</button>
+              </div>
+              <textarea id="runtimeSqlCode" class="sql-textarea" spellcheck="false"></textarea>
+              <div class="muted">上方为逐条 Z + SQL 交互 REPL；下方为批量脚本，普通执行进底部「SQL执行」，查询类结果以表格显示在底部「查询结果」页签。</div>
+            </div>
+          </div>
+
+          <div class="toplevel-panel" data-toptab="graph">
+            <div class="subpanel active" id="centerGraph">
+              <div class="graph-head">
+                <div>
+                  <b>堆关系真相图</b>
+                  <span class="muted">从入口类开始按层次指向；实线箭头为引用，虚线为实例归属。拖动画布平移，滚轮/按钮缩放，悬浮节点看详情。</span>
+                </div>
+                <div class="graph-tools">
+                  <span class="badge" id="graphSummary">类 0 · 对象 0 · 边 0</span>
+                  <button id="graphZoomOutBtn" class="btn ghost mini" title="缩小">−</button>
+                  <span class="badge" id="graphZoomLabel">100%</span>
+                  <button id="graphZoomInBtn" class="btn ghost mini" title="放大">＋</button>
+                  <button id="graphZoomResetBtn" class="btn ghost mini" title="复位比例与位置">复位</button>
+                  <button id="graphFullscreenBtn" class="btn ghost mini" title="全屏展示 / 退出全屏（Esc）">全屏</button>
+                  <label class="graph-toggle" title="隐藏内置 String 类与字符串对象"><input type="checkbox" id="graphHideBuiltin"> 隐藏 String</label>
+                  <button id="graphRefreshBtn" class="btn ghost mini">重新渲染</button>
+                </div>
+              </div>
+              <div class="graph-stage" id="graphStage">
+                <svg id="graphCanvas" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMinYMin meet"></svg>
+                <div id="graphEmpty" class="muted empty">暂无运行类，先在「代码」页加载类或在 Z + SQL 交互终端建类。</div>
+              </div>
+              <div id="graphTip" class="graph-tip" hidden></div>
+            </div>
+          </div>
+
+          <div class="toplevel-panel" data-toptab="sqldoc">
+            <div class="subpanel active" id="centerSqlDoc">
+              <div class="sql-doc-workbench" id="sqlDocWorkbench">
+                <section class="sql-console-pane" id="sqlConsolePane">
+                  <div class="col-head">
+                    <h2>Z + SQL 交互终端</h2>
+                    <div class="doc-tools">
+                      <span class="badge" id="sqlConsoleHintCount">提示 0</span>
+                      <button id="sqlConsoleHelpBtn" class="btn ghost mini">help</button>
+                      <button id="sqlConsoleClearBtn" class="btn ghost mini">清屏</button>
+                    </div>
+                  </div>
+                  <div class="sql-console-scenarios"><span class="muted">交互示例</span><select id="sqlConsoleGroup" class="sel mini repl-group-sel" title="选择示例分类"></select><span id="sqlConsoleScenarios" class="repl-scenario-buttons"></span></div>
+                  <div id="sqlConsoleOutput" class="sql-console-output"><div class="sql-console-entry welcome">输入 help 查看帮助；输入时自动提示，Tab 采纳、↑/↓ 切换；Enter 执行当前命令，Ctrl+Enter 或「执行」直接提交；上方按「Z 语言 / 数据与热更新」筛选示例并一键运行。</div></div>
+                  <div class="sql-console-input-wrap">
+                    <span class="sql-console-prompt">&gt;</span>
+                    <input id="sqlConsoleInput" class="sql-console-input" type="text" autocomplete="off" spellcheck="false" placeholder="例如：int x = 10; / x / SELECT OID, value FROM Sensor;" />
+                    <button id="sqlConsoleRunBtn" class="btn primary mini">执行</button>
+                    <div id="sqlConsoleHints" class="sql-console-hints" hidden></div>
+                  </div>
+                  <div class="muted sql-console-foot">提示覆盖关键字、类、字段、对象数据与类方法；类元数据随运行态实时刷新。结果同时进入底部「SQL执行」日志，查询行走「查询结果」表格。</div>
+                </section>
+
+                <div class="sql-doc-splitter" id="sqlDocSplitter" title="拖动调整两栏宽度"></div>
+
+                <section class="sql-doc-pane" id="sqlDocPane">
+                  <div class="doc-head">
+                    <div>
+                      <b>SQL 命令手册</b>
+                      <span class="muted">按分类列出全部已实现命令；每条可单独复制语法与完整示例。</span>
+                    </div>
+                    <div class="doc-tools">
+                      <span class="badge" id="sqlDocSummary">命令 0 条</span>
+                      <button id="sqlDocCopyAllBtn" class="btn ghost mini">复制全部示例</button>
+                    </div>
+                  </div>
+                  <div id="sqlDocCats" class="doc-cats"></div>
+                  <div id="sqlDocList" class="doc-list"><div class="muted">SQL 命令加载中…</div></div>
+                  <div class="muted doc-foot">语法对应当前内核真实解析器；设计稿中的 ORDER BY / LIMIT / CASCADE / USING / CALL Class.method(...) 尚未实现。</div>
+                </section>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="log-dock" id="logDock">
+        <div class="dock-handle" id="dockHandle" title="拖动调整日志区大小"></div>
+        <div class="dock-head">
+          <div class="logtabs" id="logTabs">
+            <button type="button" class="logtab active" data-logtab="logs">运行日志</button>
+            <button type="button" class="logtab" data-logtab="sqllogs">SQL执行</button>
+            <button type="button" class="logtab" data-logtab="results">查询结果</button>
+            <button type="button" class="logtab" data-logtab="classes">类列表</button>
+          </div>
+          <div class="dock-actions">
+            <span id="runState" class="badge">运行就绪</span>
+            <button id="clearLogBtn" class="btn ghost mini">清空视图</button>
+          </div>
+        </div>
+
+        <pre class="log-panel active" data-logtab="logs" id="runtimeLog">// 暂无运行日志</pre>
+        <pre class="log-panel" data-logtab="sqllogs" id="sqlLog">// 暂无 SQL 执行日志</pre>
+        <div class="log-panel query-result" data-logtab="results" id="queryResultPanel"><div class="muted empty">暂无查询结果，执行 SELECT 后显示表格</div></div>
+        <div class="log-panel class-list-panel" data-logtab="classes" id="classListPanel">
+          <div class="col-head">
+            <h3>类列表</h3>
+            <span class="badge" id="classSummary">类 0 · 对象 0</span>
+          </div>
+          <div id="classTree" class="tree-view"><div class="muted">暂无运行类</div></div>
+          <div class="muted tree-tip">单击类选中 · 双击类打开编辑弹窗</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" id="panel-embed">
+    <div class="embed-head">
+      <div>
+        <h2>场景 ① 内嵌脚本 · Java 直接嵌入 Z 运行时</h2>
+        <span class="muted">默认 Z 脚本执行逻辑 → SQL 实时修改类方法 → 同一固定对象立即执行修改后的逻辑（全部调用真实 /embed/* 接口）</span>
+      </div>
+      <div class="embed-tools">
+        <span class="badge" id="embedModeBadge">加载中…</span>
+        <button id="embedRunDemoBtn" class="btn primary">▶ 一键演示完整流程</button>
+        <button id="embedRefreshBtn" class="btn ghost">刷新状态</button>
+      </div>
+    </div>
+
+    <div class="embed-grid">
+      <div class="embed-col">
+        <section class="embed-card">
+          <div class="col-head">
+            <h3>① 默认 Z 脚本逻辑</h3>
+            <span class="badge" id="embedSourceVersion">--</span>
+          </div>
+          <div class="embed-hint">GET /embed/source · 启动时由 embed-init.sql 初始化，Catalog 渲染为当前正在执行的 Z 源码（SQL 改类后同步变化）</div>
+          <pre id="embedSource" class="embed-code embed-fill">加载中…</pre>
+        </section>
+        <section class="embed-card">
+          <div class="col-head">
+            <h3>② 固定对象（带类信息）</h3>
+            <span class="badge" id="embedObjectBadge">--</span>
+          </div>
+          <div class="embed-hint">GET /embed/object · 外部按 OID + class 持有真实 ZObject 句柄</div>
+          <pre id="embedObject" class="embed-code embed-fill">加载中…</pre>
+        </section>
+      </div>
+
+      <div class="embed-col">
+        <section class="embed-card">
+          <div class="col-head">
+            <h3>③ 手动调用固定对象</h3>
+            <span class="badge">POST /embed/object/call</span>
+          </div>
+          <div class="embed-hint">按 OID 调用真实 ZObject；SQL 改类后无需重启，同一对象立即执行新逻辑</div>
+          <div class="embed-form">
+            <label>方法 <input id="embedCallMethod" class="embed-input" type="text" value="hello" spellcheck="false" /></label>
+            <label>参数(JSON 数组) <input id="embedCallArgs" class="embed-input" type="text" value='["Z"]' spellcheck="false" /></label>
+            <button id="embedCallBtn" class="btn primary mini">调用</button>
+          </div>
+          <pre id="embedCallResult" class="embed-result embed-fill">// 点击「调用」执行默认 Z 方法</pre>
+        </section>
+        <section class="embed-card">
+          <div class="col-head">
+            <h3>④ SQL 实时修改类方法</h3>
+            <span class="badge">POST /embed/sql</span>
+          </div>
+          <div class="embed-presets">
+            <button type="button" class="btn ghost mini" data-embedsql="v2">改方法 v2</button>
+            <button type="button" class="btn ghost mini" data-embedsql="v3">改方法 v3</button>
+            <button type="button" class="btn ghost mini" data-embedsql="rollback">事务回滚</button>
+            <button type="button" class="btn ghost mini" data-embedsql="reset">重置默认</button>
+          </div>
+          <textarea id="embedSql" class="embed-sql" spellcheck="false"></textarea>
+          <div class="embed-form">
+            <button id="embedSqlBtn" class="btn primary mini">执行 SQL</button>
+            <span class="muted">改完再调用同一 OID，验证执行修改后的方法</span>
+          </div>
+          <pre id="embedSqlResult" class="embed-result embed-fill">// SQL 执行结果</pre>
+        </section>
+      </div>
+
+      <div class="embed-col embed-col-flow">
+        <section class="embed-card">
+          <div class="col-head">
+            <h3>⑤ 示例流程（真实请求 / 响应）</h3>
+            <button id="embedClearLogBtn" class="btn ghost mini">清空</button>
+          </div>
+          <div class="embed-hint">一键演示顺序：默认脚本 → 固定对象 → 默认调用 → SQL 改类 → 新源码 → 同一对象调用新方法 → AST 持有树</div>
+          <div id="embedFlow" class="embed-flow embed-fill"><div class="muted empty">点击「▶ 一键演示完整流程」查看每一步真实接口调用与结果变化。</div></div>
+        </section>
+        <section class="embed-card">
+          <div class="col-head">
+            <h3>⑥ 多类持有结构树（AST）</h3>
+            <span class="badge">GET /embed/tree</span>
+          </div>
+          <div class="embed-hint">字段持有为主边，勾选后展开方法实现里的 new / 调用附加边；完全由 AST 递归生成</div>
+          <div class="embed-form">
+            <label>根类 <input id="embedTreeClass" class="embed-input" type="text" value="OrderService" spellcheck="false" /></label>
+            <label class="embed-check"><input id="embedTreeMethods" type="checkbox" checked /> 展开方法实现</label>
+            <button id="embedTreeBtn" class="btn primary mini">生成树</button>
+          </div>
+          <pre id="embedTree" class="embed-code embed-fill">加载中…</pre>
+        </section>
+        <section class="embed-card">
+          <div class="col-head">
+            <h3>⑦ TSL-J8：导入 Java 8 及以下 jar</h3>
+            <span class="badge">独立页签</span>
+          </div>
+          <div class="embed-hint">多类 jar 导入 → 新增类 → 修改类 → 事务回滚 → 接口请求示例，已移至独立「导入 Jar」页签</div>
+          <div class="embed-form">
+            <button id="embedJarBtn" class="btn primary mini">打开「导入 Jar」页签 →</button>
+            <span class="muted">示例：j8-shop.jar（5 类）</span>
+          </div>
+          <pre id="embedJarResult" class="embed-result embed-fill">// 点击进入独立导入页签，以导入为主的多类完整演示</pre>
+        </section>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" id="panel-spring">
+    <div class="embed-head">
+      <div>
+        <h2>场景 ② 内嵌 Spring · Spring Boot 宿主 → ZEmbedService → Z 引擎</h2>
+        <span class="muted">真实 REST 请求链路，逐步展示响应：/info → /object → /object/call → /sql 实时改类 → /object/call → /sql 回滚 → /object/call</span>
+      </div>
+      <div class="embed-tools">
+        <button id="springRunBtn" class="btn primary">▶ 一键跑 Spring 内嵌链路</button>
+      </div>
+    </div>
+    <div class="scenario-split">
+      <div>
+        <div class="embed-card">
+          <div class="col-head"><h3>Spring 宿主边界与真实端点</h3></div>
+          <table class="scenario-table">
+            <tr><th>HTTP</th><th>Spring Controller</th><th>职责</th></tr>
+            <tr><td>GET /embed/info</td><td>ZEmbedController.info</td><td>内嵌模式、类数、固定对象 OID</td></tr>
+            <tr><td>GET /embed/object</td><td>ZEmbedController.object</td><td>取得 Java 侧固定持有的 ZObject</td></tr>
+            <tr><td>POST /embed/object/call</td><td>ZEmbedController.callObject</td><td>按最新类定义手动分派方法</td></tr>
+            <tr><td>POST /embed/sql</td><td>ZEmbedController.sql</td><td>SQL 事务改类 / 回滚</td></tr>
+            <tr><td>POST /embed/jar</td><td>ZEmbedController.loadJar</td><td>TSL-J8 导入 Java 8 及以下 jar</td></tr>
+          </table>
+        </div>
+      </div>
+      <div class="embed-card">
+        <div class="col-head"><h3>请求 / 响应轨迹</h3></div>
+        <pre id="springOut" class="embed-code embed-fill">点击「▶ 一键跑 Spring 内嵌链路」执行真实 HTTP 请求…</pre>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" id="panel-zweb">
+    <div class="embed-head">
+      <div>
+        <h2>场景 ③ Z 语言服务自己 · z main 单一入口纯 Z 全栈服务</h2>
+        <span class="muted">由 z.engine.Main 直接运行 src/main/z/main.z，不启动 Java Spring 容器；下方通过真实 HTTP 探测 127.0.0.1:28080</span>
+      </div>
+      <div class="embed-tools">
+        <button id="zwebProbeBtn" class="btn primary">探测真实 zweb 服务</button>
+        <a class="btn ghost" href="http://127.0.0.1:28080/" target="_blank" rel="noopener">打开 zweb 工作台 ↗</a>
+      </div>
+    </div>
+    <div class="scenario-split">
+      <div>
+        <div class="embed-card">
+          <div class="col-head"><h3>服务组成（z + zlib + 前端）</h3></div>
+          <ul class="scenario-list">
+            <li>内核：<code>dev.zlang-zlang-core-0.9.3-beta.jar</code>（ZBC3 v10、216 标准类）</li>
+            <li>业务：<code>zlang-web/src/main/z/</code>（zlib 全栈纯 Z：IoC / MVC / MyBatis / 连接池 / JDBC / zdb / OmniCode）</li>
+            <li>前端：<code>zlang-web/resources/static/</code>（zlite + zedit + 原版 OmniCode 界面）</li>
+            <li>入口：<code>cd zweb && bash run.sh</code>（唯一 z main 入口，兼容 Spring 风格配置）</li>
+          </ul>
+        </div>
+        <div class="embed-card">
+          <div class="col-head"><h3>真实运行截图</h3></div>
+          <img class="scenario-shot" src="shots/03-zweb-service.png" alt="Z 语言服务自己真实运行截图">
+        </div>
+      </div>
+      <div class="embed-card">
+        <div class="col-head"><h3>真实运行态探测</h3></div>
+        <pre id="zwebOut" class="embed-code embed-fill">点击「探测真实 zweb 服务」读取 28080 端口运行态…</pre>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" id="panel-jar">
+    <div class="embed-head">
+      <div>
+        <h2>导入 Jar · TSL-J8 内嵌改类与 API 请求</h2>
+        <span class="muted">与「内嵌」同级布局：左侧导入 jar 与 SQL 改类同层，右侧持有树与执行 API 同层 · 核心 zlang-core 负责编译校验与事务替换，内嵌 Spring 仅 HTTP 边界</span>
+      </div>
+      <div class="embed-tools">
+        <span class="badge" id="jarImportBadge">未导入</span>
+        <button id="jarRunDemoBtn" class="btn primary">▶ 一键完整演示</button>
+        <button id="jarCopyCurlBtn" class="btn ghost">复制 curl 示例</button>
+      </div>
+    </div>
+
+    <div class="embed-grid jar-grid">
+      <!-- 左侧：导入 jar 与 SQL 改类同一层级 -->
+      <div class="embed-col">
+        <section class="embed-card">
+          <div class="col-head">
+            <h3>① 导入 Java 8 及以下 jar</h3>
+            <span class="badge">POST /embed/jar</span>
+          </div>
+          <div class="embed-hint">支持 Java 8 及以下（major ≤ 52）；示例 jar 或本地上传，含不兼容 jar 错误演示且不影响已加载类</div>
+          <div class="embed-form">
+            <label>示例 jar
+              <select id="jarSampleSelect" class="sel">
+                <option value="/j8-shop.jar">j8-shop.jar（5 类 · 商品/折扣/订单/服务/入口）</option>
+                <option value="/j8-demo.jar">j8-demo.jar（Java 8 · 单类基础演示）</option>
+                <option value="/j7-demo.jar">j7-demo.jar（Java 7 · major=51 低版本验证）</option>
+                <option value="/j8-coverage.jar">j8-coverage.jar（try/catch · 数组 · extern）</option>
+                <option value="/j8-incompatible.jar">j8-incompatible.jar（不兼容示例 · 导入报错）</option>
+              </select>
+            </label>
+            <button id="jarImportBtn" class="btn primary mini">导入</button>
+          </div>
+          <div class="embed-form">
+            <label class="jar-file-label">本地 jar <input id="jarFileInput" type="file" accept=".jar" /></label>
+          </div>
+          <pre id="jarImportResult" class="embed-result embed-fill">// 选择示例 jar 或上传本地 jar，查看 mainClass / classes / coverage；不兼容 jar 显示导入错误</pre>
+        </section>
+
+        <section class="embed-card">
+          <div class="col-head">
+            <h3>② SQL 新增类 / 修改类 · 加载 Z 源码</h3>
+            <span class="badge">POST /embed/sql · /embed/load</span>
+          </div>
+          <div class="embed-hint">CREATE OR REPLACE CLASS ... FROM SOURCE 在核心内做静态校验与原子替换；BEGIN / COMMIT / ROLLBACK 控制事务</div>
+          <div class="embed-presets">
+            <button type="button" class="btn ghost mini" data-jarsql="add">新增类 ShopTax</button>
+            <button type="button" class="btn ghost mini" data-jarsql="modify">事务改 ShopRule</button>
+            <button type="button" class="btn ghost mini" data-jarsql="rollback">ROLLBACK</button>
+            <button type="button" class="btn ghost mini" data-jarsql="source">载入选中类源码</button>
+            <button type="button" class="btn ghost mini" data-jarsql="empty">清空</button>
+          </div>
+          <textarea id="jarSql" class="embed-sql jar-sql" spellcheck="false"></textarea>
+          <div class="embed-form">
+            <button id="jarSqlRunBtn" class="btn primary mini">执行 SQL</button>
+            <button id="jarLoadSourceBtn" class="btn ghost mini">按源码改类</button>
+            <button id="jarLoadZBtn" class="btn ghost mini">加载 Z 源码</button>
+            <button id="jarCallBtn" class="btn ghost mini">调用业务 API</button>
+          </div>
+          <pre id="jarSqlResult" class="embed-result embed-fill">// SQL 执行与 Z 源码加载结果</pre>
+        </section>
+      </div>
+
+      <!-- 右侧：显示树 与 执行 API 同一层级 -->
+      <div class="embed-col">
+        <section class="embed-card">
+          <div class="col-head">
+            <h3>③ 所有类 · 持有目录树 + 源码</h3>
+            <span class="badge" id="jarClassCount">GET /embed/classes</span>
+          </div>
+          <div class="embed-hint">选择任意类：字段持有为主边，勾选展开方法实现；源码由 Catalog 实时渲染（改类后版本同步变化）</div>
+          <div class="embed-form">
+            <input id="jarClassFilter" class="embed-input" type="text" placeholder="搜索类名…" spellcheck="false" />
+            <select id="jarOriginFilter" class="sel mini">
+              <option value="all">全部来源</option>
+              <option value="jar">导入 jar</option>
+              <option value="sql">SQL 类</option>
+              <option value="stdlib">标准库</option>
+            </select>
+            <button id="jarRefreshClassesBtn" class="btn ghost mini">刷新</button>
+          </div>
+          <div id="jarClassList" class="jar-class-list"></div>
+          <div class="embed-form">
+            <span id="jarSelectedClass" class="jar-selected">ShopOrder</span>
+            <span id="jarSelectedBadge" class="muted">jar</span>
+            <label class="embed-check"><input id="jarTreeMethods" type="checkbox" checked /> 展开方法实现</label>
+            <button id="jarRefreshSelectedBtn" class="btn ghost mini">刷新树与源码</button>
+          </div>
+          <div class="jar-split">
+            <pre id="jarTree" class="embed-code embed-fill">// 选中类后生成持有目录树</pre>
+            <pre id="jarSource" class="embed-code embed-fill">// 选中类后显示 Z 源码</pre>
+          </div>
+        </section>
+
+        <section class="embed-card">
+          <div class="col-head">
+            <h3>④ 业务 API 请求（正常业务调用 · 看改类结果）</h3>
+            <button id="jarCopyCurlInlineBtn" class="btn ghost mini">复制 curl</button>
+          </div>
+          <div class="embed-hint">Spring 业务接口调用内嵌 jar 业务类：导入 jar → 修改其中类 → 同一业务请求看结果变化 → 回滚恢复</div>
+          <div class="embed-form">
+            <label>业务场景
+              <select id="jarBizApi" class="sel mini">
+                <option value="/embed/business/order?level=">订单小票 GET /embed/business/order</option>
+                <option value="/embed/business/invoice?level=">发票 GET /embed/business/invoice</option>
+              </select>
+            </label>
+            <label>level <input id="jarBizLevel" class="embed-input mini-input" type="number" value="2" min="0" max="99" /></label>
+            <button id="jarRunCallBtn" class="btn primary mini">调用业务 API</button>
+          </div>
+          <pre id="jarCurlDoc" class="embed-code embed-fill"></pre>
+          <div class="embed-form">
+            <button id="jarRunPatchBtn" class="btn primary mini">修改 ShopRule → 再请求</button>
+            <button id="jarRunRollbackBtn" class="btn ghost mini">回滚 → 再请求</button>
+            <span class="muted">改类前后同一业务请求结果对比</span>
+          </div>
+          <pre id="jarApiResult" class="embed-result embed-fill">// 改类前 / 改类后 / 回滚后的业务请求结果</pre>
+        </section>
+      </div>
+
+      <div class="embed-col jar-col-flow">
+        <section class="embed-card">
+          <div class="col-head">
+            <h3>⑤ 真实请求 / 响应流程</h3>
+            <button id="jarClearFlowBtn" class="btn ghost mini">清空</button>
+          </div>
+          <div class="embed-hint">记录每步 HTTP 方法、路径、请求体与响应；不兼容 jar 导入失败亦作为 ERR 步骤记录</div>
+          <div id="jarFlow" class="embed-flow embed-fill"><div class="muted empty">点击「▶ 一键完整演示」或右侧「执行修改 → 再请求」查看真实 HTTP 链路。</div></div>
+        </section>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" id="panel-about">
+    <div class="about">
+      <h2>Z 语言核心特点</h2>
+      <ul>
+        <li><b>实时运行，改完即跑</b>：源码直跑或编译为字节码，双模式一致。</li>
+        <li><b>像 SQL 一样修改语言本身</b>：<code>CREATE CLASS</code> / <code>ALTER CLASS</code> 运行中改类、改字段、加方法，下次调用立即用新版本。</li>
+        <li><b>SQL 与源码互通</b>：SQL 建的类源码里可直接 <code>new</code>；<code>CALL @oid.method()</code> 直接跑对象方法。</li>
+        <li><b>RUN 批量执行</b>：<code>RUN CLASS ... CALL</code> 对全部实例执行方法，<code>$$...$$</code> 原样代码块。</li>
+        <li><b>标准类库与智能交互</b>：内嵌 <code>std.time</code> / <code>std.util</code> / <code>std.concurrent</code> / <code>std.util.function</code> 等 200+ 类，编辑器按标准类库与运行态上下文自动提示。</li>
+        <li><b>统一数据引擎</b>：数据面板已并入 z.db，关系表与对象库由同一引擎承载。</li>
+      </ul>
+      <p class="foot">后端：<span id="aboutEngine">zlang-core</span> · 界面：zedit 块级编辑器 + 原生 HTML/JS，按页签模块化。</p>
+    </div>
+  </section>
+</main>
+
+<div id="modalBackdrop" class="modal-backdrop" hidden>
+  <div class="modal">
+    <div class="modal-head">
+      <h2 id="modalTitle">编辑</h2>
+      <button type="button" class="btn ghost" onclick="window.ZApp.closeModal()">×</button>
+    </div>
+    <div id="modalBody" class="modal-body"></div>
+    <div id="modalFooter" class="modal-footer"></div>
+  </div>
+</div>
+
+<script src="js/zedit.min.js"></script>
+<script src="js/common.js"></script>
+<script src="js/z-highlight.js"></script>
+<script src="js/zedit-editor.js"></script>
+<script src="js/repl-console.js"></script>
+<script src="js/sql-tab.js"></script>
+<script src="js/runtime-tab.js"></script>
+<script src="js/graph-tab.js"></script>
+<script src="js/sql-doc-tab.js"></script>
+<script src="js/about-tab.js"></script>
+<script src="js/embed-tab.js"></script>
+<script src="js/jar-tab.js"></script>
+<script src="js/scenario-tab.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
