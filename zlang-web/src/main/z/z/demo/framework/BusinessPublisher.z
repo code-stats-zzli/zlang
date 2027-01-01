@@ -1,6 +1,7 @@
 package z.demo.framework;
 
 import z.spring.context.AnnotationConfigApplicationContext;
+import z.spring.config.ConfigLoader;
 import z.spring.context.SpringContextHolder;
 import z.spring.mvc.RequestMappingHandlerMapping;
 import z.util.JsonBuilder;
@@ -22,7 +23,9 @@ extern void zclass.dropAll(String classNamesJson);
  * 内核原子提交 → IoC 批量注册/撤销 → 路由替换 → 文件落盘；任一步失败整体逆序恢复。
  */
 public class BusinessPublisher {
-    private static final String PREFIX = "src/z/demo/business/";
+    private static String prefix() {
+        return ConfigLoader.getProperty("business.root", "src/z/demo/business/");
+    }
     private static final String PKG = "z.demo.business.";
 
     /** 单类发布入口：委托给变更集事务，保留原有响应字段。 */
@@ -72,9 +75,9 @@ public class BusinessPublisher {
                 JsonValue item = (JsonValue) items.get(i);
                 String path = JsonUtil.str(item, "path", "");
                 String content = JsonUtil.str(item, "content", "");
-                if (!StringUtil.startsWith(path, PREFIX)
+                if (!StringUtil.startsWith(path, prefix())
                         || !StringUtil.endsWith(path, ".z") || StringUtil.indexOf(path, "..") >= 0) {
-                    return JsonUtil.error("仅允许发布 src/z/demo/business/ 下的 .z 类: " + path);
+                    return JsonUtil.error("仅允许发布 " + prefix() + " 下的 .z 类: " + path);
                 }
                 if (content.length() == 0) return JsonUtil.error("源码不能为空: " + path);
                 JsonValue ast = Json.parse(ast.parse(content));
