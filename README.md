@@ -53,11 +53,10 @@
 ```bash
 java -jar dev.zlang-zlang-core-0.9.2-beta.jar --help
 
-# zlang-web 双入口（默认以 z 为主，与 spring 入口共用 src/main/z 与 resources/）
+# zlang-web 唯一默认入口：z main（兼容 Spring 风格 application.properties 配置，不启动 Java Spring 容器）
 cd zlang-web
 bash run.sh            # 默认 z main 入口 → http://127.0.0.1:28080
-bash run-spring.sh     # spring 兼容入口（Spring 仅作宿主，业务仍由 Z 引擎执行）
-bash run-zlib.sh       # zlib 单独 z 入口
+bash run-zlib.sh       # zlib 单独 z 入口（仍由 Z 引擎运行）
 ```
 
 当前 `zlang-web` 已迁入 [`zlib`](https://gitee.com/zhouzuoli/zlib) 的完整工作台与纯 Z OmniCode 原版界面，详见 [zlib 迁移到 zlang-web](docs/ZLIB-MIGRATION.md)。
@@ -163,7 +162,7 @@ bash run-zlib.sh       # zlib 单独 z 入口
 | 包（Maven 坐标） | 发行 jar | 说明 |
 | --- | --- | --- |
 | `dev.zlang:zlang-core:0.9.2-beta` | `zlang-core/target/dev.zlang-zlang-core-0.9.2-beta.jar`（兼容别名 `z.jar`） | 零第三方依赖内核 fat jar，内嵌 214 个 Z 标准类；CLI / 嵌入式 `ZEmbed` |
-| `dev.zlang:zlang-web-demo:0.9.2-beta` | `zlang-web/target/dev.zlang-zlang-web-demo-0.9.2-beta.jar` | Spring 宿主兼容入口；主实现已迁入 `zlang-web/src/main/z` + `resources/`，默认以 z main 启动，见 [ZLIB-MIGRATION.md](docs/ZLIB-MIGRATION.md) |
+| `dev.zlang:zlang-web-demo:0.9.2-beta` | `zlang-web/target/dev.zlang-zlang-web-demo-0.9.2-beta.jar` | 唯一 z main 入口（兼容 Spring 风格 `application.properties` 配置，不启动 Java Spring 容器）；主实现位于 `zlang-web/src/main/z` + `resources/`，见 [ZLIB-MIGRATION.md](docs/ZLIB-MIGRATION.md) |
 
 ```bash
 # 内核 CLI
@@ -595,7 +594,7 @@ java -cp zlang-core/target/z.jar z.SourceMain examples/v2/main.z  # 源码直跑
 bash stdlib/test.sh                              # 61 个 Z 源码级标准库测试
 ```
 
-Windows PowerShell / CMD 使用 `.\mvnw.cmd clean verify`。当前 Web 工作台（双入口，默认 z main）：`cd zlang-web && bash run.sh` 或 `bash run-spring.sh`，浏览器打开 `http://127.0.0.1:28080`；详见 [ZLIB-MIGRATION.md](docs/ZLIB-MIGRATION.md)。历史「内嵌 / 导入 Jar」演示台接口已归档到 `zlang-web/legacy-java/`。
+Windows PowerShell / CMD 使用 `.\mvnw.cmd clean verify`。当前 Web 工作台（唯一入口 z main，兼容 Spring 风格配置）：`cd zlang-web && bash run.sh`，浏览器打开 `http://127.0.0.1:28080`；详见 [ZLIB-MIGRATION.md](docs/ZLIB-MIGRATION.md)。历史「内嵌 / 导入 Jar」演示台接口已归档到 `zlang-web/legacy-java/`。
 
 ## Z 语言语法与 SQL 操作
 
@@ -757,7 +756,7 @@ java -jar zlang-core/target/dev.zlang-zlang-core-0.9.2-beta.jar --sql --dir .zru
 | 提出概念 | **WWAIC**（Whole-Week AI Engineering，全周项目 AI 工程） | 一周内将项目完整上下文一次性交给 AI、直接生成可运行完整系统的开发范式，首个实证为 CodeStats | [CodeStats](https://gitee.com/zhouzuoli/code-stats) |
 | 项目 | **CodeStats** | 完全自研的轻量级 Java Web 平台：Mini Tomcat / Mini Spring / Mini MVC / Mini MyBatis，集成 zdb、zlang 运行态、MUCP、AI Agent、3D 可视化与工具台 | [code-stats](https://gitee.com/zhouzuoli/code-stats) |
 | 项目 | **Omni Agent**（omni-code） | Spring Boot 后端驱动的 Java Agent：77 项自有 `domain.action` 能力、分层记忆、对抗验证与结构化 AST 编辑 | [omni-code](https://gitee.com/zhouzuoli/omni-code) |
-| 项目 | **zlib** | `v0.9.1-beta` 已发版；最新主干 181 个 `.z`、88 个路由、`zlite + zedit` 7 页签工作台 + 与 `omni-code` 完全一致的 OmniCode 界面，配置归拢 `resources/`，已迁入 `zlang-web`（z main 默认 / spring 兼容 / zlib 独立入口），见 [ZLIB-MIGRATION.md](docs/ZLIB-MIGRATION.md) | [zlib](https://gitee.com/zhouzuoli/zlib) · [演示指南](docs/ZLIB-DEMO-GUIDE.md) |
+| 项目 | **zlib** | `v0.9.1-beta` 已发版；最新主干 181 个 `.z`、88 个路由、`zlite + zedit` 7 页签工作台 + 与 `omni-code` 完全一致的 OmniCode 界面，配置归拢 `resources/`，已迁入 `zlang-web`（唯一默认入口 z main，兼容 Spring 风格配置；zlib 保留单独 z 入口），见 [ZLIB-MIGRATION.md](docs/ZLIB-MIGRATION.md) | [zlib](https://gitee.com/zhouzuoli/zlib) · [演示指南](docs/ZLIB-DEMO-GUIDE.md) |
 | 项目 | **zedit** | 纯 JS 零依赖统一前端基座：模型驱动块级编辑器 + Agent 流式对话工作台 + 可视化组件，单文件 `zedit.min.js` | [zedit](https://gitee.com/zhouzuoli/zedit) |
 | 项目 | **zlite** | 纯 JS 类 Vue 响应式前端框架：模板编译、组件化、路由、71 个 UI 组件与 107 枚 SVG 图标，单文件 `zlite.min.js` | [zlite](https://gitee.com/zhouzuoli/zlite) |
 | 项目 | **zlang** | Z 语言内核、214 个 Z 源码标准类、`ZEmbed` 嵌入式与 Spring 内嵌实时改类演示、Web 演示台 | [zlang](https://gitee.com/zhouzuoli/zlang) |

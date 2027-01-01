@@ -34,7 +34,7 @@
     </dependencies>
 
     <build>
-        <!-- 配置与前端统一归拢在 zlang-web/resources，双入口（z main / spring）共用同一份 -->
+        <!-- 配置与前端统一归拢在 zlang-web/resources，唯一 z main 入口使用 -->
         <resources>
             <resource>
                 <directory>${project.basedir}/resources</directory>

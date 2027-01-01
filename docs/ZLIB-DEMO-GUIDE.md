@@ -4,7 +4,7 @@
 >
 > 本文是 `zlang` 发布 `v0.9.2-beta` 之后，紧接着对「Z 内部项目能力」的演示与推荐：讲清楚 [`zlib`](https://gitee.com/zhouzuoli/zlib) **能干什么、演示什么、怎么复现**。数据基于 2027-01-01 最新主干（`zlib` `b98e21c`，运行工作台实测 88 个 HTTP 路由 / 18 个 IoC Bean / 181 个 `.z` 源码文件 / 198 个 AST 类 / 216 个内嵌标准类 / ZBC3 v10，`bash test.sh` 17/17 通过）。
 >
-> **最新迁移**：zlib 已完整迁入本仓库 `zlang-web`（`src/main/z` + `resources`，z main 默认、spring 兼容，zlib 保留独立 z 入口；OmniCode 界面与 `omni-code` 完全一致），详见 [`docs/ZLIB-MIGRATION.md`](ZLIB-MIGRATION.md)。
+> **最新迁移**：zlib 已完整迁入本仓库 `zlang-web`（`src/main/z` + `resources`，唯一默认入口 z main、兼容 Spring 风格配置，zlib 保留独立 z 入口；OmniCode 界面与 `omni-code` 完全一致），详见 [`docs/ZLIB-MIGRATION.md`](ZLIB-MIGRATION.md)。
 
 ---
 
