@@ -3341,29 +3341,43 @@ const UiPagination = {
 const UiTree = {
     name: 'ui-tree',
     props: { data: { type: Array, default: () => [] }, defaultExpandAll: Boolean, checkable: Boolean, selectedKeys: { type: Array, default: () => [] }, labelKey: { type: String, default: 'label' }, idKey: { type: String, default: 'id' } },
-    data() { return { expanded: {} }; },
+    data() { return { expanded: {}, touched: false, isSubtree: false }; },
+    mounted() { this.isSubtree = !!(this.$el && this.$el.getAttribute && this.$el.getAttribute('data-subtree') === '1'); },
     computed: {
-        expandedInit() {
-            if (this.defaultExpandAll) {
-                const ex = {};
-                const walk = arr => arr.forEach(n => { ex[n[this.idKey]] = true; if (n.children) walk(n.children); });
-                walk(this.data);
-                return ex;
-            }
-            return {};
+        effectiveExpanded() {
+            if (this.touched || this.isSubtree) return this.expanded;
+            const ex = {};
+            this.data.forEach(n => { if (n.children && n.children.length) ex[n[this.idKey]] = true; });
+            return ex;
         }
     },
-    created() { this.expanded = this.expandedInit; },
     methods: {
-        toggle(n) { this.expanded[n[this.idKey]] = !this.expanded[n[this.idKey]]; },
-        onClick(n) { this.$emit('select', n); }
+        toggle(n) {
+            this.touched = true;
+            this.expanded = Object.assign({}, this.effectiveExpanded);
+            this.$set(this.expanded, n[this.idKey], !this.expanded[n[this.idKey]]);
+        },
+        onClick(n) { this.$emit('select', n); },
+        iconOf(n) {
+            if (n.icon) return n.icon;
+            return n.children && n.children.length ? (this.effectiveExpanded[n[this.idKey]] ? 'folder-open' : 'folder') : 'file';
+        }
     },
-    template: `<div class="sv-tree"><template v-for="(node,i) in data" :key="i"><div class="sv-tree-node" :class="{'sv-tree-active': selectedKeys.indexOf(node[idKey])>-1}" @click="onClick(node)"><span class="sv-tree-arrow" @click.stop="toggle(node)" v-if="node.children && node.children.length"><ui-icon :name="expanded[node[idKey]] ? 'arrow-down' : 'arrow-right'" :size="12"></ui-icon></span><span v-else class="sv-tree-arrow"></span><span class="sv-tree-label">{{node[labelKey] || node.name}}</span></div><div v-if="node.children && node.children.length && expanded[node[idKey]]" class="sv-tree-children"><ui-tree :data="node.children" :selected-keys="selectedKeys" :label-key="labelKey" :id-key="idKey" @select="$emit('select', $event)"/></div></template></div>`,
-    style: `.sv-tree-node{padding:4px 8px;cursor:pointer;border-radius:4px;display:flex;align-items:center;gap:4px;font-size:13px}
+    template: `<div class="sv-tree"><template v-for="(node,i) in data" :key="i"><div class="sv-tree-node" :class="{'sv-tree-active': selectedKeys.indexOf(node[idKey])>-1,'sv-tree-branch': node.children && node.children.length,'sv-tree-open': effectiveExpanded[node[idKey]]}" @click="onClick(node)"><span class="sv-tree-arrow" :class="{open: effectiveExpanded[node[idKey]],leaf: !(node.children && node.children.length)}" @click.stop="toggle(node)"></span><ui-icon class="sv-tree-icon" :name="iconOf(node)" :size="15" :tone="node.tone || ''"></ui-icon><span class="sv-tree-label">{{node[labelKey] || node.name}}</span></div><div v-show="node.children && node.children.length && effectiveExpanded[node[idKey]]" class="sv-tree-children"><ui-tree data-subtree="1" :data="node.children" :selected-keys="selectedKeys" :label-key="labelKey" :id-key="idKey" @select="$emit('select', $event)"/></div></template></div>`,
+    style: `.sv-tree-node{padding:4px 8px;cursor:pointer;border-radius:4px;display:flex;align-items:center;gap:5px;font-size:13px}
 .sv-tree-node:hover{background:rgba(var(--ui-highlight-rgb),.06)}
 .sv-tree-active{background:rgba(var(--ui-highlight-rgb),.12);color:var(--ui-ink)}
-.sv-tree-arrow{width:14px;text-align:center;font-size:10px;color:var(--ui-muted)}
-.sv-tree-children{padding-left:16px}`
+.sv-tree-arrow{width:16px;height:16px;flex:0 0 16px;display:inline-flex;align-items:center;justify-content:center;color:var(--ui-muted);border-radius:3px}
+.sv-tree-arrow:hover{background:rgba(var(--ui-highlight-rgb),.12);color:var(--ui-highlight)}
+.sv-tree-arrow::before{content:'';width:0;height:0;border-left:7px solid currentColor;border-top:5px solid transparent;border-bottom:5px solid transparent;transition:transform .15s ease}
+.sv-tree-arrow.open::before{transform:rotate(90deg)}
+.sv-tree-arrow.leaf{cursor:default;visibility:hidden}
+.sv-tree-arrow.leaf:hover{background:none}
+.sv-tree-icon{color:var(--ui-muted)}
+.sv-tree-branch>.sv-tree-icon{color:var(--ui-warn,#d99b45)}
+.sv-tree-open>.sv-tree-icon{color:var(--ui-highlight)}
+.sv-tree-label{overflow:hidden;text-overflow:ellipsis}
+.sv-tree-children{padding-left:14px;margin-left:8px;border-left:1px dashed var(--ui-border,#d5e2f0)}`
 };
 
 const UiList = {

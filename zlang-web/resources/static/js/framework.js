@@ -87,8 +87,8 @@
     files.forEach(function (f) {
       var parts = f.path.split('/');
       var dir = parts.length > 1 ? parts.slice(0, -1).join('/') : '.';
-      if (!dirs[dir]) dirs[dir] = { id: 'dir:' + dir, label: dir + '/', children: [] };
-      dirs[dir].children.push({ id: 'file:' + f.path, label: f.name, path: f.path, meta: f });
+      if (!dirs[dir]) dirs[dir] = { id: 'dir:' + dir, label: dir + '/', icon: 'folder', tone: 'warn', children: [] };
+      dirs[dir].children.push({ id: 'file:' + f.path, label: f.name, path: f.path, meta: f, icon: 'file-text', tone: 'muted' });
     });
     return Object.keys(dirs).sort().map(function (k) { return dirs[k]; });
   }
@@ -97,33 +97,33 @@
     var pkgs = {};
     classes.forEach(function (c, idx) {
       var pkg = c.package || '(default)';
-      if (!pkgs[pkg]) pkgs[pkg] = { id: 'pkg:' + pkg, label: pkg, children: [] };
+      if (!pkgs[pkg]) pkgs[pkg] = { id: 'pkg:' + pkg, label: pkg, icon: 'folder', tone: 'warn', children: [] };
       var key = 'cls:' + idx + ':' + c.name;
       classMap[key] = c;
-      var node = { id: key, label: c.name + (c.kind === 'function' ? '()' : ''), children: [] };
+      var node = { id: key, label: c.name + (c.kind === 'function' ? '()' : ''), icon: c.kind === 'function' ? 'zap' : 'layers', tone: 'brand', children: [] };
       if (c.fields && c.fields.length) {
         node.children.push({
-          id: key + ':fields', label: '字段 (' + c.fields.length + ')',
+          id: key + ':fields', label: '字段 (' + c.fields.length + ')', icon: 'hash', tone: 'muted',
           children: c.fields.map(function (f, fi) {
-            return { id: key + ':f:' + fi, label: f.name + ' : ' + f.type, classKey: key };
+            return { id: key + ':f:' + fi, label: f.name + ' : ' + f.type, classKey: key, icon: 'tag', tone: 'muted' };
           })
         });
       }
       if (c.methods && c.methods.length) {
         node.children.push({
-          id: key + ':methods', label: '方法 (' + c.methods.length + ')',
+          id: key + ':methods', label: '方法 (' + c.methods.length + ')', icon: 'wrench', tone: 'muted',
           children: c.methods.map(function (m, mi) {
             return { id: key + ':m:' + mi, label: m.name + '(' + (m.params || []).map(function (p) {
               return p.type + ' ' + p.name;
-            }).join(', ') + ')', classKey: key };
+            }).join(', ') + ')', classKey: key, icon: 'play', tone: 'muted' };
           })
         });
       }
       if (c.nested && c.nested.length) {
         node.children.push({
-          id: key + ':nested', label: '内部类 (' + c.nested.length + ')',
+          id: key + ':nested', label: '内部类 (' + c.nested.length + ')', icon: 'puzzle', tone: 'muted',
           children: c.nested.map(function (n, ni) {
-            return { id: key + ':n:' + ni, label: n.name, classKey: key, nested: n };
+            return { id: key + ':n:' + ni, label: n.name, classKey: key, nested: n, icon: 'layers', tone: 'brand' };
           })
         });
       }
@@ -277,7 +277,7 @@
       tableTree: function () {
         var self = this;
         return (this.db.tables || []).map(function (t) {
-          return { id: t.name, label: t.name + '  (' + t.rows + ' 行)', table: t };
+          return { id: t.name, label: t.name + '  (' + t.rows + ' 行)', table: t, icon: 'database', tone: 'brand' };
         });
       },
       selectedColumns: function () {
